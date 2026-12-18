@@ -422,8 +422,8 @@
       : '눈더미 옆에서 E(스페이스)로 파요. Shift + 이동 키로 달려요.\nShift + 스페이스는 태클, T는 덫 깔기. 팔기는 본부 안에서만 돼요.' },
     prepare: { name: '준비', title: '준비 단계', desc: () => '본부 안에서 E 또는 상점 버튼으로 팔고 강화하세요. 모두 준비완료하면 방장이 전투를 시작해요.' },
     battle: { name: '전투', title: '전투 단계', desc: () => coarse()
-      ? '화면 오른쪽을 끌었다 떼면 던져요. 짧게 끌면 가까이, 길게 끌면 멀리.\n무기 원 안으로 다시 끌어넣으면 취소돼요.'
-      : '마우스로 조준하고 눌렀다 떼면 던져요. 커서가 가까우면 가까이, 멀면 멀리 날아가요.\n1~6 눈덩이 고르기, Q·오른쪽 클릭은 궁극기.' },
+      ? '화면 오른쪽을 끌었다 떼면 던져요. 짧게 끌면 가까이, 길게 끌면 멀리.\n무기 원 안으로 다시 끌어넣으면 취소돼요. 태클·덫 버튼도 써요.'
+      : '마우스로 조준하고 눌렀다 떼면 던져요. 커서가 가까우면 가까이, 멀면 멀리 날아가요.\n1~6 눈덩이 고르기, Q·오른쪽 클릭은 궁극기. Shift+스페이스 태클, T 덫.' },
     result: { name: '결과', title: '라운드 결과', desc: () => '방장이 다음 라운드를 시작해요.' },
     final: { name: '최종', title: '최종 순위', desc: () => '모든 라운드가 끝났어요!' }
   };
@@ -484,8 +484,9 @@
     $('#btn-ult').classList.toggle('hidden', !inBattle || !isPlayer);
     $('#btn-throw').classList.toggle('hidden', !inBattle || !isPlayer);
     $('#me-hp').classList.toggle('hidden', !inBattle || !isPlayer);
-    $('#btn-tackle').classList.toggle('hidden', g.phase !== 'gather' || !isPlayer);
-    $('#btn-trap').classList.toggle('hidden', g.phase !== 'gather' || !isPlayer || !trapCount());
+    const fieldPh = g.phase === 'gather' || inBattle;
+    $('#btn-tackle').classList.toggle('hidden', !fieldPh || !isPlayer);
+    $('#btn-trap').classList.toggle('hidden', !fieldPh || !isPlayer || !trapCount());
     $('#me-sta').classList.toggle('hidden', !isPlayer || !['gather', 'prepare', 'battle'].includes(g.phase));
     if (!['gather', 'prepare', 'battle'].includes(g.phase)) $('#panel-board').classList.add('hidden');
     if (!inBattle) { $('#dead-overlay').classList.add('hidden'); WGame.toggleUlt(false); }
@@ -684,7 +685,7 @@
     }
     const tn = trapCount(); $('#trap-cnt').textContent = tn;
     const ph = state.room && state.room.game && state.room.game.phase;
-    $('#btn-trap').classList.toggle('hidden', ph !== 'gather' || state.role !== 'player' || !tn);
+    $('#btn-trap').classList.toggle('hidden', (ph !== 'gather' && ph !== 'battle') || state.role !== 'player' || !tn);
     if (tn) { const id = Object.keys(me.traps).find(k => me.traps[k] > 0); $('#trap-ico').style.backgroundImage = `url(${Art.trapIcon(id).toDataURL()})`; }
     if (!$('#panel-bag').classList.contains('hidden')) renderBag();
     if (!$('#modal-shop').classList.contains('hidden')) renderShop();
@@ -711,6 +712,15 @@
   paintBagIcon();
 
   let shopTab = 'sell';
+  // 상점 판매 탭: 스페이스바 = 전부 팔기 (게임 쪽 스페이스 동작보다 먼저 가로챔)
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || e.repeat || $('#modal-shop').classList.contains('hidden')) return;
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (shopTab !== 'sell') return;
+    const sa = $('#modal-shop [data-sellall]'); if (sa) sa.click();
+  }, true);
   async function openShop() {
     const r = await emit('game:act', { name: 'shopCheck' });
     if (!r.ok) return toast(r.error, true);
@@ -740,7 +750,7 @@
     } else if (shopTab === 'sell') {
       const sellable = me.bag.filter(e => !e.coupon);
       const known = sellable.reduce((a, e) => a + (e.price || 0) * e.n, 0), unknown = sellable.some(e => e.price == null);
-      html += sellable.length ? `<div class="shop-total"><span>전부 팔면 <b>${known.toLocaleString()}G</b>${unknown ? ' + α' : ''}</span><span class="spacer"></span><button class="btn btn-primary" data-sellall>전부 팔기</button></div>` : '';
+      html += sellable.length ? `<div class="shop-total"><span>전부 팔면 <b>${known.toLocaleString()}G</b>${unknown ? ' + α' : ''}</span><span class="spacer"></span><button class="btn btn-primary" data-sellall>전부 팔기 <kbd class="kbd">Space</kbd></button></div>` : '';
       html += me.bag.length ? me.bag.map(e => `<div class="shop-row">
           <img src="${iconURL(e.id, e.grade)}" alt="">
           <div class="si"><div class="sn">${esc(entryName(e))} ×${e.n}</div><div class="sd">${gradeTag(e)} · 1개 ${priceText(e)}</div></div>

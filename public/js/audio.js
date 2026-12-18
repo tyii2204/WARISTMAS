@@ -102,6 +102,8 @@
     boom: (t) => { noise(t, 0.4, 0.45, 'lowpass', 700, null, 80); tone('sine', 90, t, 0.35, 0.35, null, 40); },
     heal: (t) => arp(['E6', 'G6', 'B6', 'E7'], t, 0.06, 0.6, 0.14),
     kill: (t) => { arp(['G5', 'E5', 'C5'], t, 0.09, 0.5, 0.18); },
+    charged: (t) => { bell(freq('E6'), t, 0.25, 0.1); bell(freq('B6'), t + 0.05, 0.3, 0.08); },
+    streak: (t, o) => { const lv = Math.max(2, Math.min(5, (o && o.level) || 2)); arp(['C5', 'E5', 'G5', 'C6', 'E6', 'G6'].slice(0, lv + 1), t, 0.06, 0.5, 0.18); tone('square', freq('C6') * (1 + lv * 0.12), t + lv * 0.06, 0.3, 0.07); jingle(t + 0.1, 0.14); },
     death: (t) => { arp(['E5', 'C5', 'A4', 'F4'], t, 0.12, 0.6, 0.18); },
     elim: (t) => { [['C4', 'G4'], ['B3', 'F4'], ['A#3', 'E4']].forEach((c, i) => c.forEach(n => tone('triangle', freq(n), t + i * 0.22, 0.4, 0.12))); },
     lootStart: (t) => { tone('square', 660, t, 0.05, 0.05); tone('square', 660, t + 0.12, 0.05, 0.05); },

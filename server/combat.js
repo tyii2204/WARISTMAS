@@ -68,6 +68,7 @@ function canAct(room, uid) {
   if (elimOf(room, uid)) return '우리 팀이 탈락했어요';
   if (s.dead) return '쓰러져 있어요';
   if (now() < s.stunUntil) return '기절해서 움직일 수 없어요';
+  if (now() < (s.downUntil || 0)) return '쓰러져서 던질 수 없어요';
   return null;
 }
 function dirOf(p) {
@@ -172,7 +173,7 @@ function explode(room, b, x, y, radius, dmg, stunSec, skip) {
 /** 눈덩이가 멈춘 곳에서 할 일 (벽·사람·사거리 끝) */
 function snowmanAt(room, x, y) {
   const w = room.game.world;
-  for (const o of w.objects) if (o.t === 'snowman' && Math.abs(o.x * 16 + 8 - x) <= 14 && Math.abs(o.y * 16 + 8 - y) <= 14) return o;
+  for (const o of w.objects) if (o.t === 'snowman' && Math.abs(o.x * 16 + 16 - x) <= 22 && Math.abs(o.y * 16 - y) <= 22) return o;
   return null;
 }
 /** 궁극기 큰 눈덩이가 멈춘 곳: 적 → 피해+기절, 우리 눈사람 → 회복, 상대 눈사람 → 피해 */

@@ -12,7 +12,7 @@ const DEFAULTS = require('./defaultConfig');
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // 저장된 설정의 버전. 규칙이 크게 바뀌면 올리고, 아래 migrate 에서 한 번만 고칩니다.
-const VERSION = 6;
+const VERSION = 7;
 
 /** 6: 강화·삽 1~10단계, 삽 인챈트(행운·속도), 전투 2분 30초, 눈더미 표시 없앰 */
 function migrate(saved) {
@@ -26,6 +26,13 @@ function migrate(saved) {
     if (ga && ga.emptyChance) delete ga.emptyChance;
     const cb = saved.settings && saved.settings.combat && saved.settings.combat.items;
     if (cb && cb.upgradeMultiplier) delete cb.upgradeMultiplier;
+  }
+  if ((saved.version || 0) < 7) {
+    // 7: 엔젤 등급 색을 흰색 → 빨강, 힘 모으기 시간 1.5배
+    const gr = saved.tables && saved.tables.grades && saved.tables.grades.rows;
+    if (Array.isArray(gr)) gr.forEach(r => { if (r.id === 'angel' && /^#f/i.test(String(r.color || ''))) r.color = '#ff3b3b'; });
+    const cb = saved.settings && saved.settings.combat && saved.settings.combat.items;
+    if (cb && cb.chargeSec && typeof cb.chargeSec.value === 'number') cb.chargeSec.value = Math.min(1.5, +(cb.chargeSec.value * 1.5).toFixed(2));
   }
   saved.version = VERSION;
   return saved;

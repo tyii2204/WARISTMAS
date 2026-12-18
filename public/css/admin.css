@@ -41,3 +41,27 @@ table.list td .btn { padding: 6px 10px; font-size: 12px; }
 .sprite-item { padding: 10px; border-radius: 10px; background: rgba(255,255,255,.06); text-align: center; font-size: 12px; }
 .sprite-item img { width: 48px; height: 48px; image-rendering: pixelated; display: block; margin: 0 auto 6px; }
 .glow-dot { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: middle; }
+
+/* ---------- 계정 편집 창 ---------- */
+.table-tools #user-search { flex: 0 1 240px; }
+.user-dlg { width: min(420px, 92vw); padding: 20px 22px; color: var(--text); border: 1px solid var(--glass-border); background: var(--glass-strong); }
+.user-dlg::backdrop { background: rgba(6, 10, 26, .55); backdrop-filter: blur(4px); }
+.user-dlg h3 { margin: 0 0 14px; font-size: 17px; }
+.user-dlg form { display: flex; flex-direction: column; gap: 6px; }
+.user-dlg label { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.user-dlg input[type=text], .user-dlg input[type=password] { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--glass-border); background: rgba(0,0,0,.25); color: var(--text); outline: none; }
+.user-dlg input:disabled { opacity: .5; }
+.user-dlg .u-check { display: flex; align-items: center; gap: 8px; color: var(--text); margin-top: 10px; }
+.user-dlg .u-actions { display: flex; gap: 8px; margin-top: 12px; }
+.user-dlg .error { text-align: left; }
+
+/* 7단계: 좁은 화면에서 상단 바 정리 */
+.topbar a.btn-icon { text-decoration: none; color: var(--text); font-size: 22px; line-height: 1; }
+@media (max-width: 720px) {
+  .admin-app .topbar { flex-wrap: wrap; row-gap: 6px; }
+  .admin-app .topbar h2 { font-size: 16px; white-space: nowrap; }
+  .admin-app .topbar #admin-name { white-space: nowrap; }
+  .admin-tabs { order: 5; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; margin-left: 0; scrollbar-width: none; }
+  .admin-tabs button { flex: none; white-space: nowrap; }
+  .admin-app table td, .admin-app table th { word-break: keep-all; }
+}

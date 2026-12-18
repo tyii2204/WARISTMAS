@@ -49,14 +49,29 @@ router.post('/presets/delete', (req, res) => { config.deletePreset(String(req.bo
 
 // ---- 계정 ----
 router.get('/users', (req, res) => res.json({ ok: true, users: auth.listUsers() }));
+const ENV_MSG = '환경 변수로 정한 어드민 계정이라 여기서는 바꿀 수 없어요 (서버가 다시 켜지면 되살아나요)';
+router.post('/users', (req, res) => res.json(auth.createUser(req.body.username, req.body.password, !!req.body.isAdmin)));
 router.post('/users/:id/admin', (req, res) => {
-  if (Number(req.params.id) === req.user.id && !req.body.isAdmin) return res.json({ ok: false, error: '자기 자신의 어드민 권한은 해제할 수 없습니다' });
-  auth.setAdmin(Number(req.params.id), !!req.body.isAdmin); res.json({ ok: true });
+  const id = Number(req.params.id);
+  if (id === req.user.id && !req.body.isAdmin) return res.json({ ok: false, error: '자기 자신의 어드민 권한은 해제할 수 없습니다' });
+  if (!req.body.isAdmin && auth.isEnvAdmin(id)) return res.json({ ok: false, error: ENV_MSG });
+  auth.setAdmin(id, !!req.body.isAdmin); res.json({ ok: true });
 });
-router.post('/users/:id/password', (req, res) => res.json(auth.resetPassword(Number(req.params.id), req.body.password)));
+router.post('/users/:id/rename', (req, res) => {
+  const id = Number(req.params.id);
+  if (auth.isEnvAdmin(id)) return res.json({ ok: false, error: ENV_MSG });
+  res.json(auth.renameUser(id, req.body.username));
+});
+router.post('/users/:id/password', (req, res) => {
+  const id = Number(req.params.id);
+  if (auth.isEnvAdmin(id)) return res.json({ ok: false, error: ENV_MSG });
+  res.json(auth.resetPassword(id, req.body.password));
+});
 router.post('/users/:id/delete', (req, res) => {
-  if (Number(req.params.id) === req.user.id) return res.json({ ok: false, error: '자기 자신은 삭제할 수 없습니다' });
-  auth.deleteUser(Number(req.params.id)); res.json({ ok: true });
+  const id = Number(req.params.id);
+  if (id === req.user.id) return res.json({ ok: false, error: '자기 자신은 삭제할 수 없습니다' });
+  if (auth.isEnvAdmin(id)) return res.json({ ok: false, error: ENV_MSG });
+  auth.deleteUser(id); res.json({ ok: true });
 });
 
 // ---- 방 ----

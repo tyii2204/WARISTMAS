@@ -70,7 +70,7 @@ function fullState(room) {
     spectatorList: [...room.spectators.values()].map(s => ({ userId: s.userId, username: s.username })),
     countdownEndsAt: room.countdownEndsAt || null,
     game: room.game ? {
-      round: room.game.round, totalRounds: room.settings.rounds, phase: room.game.phase,
+      round: room.game.round, totalRounds: room.settings.rounds, phase: room.game.phase, night: !!room.game.night,
       phaseEndsAt: room.game.phaseEndsAt, prepareReady: [...room.game.prepareReady],
       results: room.game.results, final: room.game.final || null, tiebreak: room.game.phase === 'battle' && !!room.game.tiebreak
     } : null,

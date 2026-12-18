@@ -66,13 +66,38 @@ function ensureAdminFromEnv() {
   if (!made) console.log('[admin] ADMIN_USERNAME / ADMIN_PASSWORD 가 설정되지 않아 어드민 계정을 만들지 않았습니다.');
 }
 
+/** 환경 변수로 정한 어드민 이름들 (서버가 다시 켜질 때마다 되살아나므로 삭제·권한 해제·이름 변경을 막음) */
+function envAdminNames() {
+  return ['', '2', '3', '4', '5'].map(k => (process.env[`ADMIN${k}_USERNAME`] || '').trim().toLowerCase()).filter(Boolean);
+}
+function isEnvAdmin(id) {
+  const u = db.prepare('SELECT username FROM users WHERE id = ?').get(id);
+  return !!(u && envAdminNames().includes(u.username.toLowerCase()));
+}
 function listUsers() {
+  const env = envAdminNames();
   return db.prepare('SELECT id, username, is_admin, created_at FROM users ORDER BY id').all()
-    .map(u => ({ id: u.id, username: u.username, isAdmin: !!u.is_admin, createdAt: u.created_at }));
+    .map(u => ({ id: u.id, username: u.username, isAdmin: !!u.is_admin, createdAt: u.created_at, env: env.includes(u.username.toLowerCase()) }));
+}
+function renameUser(id, name) {
+  name = String(name || '').trim();
+  if (!USERNAME_RE.test(name)) return { ok: false, error: '이름은 한글/영문/숫자/_ 2~12자입니다' };
+  const dup = db.prepare('SELECT id FROM users WHERE username = ?').get(name);
+  if (dup && dup.id !== id) return { ok: false, error: '이미 있는 이름입니다' };
+  if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) return { ok: false, error: '없는 계정입니다' };
+  db.prepare('UPDATE users SET username = ? WHERE id = ?').run(name, id);
+  return { ok: true };
+}
+function createUser(name, pw, admin) {
+  const r = register(name, pw);
+  if (!r.ok) return r;
+  if (admin) setAdmin(r.user.id, true);
+  db.prepare('DELETE FROM sessions WHERE token = ?').run(r.token);
+  return { ok: true };
 }
 function setAdmin(id, flag) { db.prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(flag ? 1 : 0, id); }
 function resetPassword(id, pw) {
-  if (String(pw).length < 4) return { ok: false, error: '비밀번호는 4자 이상' };
+  if (String(pw).length < 4 || String(pw).length > 64) return { ok: false, error: '비밀번호는 4~64자입니다' };
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(String(pw), 10), id);
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
   return { ok: true };
@@ -82,4 +107,4 @@ function deleteUser(id) {
   db.prepare('DELETE FROM users WHERE id = ?').run(id);
 }
 
-module.exports = { register, login, logout, userFromToken, ensureAdminFromEnv, listUsers, setAdmin, resetPassword, deleteUser };
+module.exports = { register, login, logout, userFromToken, ensureAdminFromEnv, listUsers, setAdmin, resetPassword, deleteUser, renameUser, createUser, isEnvAdmin };

@@ -86,7 +86,7 @@ module.exports = {
     stamina: {
       label: '기력 / 달리기',
       items: {
-        max: S('기력 최대', 100, 10, 1000, 5, '점'),
+        max: S('총 기력 (기력 막대 최대치)', 100, 10, 1000, 5, '점'),
         runMult: S('달리기 속도', 1.5, 1, 3, 0.05, '배'),
         runCostPerSec: S('달릴 때 초당 기력 소모', 22, 0, 200, 1, '점'),
         regenPerSec: S('쉴 때 초당 기력 회복', 18, 0, 200, 1, '점'),
@@ -113,7 +113,7 @@ module.exports = {
         upgradeMultiplier: S('캐릭터 강화 1단계당 위력 배율', 1.1, 1, 3, 0.01, '배', '강화 1단계마다 눈덩이·궁극기 위력에 곱해짐'),
         throwRangePx: S('눈덩이 최대 사거리', 220, 40, 800, 10, 'px', '길게 끌면 여기까지, 한 칸 = 16px'),
         throwMinRangePx: S('눈덩이 최소 사거리', 48, 16, 400, 4, 'px', '짧게 끌면 여기까지'),
-        chargeSec: S('던지기 힘 모으는 시간', 0.18, 0, 1.5, 0.02, '초', '누르고 이만큼 지나야 던져짐'),
+        chargeSec: S('던지기 힘 모으는 시간', 0.27, 0, 1.5, 0.02, '초', '누르고 이만큼 지나야 던져짐'),
         ballSpeedPct: S('눈덩이 날아가는 속도', 60, 20, 200, 5, '%', '표의 속도에 곱함. 낮을수록 보고 피하기 쉬움'),
         nearDamagePx: S('최대 피해 거리 (이 안이면 100%)', 48, 0, 400, 4, 'px', '던진 사람과 맞은 사람 사이 실제 거리'),
         farDamagePx: S('최소 피해 거리 (이 밖이면 최소 피해)', 200, 16, 800, 4, 'px'),
@@ -230,7 +230,7 @@ module.exports = {
         { id: 'rare', name: '희귀', color: '#5fb6ff', glow: 1, priceMult: 3, dropRate: 25, lootSec: 2 },
         { id: 'epic', name: '에픽', color: '#b46cff', glow: 2, priceMult: 9, dropRate: 10, lootSec: 3 },
         { id: 'legend', name: '전설', color: '#ffc83d', glow: 3, priceMult: 30, dropRate: 4, lootSec: 4 },
-        { id: 'angel', name: '엔젤', color: '#fff6d6', glow: 4, priceMult: 100, dropRate: 1, lootSec: 6 }
+        { id: 'angel', name: '엔젤', color: '#ff3b3b', glow: 4, priceMult: 100, dropRate: 1, lootSec: 6 }
       ]
     },
     items: {

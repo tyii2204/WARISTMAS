@@ -187,7 +187,7 @@ function buyTrap(room, uid, p) {
   const price = Number(row.price) || 0;
   if (inv.gold < price) return no(`골드가 부족해요 (${price}G 필요)`);
   inv.gold -= price; inv.traps[row.id] = (inv.traps[row.id] || 0) + 1;
-  return ok({ msg: `${josa(row.name, '을', '를')} 샀어요. 채집 시간에 깔 수 있어요` });
+  return ok({ msg: `${josa(row.name, '을', '를')} 샀어요. 채집·전투 시간에 T 키로 깔 수 있어요` });
 }
 
 // ---------------------------------------------------------- 동전 뒤집기

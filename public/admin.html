@@ -87,7 +87,33 @@
     </section>
 
     <section data-page="users" class="page">
-      <div class="glass panel"><table class="list" id="user-list"></table></div>
+      <div class="glass panel">
+        <div class="table-tools">
+          <input id="user-search" type="text" placeholder="이름으로 찾기" aria-label="계정 이름으로 찾기">
+          <span id="user-count" class="muted small"></span>
+          <div class="spacer"></div>
+          <button id="btn-user-new" class="btn btn-primary">계정 만들기</button>
+        </div>
+        <table class="list" id="user-list"></table>
+      </div>
+      <dialog id="user-dlg" class="glass user-dlg">
+        <form method="dialog" id="user-form">
+          <h3 id="user-dlg-title">계정 편집</h3>
+          <label for="u-name">이름</label>
+          <input id="u-name" type="text" maxlength="12" autocomplete="off">
+          <label for="u-pw">비밀번호 <span class="muted small" id="u-pw-hint">(바꿀 때만 입력, 4~64자)</span></label>
+          <input id="u-pw" type="password" maxlength="64" autocomplete="new-password">
+          <label class="u-check"><input id="u-admin" type="checkbox"> 어드민 권한</label>
+          <p id="u-note" class="muted small"></p>
+          <p id="u-err" class="error"></p>
+          <div class="u-actions">
+            <button type="button" id="u-del" class="btn btn-danger">삭제</button>
+            <div class="spacer"></div>
+            <button type="button" id="u-cancel" class="btn btn-glass">취소</button>
+            <button type="submit" id="u-save" class="btn btn-primary">저장</button>
+          </div>
+        </form>
+      </dialog>
     </section>
 
     <section data-page="rooms" class="page">
@@ -116,7 +142,9 @@
 <div id="toast" class="toast"></div>
 <script src="/js/pixel.js"></script>
 <script src="/js/worldgen.js"></script>
+<script src="/js/art-core.js"></script>
 <script src="/js/art.js"></script>
+<script src="/js/art-world.js"></script>
 <script src="/js/scene.js"></script>
 <script src="/js/admin.js"></script>
 </body>

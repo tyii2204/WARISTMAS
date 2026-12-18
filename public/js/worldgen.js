@@ -85,7 +85,7 @@
       const [fx, fy] = SLOT_POS[order[k % order.length]];
       const bx = Math.max(9, Math.min(W - 10, Math.round(fx * W)));
       const by = Math.max(10, Math.min(H - 9, Math.round(fy * H)));
-      return { id: b.id, color: b.color, x: bx, y: by, snowman: { x: bx + 3, y: by + 4 }, spawn: { x: bx, y: by + 4 }, door: { x: bx, y: by + 2 } };
+      return { id: b.id, color: b.color, x: bx, y: by, snowman: { x: bx + 3, y: by + 5 }, spawn: { x: bx, y: by + 4 }, door: { x: bx, y: by + 2 } };
     });
 
     // 3) 가운데: 얼어붙은 호수와 바위 언덕 (마을 광장 대신 자연 지형)
@@ -158,8 +158,15 @@
       objects.push({ t: 'hqfront', x: L, y: b.y + HQ.bottom, ...own });
       objects.push({ t: 'hqroof', x: L, y: Tp, ...own });
       // 바깥: 눈사람, 깃발, 장작
+      // 큰 팀 눈사람: 2x2 칸 (x~x+1, y-1~y)
       objects.push({ t: 'snowman', x: b.snowman.x, y: b.snowman.y, team: b.id, color: b.color });
-      addSolid(b.snowman.x, b.snowman.y, 1, 1);
+      addSolid(b.snowman.x, b.snowman.y - 1, 2, 2);
+      // 마당 장식: 가로등 · 울타리 · 선물 상자 (7단계)
+      objects.push({ t: 'lamp', x: b.x - 2, y: b.y + 6 }); addSolid(b.x - 2, b.y + 6);
+      objects.push({ t: 'lamp', x: b.x + 2, y: b.y + 6 }); addSolid(b.x + 2, b.y + 6);
+      for (const fx of [-7, -6, -5, 5, 6, 7]) { objects.push({ t: 'fenceH', x: b.x + fx, y: b.y + 6 }); addSolid(b.x + fx, b.y + 6); }
+      objects.push({ t: 'gift', x: b.x + 5, y: b.y + 4, v: 0, color: b.color }); addSolid(b.x + 5, b.y + 4);
+      objects.push({ t: 'gift', x: b.x - 5, y: b.y + 3, v: 1, color: b.color }); addSolid(b.x - 5, b.y + 3);
       objects.push({ t: 'flag', x: b.x - 3, y: b.y + 4, team: b.id, color: b.color });
       addSolid(b.x - 3, b.y + 4, 1, 1);
       objects.push({ t: 'deco', v: 'logs', x: b.x + 6, y: b.y + 1 }); addSolid(b.x + 6, b.y + 1);

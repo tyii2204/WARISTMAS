@@ -140,8 +140,9 @@ function onPhase(room, phase) {
   const g = room.game; if (!g || !g.world) return;
   if (phase !== 'battle' && g.balls) Combat.stop(room);
   for (const s of g.pos.values()) { s.ix = 0; s.iy = 0; s.moving = false; s.dig = null; s.slide = null; s.downUntil = 0; s.stuckUntil = 0; s.st = staMax(room); }
-  if (phase !== 'gather') g.traps = [];
+  g.traps = [];   // 단계가 바뀌면 깔린 덫은 모두 사라짐 (채집 덫 → 준비, 전투 덫 → 결과)
   if (phase === 'gather') {
+    g.night = Math.random() < 0.5;   // 라운드마다 아침/밤 무작위
     g.rstats = new Map();
     if (g.round > 1) {
       Eco.carryOver(room);
@@ -257,8 +258,9 @@ function shopOpen(room, uid) {
 const DIRV = [[0, 1], [0, -1], [-1, 0], [1, 0]];
 function tackle(room, uid, p) {
   const g = room.game, s = g.pos.get(uid), ga = room.cfg.gather, t = Date.now();
-  if (g.phase !== 'gather') return { ok: false, error: '태클은 채집 시간에만 할 수 있어요' };
+  if (g.phase !== 'gather' && g.phase !== 'battle') return { ok: false, error: '태클은 채집·전투 시간에만 할 수 있어요' };
   if (!s || s.slide) return { ok: false };
+  if (g.phase === 'battle' && (Combat.frozen(s, t) || Combat.elimOf(room, uid))) return { ok: false };
   if (t < s.downUntil || t < s.stuckUntil) return { ok: false, error: '지금은 움직일 수 없어요' };
   if (t < s.tackleCd) return { ok: false, error: '태클을 다시 쓰려면 조금 기다려야 해요', cd: true };
   const cost = Number(room.cfg.stamina.tackleCost) || 0;
@@ -284,7 +286,8 @@ function downed(room, vid, sec, byUid, why) {
 }
 function placeTrap(room, uid, p) {
   const g = room.game, s = g.pos.get(uid), inv = Eco.invOf(room, uid), ga = room.cfg.gather;
-  if (g.phase !== 'gather') return { ok: false, error: '덫은 채집 시간에만 깔 수 있어요' };
+  if (g.phase !== 'gather' && g.phase !== 'battle') return { ok: false, error: '덫은 채집·전투 시간에만 깔 수 있어요' };
+  if (g.phase === 'battle' && (Combat.frozen(s, Date.now()) || Combat.elimOf(room, uid))) return { ok: false, error: '지금은 덫을 깔 수 없어요' };
   const rows = Eco.trapRows(room.cfg);
   const id = String(p.id || (rows.find(r => (inv.traps[r.id] || 0) > 0) || {}).id || '');
   const row = rows.find(r => r.id === id);
@@ -304,7 +307,7 @@ function trapTick(room, now) {
     if (now >= tr.until) return false;
     for (const [uid, s] of g.pos) {
       const p = room.players.get(uid); if (!p || !p.connected) continue;
-      if (baseIdOf(room, p) === tr.side || now < s.downUntil) continue;
+      if (baseIdOf(room, p) === tr.side || s.dead || now < s.downUntil) continue;
       if (Math.hypot(s.x - tr.x, s.y - tr.y) > R) continue;
       if (tr.type === 'trap_hole') { s.stuckUntil = now + tr.sec * 1000; s.slide = null; s.ix = 0; s.iy = 0; if (s.dig) cancelDig(room, uid, '눈 구덩이에 빠졌어요'); }
       else downed(room, uid, tr.sec, tr.owner, '얼음 덫에 미끄러졌어요');
@@ -408,7 +411,7 @@ function tick(room) {
         if (!okX && !okY) s.slide = null;
         s.moving = true; s.running = false;
         for (const [vid, v] of g.pos) {
-          if (vid === uid || now < (v.downUntil || 0)) continue;
+          if (vid === uid || v.dead || now < (v.downUntil || 0)) continue;
           const vp = room.players.get(vid); if (!vp || baseIdOf(room, vp) === baseIdOf(room, p)) continue;
           if (Math.hypot(v.x - s.x, v.y - s.y) > 12) continue;
           downed(room, vid, Number(room.cfg.gather.downedSec) || 4, uid, '태클에 맞아 쓰러졌어요');
@@ -442,7 +445,7 @@ function tick(room) {
       for (const nud of [3, -3]) if (!blockedFor(room, uid, s, s.x + nud, s.y + vy) && Math.abs(s.ix) < 0.3) { s.x += Math.sign(nud) * speed * dt * 0.6; break; }
     }
   }
-  if (g.phase === 'gather') trapTick(room, now);
+  if (g.phase === 'gather' || g.phase === 'battle') trapTick(room, now);
   // 파낸 눈더미 다시 쌓이기
   if (g.phase === 'gather' && g.tickN % 10 === 0) {
     let changed = false;
@@ -495,7 +498,8 @@ function snapshotFor(room, viewerId, spectator) {
   const snap = { t, p: list, sm: g.snowmen };
   const me = g.pos.get(viewerId);
   if (me) snap.my = { st: Math.round(me.st), mul: +(me.mul || 1).toFixed(3), cd: Math.max(0, (me.tackleCd || 0) - t) };
-  if (g.phase === 'gather' && g.traps.length && mySide != null) snap.tr = g.traps.filter(x => x.side === mySide || spectator).map(x => [x.id, x.x, x.y, x.type]);
+  // 덫: 우리 팀 것은 또렷하게, 상대 팀 것은 아주 희미하게 보이도록 표시만 다르게 보냄
+  if ((g.phase === 'gather' || g.phase === 'battle') && g.traps.length && (mySide != null || spectator)) snap.tr = g.traps.map(x => [x.id, x.x, x.y, x.type, (x.side === mySide || spectator) ? 1 : 0]);
   if (g.phase === 'battle' && g.balls) Object.assign(snap, Combat.snapExtra(room, viewerId));
   else if (g.fxOut && g.fxOut.length) snap.fx = g.fxOut;
   return snap;
