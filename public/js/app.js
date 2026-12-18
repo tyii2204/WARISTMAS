@@ -157,6 +157,10 @@
       if (prev && me.gold !== prev.gold) { const g = $('#hud-gold'); g.classList.remove('bump'); void g.offsetWidth; g.classList.add('bump'); }
       renderMe();
     });
+    s.on('game:lost', (lost) => {
+      const n = lost.reduce((a, e) => a + e.n, 0);
+      toast(`팔지 못한 물건 ${n}개가 녹아 사라졌어요`, true); Sfx.play('lose');
+    });
     WGame.bind(s, () => state);
   }
 
@@ -217,7 +221,7 @@
   }
 
   // ---------------------------------------------------------- 방 만들기 / 설정 모달
-  const form = { mode: 'solo', rounds: 3, maxPlayers: 8, teamCount: 2, teamSize: 4, gatherSec: 180, battleSec: 300, transferSec: 5 };
+  const form = { mode: 'solo', rounds: 3, maxPlayers: 8, teamCount: 2, teamSize: 4, gatherSec: 180, battleSec: 150, transferSec: 5 };
   let limits = { soloMin: 2, soloMax: 8, teamCountMin: 2, teamCountMax: 5, teamSizeMin: 2, teamSizeMax: 4 };
   const STEP = {
     maxPlayers: () => [limits.soloMin, limits.soloMax, 1],
@@ -277,7 +281,7 @@
     state.role = isPlayer ? 'player' : 'spectator';
     if (st.limits) limits = st.limits;
     if (!prevStatus) { $('#chat-log').innerHTML = ''; $('#game-chat-log').innerHTML = ''; }
-    if (st.status === 'playing') { show('game'); renderGame(); }
+    if (st.status === 'playing') { if (state.screen !== 'game') enterLandscape(); show('game'); renderGame(); }
     else { show('lobby'); renderLobby(); }
     if (st.status === 'countdown' && prevStatus !== 'countdown') runCountdown();
   }
@@ -407,13 +411,26 @@
   });
 
   // ---------------------------------------------------------- 게임 화면 (1단계: 흐름 확인용)
+  const coarse = () => matchMedia('(pointer: coarse)').matches;
   const PHASE = {
-    gather: { name: '채집', title: '채집 단계', desc: '눈더미 옆에서 E(스페이스) 또는 파기 버튼을 눌러 보세요.\n반짝이는 눈더미에서 좋은 물건이 잘 나와요. 움직이면 파기가 멈춰요.' },
-    prepare: { name: '준비', title: '준비 단계 (상점·뽑기)', desc: '본부 안 계산대 근처에서 E 또는 상점 버튼으로 물건을 팔고 강화하세요.\n모두 준비완료를 누르면 전투가 시작돼요.' },
-    battle: { name: '전투', title: '전투 단계', desc: '마우스로 조준하고 클릭하면 던져요 (휴대폰은 화면 오른쪽을 누르고 끌었다 떼기).\n1~6 눈덩이 고르기, Q·오른쪽 클릭은 궁극기(우리 눈사람 맞히면 회복, 적은 피해+기절).\n휴대폰은 무기 원 안으로 다시 끌어넣으면 취소돼요.' },
-    result: { name: '결과', title: '라운드 결과', desc: '방장이 다음 라운드를 시작해요.' },
-    final: { name: '최종', title: '최종 순위', desc: '모든 라운드가 끝났어요!' }
+    gather: { name: '채집', title: '채집 단계', desc: () => coarse()
+      ? '눈더미 옆에서 파기 버튼. 조이스틱을 끝까지 밀면 달려요.\n태클 버튼으로 상대를 넘어뜨리고, 덫 버튼으로 덫을 깔아요. 팔기는 본부 안에서만!'
+      : '눈더미 옆에서 E(스페이스)로 파요. Shift + 이동 키로 달려요.\nShift + 스페이스는 태클, T는 덫 깔기. 팔기는 본부 안에서만 돼요.' },
+    prepare: { name: '준비', title: '준비 단계', desc: () => '본부 안에서 E 또는 상점 버튼으로 팔고 강화하세요. 모두 준비완료하면 방장이 전투를 시작해요.' },
+    battle: { name: '전투', title: '전투 단계', desc: () => coarse()
+      ? '화면 오른쪽을 끌었다 떼면 던져요. 짧게 끌면 가까이, 길게 끌면 멀리.\n무기 원 안으로 다시 끌어넣으면 취소돼요.'
+      : '마우스로 조준하고 눌렀다 떼면 던져요. 커서가 가까우면 가까이, 멀면 멀리 날아가요.\n1~6 눈덩이 고르기, Q·오른쪽 클릭은 궁극기.' },
+    result: { name: '결과', title: '라운드 결과', desc: () => '방장이 다음 라운드를 시작해요.' },
+    final: { name: '최종', title: '최종 순위', desc: () => '모든 라운드가 끝났어요!' }
   };
+
+  /** 휴대폰: 게임에 들어갈 때 전체 화면 + 가로 고정 (되는 브라우저만) */
+  function enterLandscape() {
+    if (!coarse()) return;
+    const el = document.documentElement;
+    const lock = () => { try { const o = screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => {}); } catch (_) {} };
+    try { if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(lock).catch(lock); else lock(); } catch (_) { lock(); }
+  }
 
   function renderGame() {
     const r = state.room, g = r.game; if (!g) return;
@@ -421,7 +438,8 @@
     $('#hud-round').textContent = `라운드 ${g.round}/${g.totalRounds}`;
     $('#hud-phase').textContent = ph.name;
     $('#game-title').textContent = ph.title;
-    $('#game-desc').innerHTML = esc(ph.desc).replace(/\n/g, '<br>');
+    $('#game-desc').innerHTML = esc(ph.desc()).replace(/\n/g, '<br>');
+    document.body.dataset.phase = g.phase;
     if (renderGame.lastPhase !== g.phase + g.round) {
       const first = renderGame.lastPhase == null;
       renderGame.lastPhase = g.phase + g.round;
@@ -462,6 +480,10 @@
     $('#btn-ult').classList.toggle('hidden', !inBattle || !isPlayer);
     $('#btn-throw').classList.toggle('hidden', !inBattle || !isPlayer);
     $('#me-hp').classList.toggle('hidden', !inBattle || !isPlayer);
+    $('#btn-tackle').classList.toggle('hidden', g.phase !== 'gather' || !isPlayer);
+    $('#btn-trap').classList.toggle('hidden', g.phase !== 'gather' || !isPlayer || !trapCount());
+    $('#me-sta').classList.toggle('hidden', !isPlayer || !['gather', 'prepare', 'battle'].includes(g.phase));
+    if (!['gather', 'prepare', 'battle'].includes(g.phase)) $('#panel-board').classList.add('hidden');
     if (!inBattle) { $('#dead-overlay').classList.add('hidden'); WGame.toggleUlt(false); }
     renderSnow();
     if (!['gather', 'prepare'].includes(g.phase)) closeModal('modal-shop');
@@ -474,7 +496,7 @@
   // ---------------------------------------------------------- 5단계: 단계 바뀔 때 소리·연출
   function mySide() { const r = state.room, p = r && r.players.find(q => q.userId === state.user.id); return p ? (r.mode === 'team' ? p.team : 'p' + p.userId) : null; }
   function onPhaseChange(g) {
-    hideBanner();
+    hideBanner(); $('#panel-board').classList.add('hidden');
     if (g.phase === 'gather') { Sfx.play('phase'); bigBanner(`${g.round}라운드 시작!`, '눈더미를 파서 선물을 모아요'); }
     else if (g.phase === 'prepare') Sfx.play('phase');
     else if (g.phase === 'battle') { Sfx.play('battle'); bigBanner('전투 시작!', '상대 눈사람을 녹여라'); }
@@ -558,13 +580,35 @@
         <div class="rt-bar" role="img" aria-label="눈사람 HP ${Math.ceil(t.hp)}"><i style="width:${pct}%;background:${pct > 50 ? '#7ad8ff' : pct > 25 ? '#ffd166' : '#ff6b6b'}"></i></div>
         <div class="rt-meta">${t.elim ? '눈사람이 다 녹아 탈락' + (t.looted ? ' · 금고 털림' : '') : `눈사람 HP ${Math.ceil(t.hp)} / ${max}`} · 처치 ${t.kills}</div></div>`;
     }).join('');
+    mvpBox(res.players, res.mvp, res.worst, null);
     playersTable(res.players, false);
+  }
+  function mvpBox(players, mvpId, worstId, roundMvps) {
+    const by = (id) => players.find(p => p.uid === id);
+    const m = by(mvpId), w = by(worstId);
+    const card = (p, cls, label) => p ? `<div class="mvp-card ${cls}"><canvas data-mvpchar="${esc(p.color || '#ccc')}" data-lv="${p.level || 1}" width="24" height="34" aria-hidden="true"></canvas><div><div class="mvp-lbl">${label}</div><b>${esc(p.name)}</b><span>기여도 ${p.score.toLocaleString()}점</span></div></div>` : '';
+    let html = `<div class="mvp-row">${card(m, 'mvp', roundMvps ? '최종 MVP' : '이번 라운드 MVP')}${card(w, 'worst', '워스트')}</div>`;
+    if (roundMvps && roundMvps.length) html += `<div class="mvp-rounds">${roundMvps.map(r => `<span><i style="background:${r.color}"></i>${r.round}R ${esc(r.name)}</span>`).join('')}</div>`;
+    $('#result-mvp').innerHTML = html;
+    $$('#result-mvp canvas[data-mvpchar]').forEach(cv => {
+      const x = cv.getContext('2d'), lk = Art.levelLook(Number(cv.dataset.lv));
+      if (lk.glow) Art.aura(x, 12, 31, lk.color, lk.glow, 0.4);
+      Art.drawCharacter(x, 12, 32, cv.dataset.mvpchar, 0, 0);
+      if (lk.angel) Art.angelRing(x, 12, 0, 0);
+    });
   }
   function playersTable(list, total) {
     const team = state.room.mode === 'team';
-    $('#result-players').innerHTML = `<thead><tr><th scope="col">이름</th><th scope="col">처치</th><th scope="col">사망</th><th scope="col">채집</th><th scope="col" title="판매 + 금고 털기 + 보상">번 골드</th><th scope="col" title="금고 털기">털기</th><th scope="col">지금 골드</th></tr></thead><tbody>` +
-      list.map(p => `<tr class="${p.uid === state.user.id ? 'me' : ''} ${p.left ? 'left' : ''}"><td><span class="pn"><i style="background:${team && p.side ? sideCol(p.side) : p.color}"></i>${esc(p.name)}${p.left ? ' (나감)' : ''}</span></td>
-        <td>${p.kills}</td><td>${p.deaths}</td><td>${p.dug}</td><td>${p.earned.toLocaleString()}G</td><td>${p.loot ? p.loot.toLocaleString() + 'G' : '-'}</td><td>${p.gold.toLocaleString()}G</td></tr>`).join('') + '</tbody>';
+    const name = (p) => `<td><span class="pn"><i style="background:${team && p.side ? sideCol(p.side) : p.color}"></i>${esc(p.name)}${p.mvp ? ' <em class="tag-mvp">MVP</em>' : ''}${p.worst ? ' <em class="tag-worst">워스트</em>' : ''}${p.left ? ' (나감)' : ''}</span></td>`;
+    const cls = (p) => `${p.uid === state.user.id ? 'me' : ''} ${p.left ? 'left' : ''}`;
+    const G = (n) => n ? n.toLocaleString() + 'G' : '-';
+    if (!total) {
+      $('#result-players').innerHTML = `<thead><tr><th scope="col">이름</th><th scope="col" title="준 피해, 처치, 눈사람 피해·회복, 번 골드, 금고 털기 - 사망">기여도</th><th scope="col">처치</th><th scope="col">사망</th><th scope="col">준 피해</th><th scope="col" title="눈사람 피해 / 회복">눈사람</th><th scope="col" title="판매 + 처치 보상 + 금고 털기 + 보상">번 골드</th></tr></thead><tbody>` +
+        list.map(p => `<tr class="${cls(p)}">${name(p)}<td><b>${p.score.toLocaleString()}</b></td><td>${p.kills}</td><td>${p.deaths}</td><td>${p.dmg}</td><td>${p.smDmg || 0} / ${p.smHeal || 0}</td><td>${G(p.earned)}</td></tr>`).join('') + '</tbody>';
+      return;
+    }
+    $('#result-players').innerHTML = `<thead><tr><th scope="col">이름</th><th scope="col">기여도</th><th scope="col">처치 / 사망</th><th scope="col" title="맞힌 수 / 던진 수">명중률</th><th scope="col">준 / 받은 피해</th><th scope="col">태클 / 덫</th><th scope="col" title="파낸 물건의 값">채집</th><th scope="col">판매</th><th scope="col">금고 털기</th><th scope="col">받은 이자</th></tr></thead><tbody>` +
+      list.map(p => `<tr class="${cls(p)}">${name(p)}<td><b>${p.score.toLocaleString()}</b></td><td>${p.kills} / ${p.deaths}</td><td>${p.throws ? p.acc + '%' : '-'}</td><td>${p.dmg} / ${p.taken}</td><td>${p.tackles} / ${p.trapHits}</td><td>${G(p.digValue)}</td><td>${G(p.sold)}</td><td>${G(p.loot)}</td><td>${G(p.interest)}</td></tr>`).join('') + '</tbody>';
   }
   function renderFinal(g, me) {
     const f = g.final; if (!f) return;
@@ -581,6 +625,8 @@
     $('#result-teams').innerHTML = f.sides.map(t => `<div class="rt ${t.place === 1 ? 'win' : ''} ${t.id === me ? 'mine' : ''}"><div class="rt-place" aria-label="${t.place}위">${t.place}</div>
       <div class="rt-name"><i style="background:${t.color}"></i>${esc(t.name)}</div><div class="rt-pts">${t.points}점</div>
       <div class="rt-meta">승리 ${t.wins}번 · 눈사람 HP 합계 ${Math.round(t.hpSum)} · 처치 ${t.kills}<br>번 골드 ${t.earned.toLocaleString()}G · 가진 골드 ${t.gold.toLocaleString()}G${state.room.mode === 'team' ? ' (금고 포함)' : ''}</div></div>`).join('');
+    f.players.forEach(p => { p.mvp = p.uid === f.mvp; });
+    mvpBox(f.players, f.mvp, null, f.roundMvps);
     playersTable(f.players, true);
   }
   $('#btn-result-next').addEventListener('click', async () => {
@@ -622,20 +668,31 @@
     $('#btn-bag').classList.toggle('full', fill >= 1);
     $('#btn-bag').setAttribute('aria-label', `가방 열기 (${n}/${me.bagCap || 20}칸)`);
     renderAmmo();
-    const sh = tables().shovels.find(r => r.id === me.shovel);
-    const slot = $('#hud-toolbar').children[6];
-    if (slot && sh && slot.dataset.sh !== sh.id) { slot.dataset.sh = sh.id; slot.querySelector('canvas') && slot.querySelector('canvas').remove(); const c = Art.mk(16, 16); c.getContext('2d').drawImage(Art.itemIcon(sh.id), 0, 0); slot.appendChild(c); slot.title = sh.name; }
+    $('#hud-expect').textContent = me.bagValue ? ` +약 ${me.bagValue.toLocaleString()}` : '';
+    $('#me-wt').innerHTML = `<b class="wt-${me.tier.id}">${esc(me.tier.name)}</b> ${me.weight}`;
+    $('#me-wt').title = `가방 무게 ${me.weight} · ${me.tier.name} (걸음 ${Math.round(me.tier.speed * 100)}%)`;
+    const sk = `${me.shovelLv}-${me.luck >= 10}-${me.speed >= 10}`, slot = $('#hud-toolbar').children[6];
+    if (slot && slot.dataset.sh !== sk) {
+      slot.dataset.sh = sk; slot.querySelector('canvas') && slot.querySelector('canvas').remove();
+      const c = Art.mk(16, 16); c.getContext('2d').drawImage(Art.shovelIcon(me.luck >= 10 || me.speed >= 10 ? 'angel' : Art.shovelGrade(me.shovelLv)), 0, 0); slot.appendChild(c);
+      slot.title = `삽 ${me.shovelLv}단계 · 행운 ${me.luck} · 속도 ${me.speed}`;
+    }
+    const tn = trapCount(); $('#trap-cnt').textContent = tn;
+    const ph = state.room && state.room.game && state.room.game.phase;
+    $('#btn-trap').classList.toggle('hidden', ph !== 'gather' || state.role !== 'player' || !tn);
+    if (tn) { const id = Object.keys(me.traps).find(k => me.traps[k] > 0); $('#trap-ico').style.backgroundImage = `url(${Art.trapIcon(id).toDataURL()})`; }
     if (!$('#panel-bag').classList.contains('hidden')) renderBag();
     if (!$('#modal-shop').classList.contains('hidden')) renderShop();
   }
 
+  const trapCount = () => { const t = state.me && state.me.traps; return t ? Object.values(t).reduce((a, b) => a + b, 0) : 0; };
   function renderBag() {
     const me = state.me || { bag: [] };
-    const sum = me.bag.reduce((a, e) => a + (e.price || 0) * e.n, 0), n = me.bag.reduce((a, b) => a + b.n, 0);
-    $('#bag-sum').textContent = `${n}/${me.bagCap || 20}칸${n ? ` · 약 ${sum.toLocaleString()}G` : ''}`;
+    const n = me.bag.reduce((a, b) => a + b.n, 0);
+    $('#bag-sum').textContent = `${n}/${me.bagCap || 20}칸${n ? ` · 약 ${(me.bagValue || 0).toLocaleString()}G` : ''}${me.tier ? ` · 무게 ${me.weight} ${me.tier.name}` : ''}`;
     $('#bag-list').innerHTML = me.bag.length ? me.bag.map(e => `<div class="bag-row" title="${esc(entryDesc(e))}">
         <img src="${iconURL(e.id, e.grade)}" alt="">
-        <div class="bi"><div class="bn">${esc(entryName(e))}</div>${gradeTag(e)} <span class="bp">· ${priceText(e)}</span></div>
+        <div class="bi"><div class="bn">${esc(entryName(e))}</div>${gradeTag(e)} <span class="bp">· ${priceText(e)} · 무게 ${e.w ?? 0}</span></div>
         <div class="bc">×${e.n}</div></div>`).join('')
       : '<div class="bag-empty">가방이 비어 있어요.<br>눈더미를 파서 채워 보세요!</div>';
   }
@@ -658,17 +715,23 @@
   async function act(name, payload) {
     const r = await emit('game:act', { name, ...(payload || {}) });
     if (!r.ok) { toast(r.error, true); Sfx.play('cancel'); } else if (r.msg) toast(r.msg);
-    if (r.ok) Sfx.play(({ sell: 'sell', upgrade: 'upgrade', ammo: 'buy', shovel: 'buy', deposit: 'coin', withdraw: 'coin', flipCash: 'coin', flipStart: 'click' })[name] || 'click');
+    if (r.ok) Sfx.play(({ sell: 'sell', upgrade: 'upgrade', ammo: 'buy', shovel: 'upgrade', buyTrap: 'buy', deposit: 'coin', withdraw: 'coin', flipCash: 'coin', flipStart: 'click' })[name] || 'click');
     return r;
   }
 
+  function lvTrack(lv) { return `<div class="lv-track">${Array.from({ length: 10 }, (_, i) => `<span class="${i < lv ? 'on' : ''}" style="--c:${Art.levelLook(i + 1).color}"></span>`).join('')}</div>`; }
+  const shovelURLs = new Map();
+  const shovelURL = (g) => { if (!shovelURLs.has(g)) shovelURLs.set(g, Art.shovelIcon(g).toDataURL()); return shovelURLs.get(g); };
   function renderShop() {
     const me = state.me; if (!me) return;
+    if (flipBusy) return;
     $$('#shop-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.stab === shopTab));
     $('#shop-gold').textContent = me.gold.toLocaleString();
     const body = $('#shop-body'), T = tables(), w = WGame.G.world || {};
     let html = '';
-    if (shopTab === 'sell') {
+    if (shopTab === 'sell' && !WGame.insideHQ()) {
+      html += '<div class="bag-empty">물건은 <b>본부 안</b>에 들어가야 팔 수 있어요.<br>정문으로 들어가서 다시 열어 주세요.</div>';
+    } else if (shopTab === 'sell') {
       const sellable = me.bag.filter(e => !e.coupon);
       const known = sellable.reduce((a, e) => a + (e.price || 0) * e.n, 0), unknown = sellable.some(e => e.price == null);
       html += sellable.length ? `<div class="shop-total"><span>전부 팔면 <b>${known.toLocaleString()}G</b>${unknown ? ' + α' : ''}</span><span class="spacer"></span><button class="btn btn-primary" data-sellall>전부 팔기</button></div>` : '';
@@ -678,16 +741,15 @@
           ${e.coupon ? '<span class="muted small">뽑기에서 써요</span>' : `<button class="btn btn-glass" data-sell="${esc(e.key)}" data-n="1">1개</button>${e.n > 1 ? `<button class="btn btn-glass" data-sell="${esc(e.key)}" data-n="${e.n}">모두</button>` : ''}`}
         </div>`).join('') : '<div class="bag-empty">팔 물건이 없어요. 채집 단계에서 눈더미를 파 보세요.</div>';
     } else if (shopTab === 'upgrade') {
-      const rows = [...T.upgrades].sort((a, b) => a.level - b.level), next = rows.find(r => Number(r.level) === me.level + 1), cur = rows.find(r => Number(r.level) === me.level);
-      const cg = gradeRow(cur && cur.grade);
-      html += `<div class="shop-row cur"><img src="${charURL(me.level)}" alt=""><div class="si"><div class="sn">지금 ${me.level}단계 ${cg ? `<span style="color:${cg.color}">${esc(cg.name)}</span>` : ''}</div><div class="sd">눈덩이 위력 ×${me.power} · ${esc(cur ? cur.desc : '')}</div></div></div>`;
-      html += `<div class="lv-track">${rows.map(r => `<span class="${Number(r.level) <= me.level ? 'on' : ''}" style="--c:${(gradeRow(r.grade) || {}).color || '#ffc83d'}"></span>`).join('')}</div>`;
+      const rows = [...T.upgrades].sort((a, b) => a.level - b.level), next = rows.find(r => Number(r.level) === me.level + 1);
+      const mul = Number(w.upgradeMultiplier) || 1.1, pw = (lv) => Math.pow(mul, lv - 1).toFixed(2);
+      html += `<div class="shop-row cur"><img src="${charURL(me.level)}" alt=""><div class="si"><div class="sn">지금 ${me.level}단계${me.level >= 10 ? ' <span class="angel-tag">엔젤</span>' : ''}</div><div class="sd">눈덩이 위력 ×${pw(me.level)}</div></div></div>`;
+      html += lvTrack(me.level);
       if (next) {
-        const ng = gradeRow(next.grade), mult = Math.pow(Number(w.upgradeMultiplier) || 1.25, next.level - 1);
-        html += `<div class="shop-row"><img src="${charURL(next.level)}" alt=""><div class="si"><div class="sn">${next.level}단계로 강화 ${ng ? `<span style="color:${ng.color}">${esc(ng.name)}</span>` : ''}</div><div class="sd">위력 ×${mult.toFixed(2)} · ${esc(next.desc || '')}</div></div>
+        html += `<div class="shop-row"><img src="${charURL(next.level)}" alt=""><div class="si"><div class="sn">${next.level}단계로 강화${next.level >= 10 ? ' <span class="angel-tag">엔젤</span>' : ''}</div><div class="sd">위력 ×${pw(next.level)}${next.level >= 10 ? ' · 머리 위 엔젤 링' : ''}</div></div>
           <button class="btn ${me.gold >= next.price ? 'btn-primary' : 'btn-glass'}" data-upgrade ${me.gold >= next.price ? '' : 'disabled'}>${Number(next.price).toLocaleString()}G</button></div>`;
-      } else html += '<p class="muted-note">최고 단계예요!</p>';
-      html += '<p class="muted-note">강화하면 캐릭터 주변에 등급 색 빛이 생겨요. 위력은 4단계(전투)부터 쓰여요.</p>';
+      } else html += '<p class="muted-note">엔젤 달성! 최고 단계예요.</p>';
+      html += '<p class="muted-note">단계가 오를수록 캐릭터 빛이 진해지고, 10단계는 엔젤이 돼요.</p>';
     } else if (shopTab === 'ammo') {
       const balls = (w.snowballs || []);
       html += balls.map(r => {
@@ -697,11 +759,22 @@
       }).join('');
       html += '<p class="muted-note">전투 중에 1~6 키(또는 아래 칸)로 골라서 던져요. 다 쓰면 기본 눈덩이로 돌아가요.</p>';
     } else if (shopTab === 'shovel') {
-      html += T.shovels.map(r => {
-        const own = me.shovels.includes(r.id), using = me.shovel === r.id, g = gradeRow(r.grade);
-        const btn = using ? '<span class="muted small">사용 중</span>' : own ? `<button class="btn btn-glass" data-shovel="${esc(r.id)}">들기</button>` : `<button class="btn ${me.gold >= r.price ? 'btn-primary' : 'btn-glass'}" data-shovel="${esc(r.id)}" ${me.gold >= r.price ? '' : 'disabled'}>${Number(r.price).toLocaleString()}G</button>`;
-        return `<div class="shop-row ${using ? 'cur' : ''}"><img src="${iconURL(r.id, r.grade)}" alt=""><div class="si"><div class="sn">${esc(r.name)} ${g ? `<span style="color:${g.color};font-size:12px">${esc(g.name)}</span>` : ''}</div><div class="sd">눈더미 하나 ${r.digSec}초 · ${esc(r.desc || '')}</div></div>${btn}</div>`;
-      }).join('');
+      const next = T.shovels.find(r => Number(r.level) === me.shovelLv + 1), en = T.enchants || [];
+      const eff = (k, lv) => Number((en.find(r => Number(r.level) === lv) || {})[k]) || 0;
+      const ang = me.luck >= 10 || me.speed >= 10;
+      html += `<div class="shop-row cur"><img src="${shovelURL(ang ? 'angel' : Art.shovelGrade(me.shovelLv))}" alt=""><div class="si"><div class="sn">삽 ${me.shovelLv}단계</div><div class="sd">눈더미 하나 ${me.digSec}초</div></div></div>`;
+      html += lvTrack(me.shovelLv);
+      const stat = (k, nm, lv, txt) => `<div class="ench ${lv >= 10 ? 'angel' : ''}"><div class="ench-h"><b>${nm}</b> ${lv}단계${lv >= 10 ? ' <span class="angel-tag">엔젤</span>' : ''}</div>
+        <div class="ench-bar">${Array.from({ length: 10 }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="sd">${txt(eff(k, lv))}${lv < 10 ? ` → 다음 ${txt(eff(k, lv + 1))}` : ''}</div>
+        ${next ? `<button class="btn ${me.gold >= next.price && lv < 10 ? 'btn-primary' : 'btn-glass'}" data-shovel="${k}" ${me.gold >= next.price && lv < 10 ? '' : 'disabled'}>${lv >= 10 ? '엔젤 완료' : `${nm} 올리기 · ${Number(next.price).toLocaleString()}G`}</button>` : ''}</div>`;
+      html += `<div class="ench-wrap">${stat('luck', '행운', me.luck, v => `좋은 물건 +${v}%`)}${stat('speed', '속도', me.speed, v => `파는 시간 -${v}%`)}</div>`;
+      html += next ? `<p class="muted-note">강화할 때마다 행운이나 속도 중 하나를 골라 1단계 올려요. 10단계를 찍은 쪽만 엔젤이 돼요.</p>` : '<p class="muted-note">삽이 10단계예요!</p>';
+    } else if (shopTab === 'trap') {
+      const traps = T.traps || [], placed = me.trapsPlaced || 0, max = w.trapMax || 3;
+      html += traps.map(r => `<div class="shop-row"><img src="${Art.trapIcon(r.id).toDataURL()}" alt=""><div class="si"><div class="sn">${esc(r.name)} <span class="muted small">· ${(me.traps && me.traps[r.id]) || 0}개 있음</span></div><div class="sd">${esc(r.desc || '')} (${r.value}초)</div></div>
+        <button class="btn ${me.gold >= r.price ? 'btn-primary' : 'btn-glass'}" data-trap="${esc(r.id)}" ${me.gold >= r.price ? '' : 'disabled'}>${Number(r.price).toLocaleString()}G</button></div>`).join('') || '<div class="bag-empty">팔고 있는 덫이 없어요.</div>';
+      html += `<p class="muted-note">채집 시간에 ${coarse() ? '덫 버튼' : 'T 키'}로 발밑에 깔아요. 상대 팀에게는 안 보여요. 한 번에 ${max}개까지 (지금 ${placed}개 깔림).</p>`;
     } else if (shopTab === 'flip') {
       const cf = w.coinflip || { minBet: 10, multiplier: 1.5, winChance: 50, maxStreak: 10 }, f = me.flip;
       const coupons = me.bag.filter(e => e.coupon).reduce((a, e) => a + e.n, 0);
@@ -712,13 +785,12 @@
           ${coupons ? `<button class="btn btn-green" data-flipcoupon>행운 쿠폰 쓰기 (${coupons}장)</button>` : ''}</div>
           <p class="muted-note">최소 ${cf.minBet}G</p></div>`;
       } else {
-        html += `<div class="flip-box"><img class="flip-coin ${flipSpin ? 'spin' : ''}" id="flip-coin" src="${coinURL(flipLast)}" alt="동전">
+        html += `<div class="flip-box"><img class="flip-coin" id="flip-coin" src="${coinURL(flipLast)}" alt="동전">
           <div class="flip-pot">${f.pot.toLocaleString()}G</div><div class="muted small">${f.streak}번 연속 성공${f.coupon ? ' · 쿠폰 판' : ''}</div>
           <div class="flip-row"><button class="btn btn-primary btn-lg" data-guess="front">앞면</button><button class="btn btn-primary btn-lg" data-guess="back">뒷면</button></div>
           <button class="btn btn-green" data-flipcash>그만하고 ${f.pot.toLocaleString()}G 받기</button>
           <p class="muted-note">준비 단계가 끝나면 자동으로 받아요.</p></div>`;
       }
-      flipSpin = false;
     } else if (shopTab === 'vault') {
       const v = me.vault;
       html += `<div class="shop-row cur"><div class="si"><div class="sn">${v.team ? '팀 금고' : '내 금고'}</div><div class="vault-big">${v.gold.toLocaleString()}G</div>${v.pending ? `<div class="sd">꺼내는 중 ${v.pending.toLocaleString()}G</div>` : ''}</div></div>
@@ -734,15 +806,19 @@
     const sa = body.querySelector('[data-sellall]'); if (sa) sa.addEventListener('click', () => act('sell', { all: true }));
     const up = body.querySelector('[data-upgrade]'); if (up) up.addEventListener('click', () => act('upgrade'));
     body.querySelectorAll('[data-ammo]').forEach(b => b.addEventListener('click', () => act('ammo', { id: b.dataset.ammo })));
-    body.querySelectorAll('[data-shovel]').forEach(b => b.addEventListener('click', () => act('shovel', { id: b.dataset.shovel })));
+    body.querySelectorAll('[data-shovel]').forEach(b => b.addEventListener('click', () => act('shovel', { stat: b.dataset.shovel })));
+    body.querySelectorAll('[data-trap]').forEach(b => b.addEventListener('click', () => act('buyTrap', { id: b.dataset.trap })));
     const fs = body.querySelector('[data-flipstart]'); if (fs) fs.addEventListener('click', () => { flipStake = Number($('#flip-stake').value) || 0; act('flipStart', { stake: flipStake }); });
     const fc = body.querySelector('[data-flipcoupon]'); if (fc) fc.addEventListener('click', () => act('flipStart', { coupon: true }));
     body.querySelectorAll('[data-guess]').forEach(b => b.addEventListener('click', async () => {
       body.querySelectorAll('[data-guess]').forEach(x => x.disabled = true);
+      flipBusy = true;
+      const spin = spinCoin();
       const r = await emit('game:act', { name: 'flipGuess', side: b.dataset.guess });
-      if (!r.ok) { toast(r.error, true); return renderShop(); }
-      flipLast = r.result; flipSpin = true;
-      Sfx.play(r.win ? 'coin' : 'lose');
+      if (!r.ok) { flipBusy = false; spin.stop(); toast(r.error, true); return renderShop(); }
+      await spin.land(r.result);
+      flipLast = r.result; flipBusy = false; renderShop();
+      Sfx.play(r.win ? 'flipWin' : 'lose');
       if (!r.win) toast(`${r.result === 'front' ? '앞면' : '뒷면'}! 아쉽게 ${r.lost.toLocaleString()}G를 잃었어요`, true);
       else if (r.auto) toast(`${r.streak}번 연속 성공! ${r.pot.toLocaleString()}G를 받았어요`);
       else toast(`맞혔어요! 지금 ${r.pot.toLocaleString()}G`);
@@ -753,7 +829,31 @@
     on2('[data-dep]', () => act('deposit', { amount: amt() })); on2('[data-depall]', () => act('deposit', { all: true }));
     on2('[data-wd]', () => act('withdraw', { amount: amt() })); on2('[data-wdall]', () => act('withdraw', { all: true }));
   }
-  let flipStake = 50, flipLast = 'front', flipSpin = false;
+  let flipStake = 50, flipLast = 'front', flipBusy = false;
+  /** 동전: 빠르게 돌다가 점점 느려지며 앞·뒤가 번갈아 보이고, 두근두근 소리 끝에 멈춤 */
+  function spinCoin() {
+    const img = $('#flip-coin'); let side = flipLast, stopped = false, delay = 40, timer;
+    const faces = { front: coinURL('front'), back: coinURL('back') };
+    const flip = () => { if (stopped || !img) return; side = side === 'front' ? 'back' : 'front'; img.src = faces[side]; img.classList.toggle('squash'); timer = setTimeout(flip, delay); };
+    if (img) img.classList.add('spinning');
+    flip(); Sfx.play('heartbeat');
+    const hb = setInterval(() => Sfx.play('heartbeat'), 520);
+    return {
+      stop() { stopped = true; clearTimeout(timer); clearInterval(hb); if (img) img.classList.remove('spinning'); },
+      land(result) {
+        return new Promise(res => {
+          const t0 = performance.now();
+          const slow = () => {
+            const k = (performance.now() - t0) / 1500;
+            delay = 40 + k * k * 260;
+            if (k >= 1 && side === result) { stopped = true; clearTimeout(timer); clearInterval(hb); if (img) { img.src = faces[result]; img.classList.remove('spinning'); img.classList.add('landed'); } setTimeout(res, 250); return; }
+            setTimeout(slow, 60);
+          };
+          slow();
+        });
+      }
+    };
+  }
 
   // ---------------------------------------------------------- 4단계: 전투 HUD
   const ballURLs = new Map();
@@ -828,6 +928,7 @@
       d.innerHTML = f.by && f.by !== f.v ? `${esc(nameOfUid(f.by))} → <em>${esc(nameOfUid(f.v))}</em> <span class="muted">(${esc(how)})</span>` : `<em>${esc(nameOfUid(f.v))}</em> 쓰러짐`;
       if (f.melt) d.innerHTML += ` <span class="muted">· 눈사람 -${f.melt}</span>`;
       if (byMe || meDied) d.classList.add('mine');
+      if (byMe && f.gold) { d.innerHTML += ` <b style="color:#ffe37a">+${f.gold}G</b>`; toast(`처치 보상 +${f.gold}G`); }
       Sfx.play(meDied ? 'death' : 'kill');
       const r = state.room, me = r && r.players.find(q => q.userId === state.user.id), vic = r && r.players.find(q => q.userId === f.v);
       if (r && r.mode === 'team' && me && vic && vic.team === me.team && !meDied) toast(`팀원 ${vic.username}님이 쓰러졌어요! 눈사람이 녹아요`, true);
@@ -853,6 +954,20 @@
     else if (f.k === 'lootwin') { const mine = f.side === mySide(); bigBanner(mine ? '우리만 남았어요!' : `${f.name} 팀만 남았어요`, mine ? `${f.sec}초 안에 탈락한 팀의 금고를 털어요 (금고 옆에서 ${matchMedia('(pointer: coarse)').matches ? '털기 버튼' : 'E'})` : `${f.sec}초 뒤 라운드가 끝나요`, 3600); Sfx.play('tiebreak'); return; }
     else if (f.k === 'tiebreak') { bigBanner('단판 승부전!', `${f.sec}초 · 먼저 상대 눈사람을 녹이는 쪽이 이겨요`, 3600); Sfx.play('tiebreak'); return; }
     else if (f.k === 'lootstart') { if (f.v === state.user.id) Sfx.play('lootStart'); else if (f.side === mySide()) { toast(`${nameOfUid(f.v)}님이 우리 금고를 털고 있어요!`, true); } return; }
+    else if (f.k === 'tackle') {
+      d.innerHTML = `${esc(nameOfUid(f.by))} → <em>${esc(nameOfUid(f.v))}</em> <span class="muted">(태클)</span>`;
+      if (f.v === state.user.id) toast('태클에 맞아 쓰러졌어요! 잠시 못 움직여요', true);
+      if (f.by === state.user.id || f.v === state.user.id) d.classList.add('mine');
+    }
+    else if (f.k === 'trap') {
+      if (f.v === state.user.id) toast(f.t === 'trap_hole' ? '눈 구덩이에 빠졌어요!' : '얼음 덫에 미끄러졌어요!', true);
+      if (f.by === state.user.id) toast(`${nameOfUid(f.v)}님이 내 덫에 걸렸어요!`);
+      if (f.by !== state.user.id && f.v !== state.user.id) return;
+      d.innerHTML = `<em>${esc(nameOfUid(f.v))}</em> ${f.t === 'trap_hole' ? '눈 구덩이' : '얼음 덫'}에 걸림`; d.classList.add('mine');
+    }
+    else if (f.k === 'slide') return;
+    else if (f.k === 'interest') { if (f.side === mySide()) { toast(`금고 이자 ${f.pct}%! +${f.amt.toLocaleString()}G`); Sfx.play('coin'); } return; }
+    else if (f.k === 'kill' && 0) return;
     else if (f.k === 'lootcancel') { if (f.v === state.user.id) { Sfx.play('cancel'); if (f.why) toast(f.why, true); } return; }
     if (!d.innerHTML) return;
     box.prepend(d); while (box.children.length > 5) box.lastChild.remove();
@@ -865,9 +980,10 @@
   $('#btn-throw').addEventListener('click', () => WGame.throwFacing());
   const coinURL = (side) => Art.coin(side).toDataURL();
   function charURL(level) {
-    const c = Art.mk(24, 30), x = c.getContext('2d'), row = tables().upgrades.find(r => Number(r.level) === level), g = gradeRow(row && row.grade);
-    if (g && g.glow) Art.aura(x, 12, 27, g.color, g.glow, 0.4);
-    Art.drawCharacter(x, 12, 28, WGame.G.colors[state.user.id] || '#e5483f', 0, 0);
+    const c = Art.mk(24, 36), x = c.getContext('2d'), lk = Art.levelLook(level);
+    if (lk.glow) Art.aura(x, 12, 33, lk.color, lk.glow, 0.4);
+    Art.drawCharacter(x, 12, 34, WGame.G.colors[state.user.id] || '#e5483f', 0, 0);
+    if (lk.angel) Art.angelRing(x, 12, 1, 0);
     return c.toDataURL();
   }
 
@@ -892,8 +1008,48 @@
     onShop: openShop,
     onBattle, onFeed: feed,
     onBallSel: (id) => { markBallSel(id); const r = WGame.ballRow(id); if (r) toast(`${r.name} 선택`); },
-    onUltMode: (on) => $('#btn-ult').classList.toggle('armed', !!on)
+    onUltMode: (on) => $('#btn-ult').classList.toggle('armed', !!on),
+    onBoard: () => toggleBoard()
   };
+  $('#btn-tackle').addEventListener('click', () => WGame.tackle());
+  $('#btn-trap').addEventListener('click', () => WGame.placeTrap());
+  $('#btn-bigmap').addEventListener('click', () => { toggleBoard(false); WGame.toggleBigMap(); });
+
+  // ---------------------------------------------------------- 지도 → 팀 상황판
+  async function toggleBoard(force) {
+    const el = $('#panel-board'), open = force != null ? force : el.classList.contains('hidden');
+    if ($('#hud-minimap').classList.contains('big')) { WGame.toggleBigMap(); if (force == null) return; }
+    el.classList.toggle('hidden', !open);
+    if (open) { toggleBag(false); await renderBoard(); }
+  }
+  async function renderBoard() {
+    const r = await emit('game:act', { name: 'board' });
+    if (!r.ok) { $('#board-body').innerHTML = `<div class="bag-empty">${esc(r.error || '상황판을 볼 수 없어요')}</div>`; return; }
+    const team = state.room.mode === 'team';
+    $('#board-body').innerHTML = r.sides.map(sd => {
+      const pct = Math.max(0, Math.min(100, sd.snowman / r.max * 100));
+      let h = `<div class="bd-side ${sd.mine ? 'mine' : ''}"><div class="bd-head"><i style="background:${sd.color}"></i><b>${esc(sd.name || '')}</b>${sd.mine ? '<span class="chip">우리</span>' : ''}<span class="spacer"></span><span class="bd-kd">처치 ${sd.kills} · 사망 ${sd.deaths}</span></div>
+        <div class="bd-snow" title="눈사람"><span>눈사람</span><div class="sn-bar"><i style="width:${pct}%;background:${pct > 50 ? '#7ad8ff' : pct > 25 ? '#ffd166' : '#ff6b6b'}"></i></div><b>${sd.elim ? '탈락' : sd.snowman}</b></div>`;
+      if (sd.mine) {
+        h += `<div class="bd-vault"><i class="coin-ico"></i>${team ? '팀 금고' : '금고'} <b>${sd.vault.toLocaleString()}G</b></div>`;
+        h += sd.players.map(p => `<div class="bd-pl"><div class="bd-pn"><b>${esc(p.name)}${p.me ? ' (나)' : ''}</b><span>${p.gold.toLocaleString()}G · 처치 ${p.kills} · 사망 ${p.deaths}</span></div>
+          <div class="bd-bag">${p.bag.length ? p.bag.map(e => `<span title="${esc(entryName(e))}"><img src="${iconURL(e.id, e.grade)}" alt="${esc(entryName(e))}">${e.n > 1 ? `<b>${e.n}</b>` : ''}</span>`).join('') : '<em>가방 비어 있음</em>'}</div>
+          <div class="bd-sub">가방 약 ${p.bagValue.toLocaleString()}G · 무게 ${p.weight}</div></div>`).join('');
+      }
+      return h + '</div>';
+    }).join('');
+  }
+  setInterval(() => { if (state.screen === 'game' && !$('#panel-board').classList.contains('hidden')) renderBoard(); }, 2000);
+
+  // 기력 막대
+  (function staLoop() {
+    requestAnimationFrame(staLoop);
+    const my = WGame.G.my, w = WGame.G.world; if (!my || !w || state.screen !== 'game') return;
+    const max = (w.stamina && w.stamina.max) || 100, f = Math.max(0, Math.min(1, my.st / max));
+    const el = $('#me-sta-fill'); el.style.width = (f * 100).toFixed(1) + '%';
+    $('#me-sta').classList.toggle('low', f < 0.25); $('#me-sta').classList.toggle('run', !!WGame.G.run);
+    const cd = $('#btn-tackle'); cd.classList.toggle('cool', my.cd > 0 || my.st < ((w.stamina && w.stamina.tackleCost) || 0));
+  })();
 
 
 
@@ -971,7 +1127,7 @@
   (async function boot() {
     try {
       const pc = await api('/api/public-config');
-      if (pc.ok) { state.teams = pc.teams; state.hats = pc.hats; Sfx.setAdmin(pc.audio); }
+      if (pc.ok) { state.teams = pc.teams; state.hats = pc.hats; Sfx.setAdmin(pc.audio); if (pc.phase) { form.gatherSec = Number(pc.phase.gatherSec) || form.gatherSec; form.battleSec = Number(pc.phase.battleSec) || form.battleSec; } }
     } catch (_) {}
     loadSprites();
     if (state.token) {
@@ -982,4 +1138,17 @@
     renderMainUser();
     show('main');
   })();
+})();
+
+// 메인 화면 도트 간판 로고 (천천히 반짝임)
+(function logoLoop() {
+  const cv = document.getElementById('logo-cv'); if (!cv || !window.Art) return;
+  let last = 0;
+  const tick = (ts) => {
+    requestAnimationFrame(tick);
+    if (document.body.dataset.screen && document.body.dataset.screen !== 'main') return;
+    if (ts - last < 120) return; last = ts;
+    Art.drawLogo(cv, ts / 1000);
+  };
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(tick));
 })();

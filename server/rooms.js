@@ -237,9 +237,20 @@ function removePlayer(room, userId, why) {
     if (next) systemChat(room, `${next.username} 님이 새 방장이 되었습니다`);
   }
   if (room.players.size === 0) return destroyRoom(room);
+  checkEmpty(room);
   if (room.status === 'countdown') cancelCountdown(room, '인원이 바뀌어 시작이 취소되었습니다');
   if (room.status === 'playing') checkPrepareDone(room);
   broadcastRoom(room);
+}
+
+/** 모두 연결이 끊긴 방은 emptyRoomSec(약 15초, 새로고침 대비) 뒤에 지움 */
+function checkEmpty(room) {
+  clearTimeout(room.timers.empty);
+  if (!rooms.has(room.id) || [...room.players.values()].some(p => p.connected)) return;
+  const sec = Math.max(0, Number(room.cfg.room.emptyRoomSec ?? 15));
+  room.timers.empty = setTimeout(() => {
+    if (rooms.has(room.id) && ![...room.players.values()].some(p => p.connected)) destroyRoom(room);
+  }, sec * 1000);
 }
 
 function destroyRoom(room) {
@@ -279,6 +290,7 @@ function rejoin(user) {
   clearTimeout(p.graceTimer);
   const wasDisconnected = !p.connected;
   p.connected = true; p.graceUntil = 0;
+  clearTimeout(room.timers.empty);
   const s = socketOf(user.id); if (s) attachSocket(s, room);
   if (wasDisconnected && room.status !== 'lobby') systemChat(room, `${p.username} 님이 다시 접속했습니다`);
   broadcastRoom(room);
@@ -305,6 +317,8 @@ function onDisconnect(socket) {
   p.graceTimer = setTimeout(() => removePlayer(room, user.id, room.status === 'lobby' ? '연결이 끊겨 나갔습니다' : '재접속 시간이 지나 게임에서 빠졌습니다'), grace);
   if (room.status === 'countdown') cancelCountdown(room, `${p.username} 님의 연결이 끊겨 시작이 취소되었습니다`);
   if (room.status !== 'lobby') systemChat(room, `${p.username} 님의 연결이 끊겼습니다 (${Math.round(grace / 1000)}초 안에 재접속 가능)`);
+  checkEmpty(room);
+  if (!rooms.has(room.id)) return;
   broadcastRoom(room);
 }
 

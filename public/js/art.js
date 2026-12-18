@@ -271,22 +271,23 @@
     });
   }
 
-  function pile(v = 0, marked = 1) {
-    return cached(`pile_${v}_${marked}`, 18, 16, (b) => {
-      const cx = 9, cy = 10;
-      for (let y = -5; y <= 4; y++) for (let x = -8; x <= 8; x++) {
-        const d = (x * x) / 64 + ((y + 1) * (y + 1)) / 30 + (H(x, y, 60 + v) - 0.5) * 0.25;
+  /** 눈더미: 바닥에 눈이 살짝 소복이 쌓인 낮은 둔덕 (표시·종류 없음, 모양만 조금씩 다름) */
+  function pile(v = 0) {
+    if (overrides.pile) return overrides.pile;
+    return cached(`pile2_${v % 4}`, 18, 16, (b) => {
+      const cx = 9, cy = 11, sx = 7.5 + (v % 2), sy = 3.6 + (v % 3) * 0.3;
+      for (let y = -5; y <= 4; y++) for (let x = -9; x <= 9; x++) {
+        const bump = Math.sin((x + v * 3) * 0.9) * 0.6 + (H(x, y, 70 + v) - 0.5) * 0.5;
+        const d = (x * x) / (sx * sx) + ((y - 0.5) * (y - 0.5)) / ((sy + bump * 0.4) * (sy + bump * 0.4));
         if (d > 1) continue;
-        const l = (-x - y * 1.6) / 12;
-        b.p(cx + x, cy + y, l > 0.4 ? P.snow[0] : l > 0 ? P.snow[1] : l > -0.4 ? P.snow[3] : P.snow[4]);
+        const l = (-x * 0.5 - y * 1.8) / 6 + (H(x, y, 9 + v) - 0.5) * 0.35;
+        b.p(cx + x, cy + y, l > 0.55 ? '#ffffff' : l > 0.1 ? P.snow[0] : l > -0.35 ? P.snow[1] : P.snow[2]);
       }
-      // 반짝이 + 삐져나온 물건 힌트
-      b.p(cx - 3, cy - 4, '#ffffff'); b.p(cx - 4, cy - 3, '#ffffff'); b.p(cx - 2, cy - 3, '#ffffff'); b.p(cx - 3, cy - 2, '#ffffff');
-      if (marked) {
-        const hint = [[P.red[2], P.red[1]], [P.gold[2], P.gold[1]], ['#7cc6ff', '#3f87c4']][v % 3];
-        b.p(cx + 3, cy - 1, hint[0]); b.p(cx + 4, cy - 1, hint[1]); b.p(cx + 3, cy, hint[1]); b.p(cx + 4, cy - 2, hint[0]);
-      }
-    }, '#6d7fa8');
+      // 아래쪽 부드러운 그늘
+      for (let x = -6; x <= 6; x++) if (H(x, 3, v) > 0.25) b.p(cx + x, cy + 4, P.snow[3]);
+      // 작은 덩어리 몇 개
+      [[-7, 3], [6, 3], [-3, 4]].forEach(([x, y], i) => { if (H(i, v, 4) > 0.4) { b.p(cx + x, cy + y, P.snow[1]); b.p(cx + x + 1, cy + y, P.snow[2]); } });
+    }, '#9fb2d3');
   }
   /** 파낸 자리 (구멍 + 흩어진 눈) */
   function hole(v = 0) {
@@ -996,7 +997,7 @@
       case 'tree': return { img: tree(o.v, o.deco), dx: -8, dy: -30, shadow: [16, 44, 9, 3] };
       case 'bush': return { img: bush(o.v), dx: -1, dy: -2 };
       case 'rock': return { img: rock(o.v), dx: 0, dy: 0 };
-      case 'pile': return { img: o.full === false ? hole(o.v) : pile(o.v, o.marked ? 1 : 0), dx: -1, dy: 0 };
+      case 'pile': return { img: o.full === false ? hole(o.v) : pile(o.v), dx: -1, dy: 0 };
       case 'tuft': return { img: tuft(o.v), dx: 0, dy: 0 };
       case 'fenceH': return { img: fence('H'), dx: 0, dy: -3 };
       case 'fenceV': return { img: fence('V'), dx: 0, dy: -2 };
@@ -1024,5 +1025,124 @@
     const cv = mk(img.width, img.height); cv.getContext('2d').drawImage(img, 0, 0); overrides[name] = cv;
   }
 
-  window.Art = { ball, ballIcon, grave, FX_COL, bagIcon, overrides, itemIcon, itemCard, shovelIcon, coin, aura, hole, hqRoof, hqFront, T, P, shade, mix, mk, brush, outline, renderGround, tree, bush, rock, pile, tuft, fence, lamp, flag, deco, cabin, safe, snowman, bigTree, character, drawCharacter, shadowBlob, objectSprite, override, H };
+  // ----------------------------------------------------------- 6단계: 팀 색 테두리 · 엔젤 링 · 강화 빛 · 덫
+  /** 캐릭터 모양 그대로 한 가지 색으로 칠한 그림 (팀 색 테두리, 맞을 때 빨간 깜빡임) */
+  function silhouette(hat, dir, frame, color) {
+    const key = `sil_${hat}_${dir}_${frame}_${color}`;
+    if (cache.has(key)) return cache.get(key);
+    const src = character(hat, dir, frame), cv = mk(src.width, src.height), x = cv.getContext('2d');
+    x.drawImage(src, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, cv.width, cv.height);
+    cache.set(key, cv); return cv;
+  }
+  /** 팀 색 테두리를 두른 캐릭터 */
+  function drawOutlined(ctx, x, y, hat, dir, frame, color, alpha = 1) {
+    const s = character(hat, dir, frame), o = silhouette(hat, dir, frame, color);
+    const X = Math.round(x - s.width / 2), Y = Math.round(y - s.height + 2);
+    shadowBlob(ctx, Math.round(x), Math.round(y), 5, 2, 0.25 * alpha);
+    ctx.save(); ctx.globalAlpha = alpha * 0.95;
+    ctx.drawImage(o, X - 1, Y); ctx.drawImage(o, X + 1, Y); ctx.drawImage(o, X, Y - 1); ctx.drawImage(o, X, Y + 1);
+    ctx.globalAlpha = alpha; ctx.drawImage(s, X, Y); ctx.restore();
+  }
+  function tintOver(ctx, x, y, hat, dir, frame, color, a) {
+    const s = character(hat, dir, frame), o = silhouette(hat, dir, frame, color);
+    ctx.save(); ctx.globalAlpha = a; ctx.drawImage(o, Math.round(x - s.width / 2), Math.round(y - s.height + 2)); ctx.restore();
+  }
+  /** 강화 단계(1~10) 빛: 단계가 오를수록 진해지고, 10단계는 엔젤 */
+  const LV_COL = ['#c9d3dd', '#bfe3ff', '#9fd4ff', '#7cc6ff', '#a9a0ff', '#c79bff', '#ffb3e6', '#ffd36b', '#ffc83d', '#fff6d6'];
+  function levelLook(lv) {
+    lv = Math.max(1, Math.min(10, lv | 0));
+    return { color: LV_COL[lv - 1], glow: lv <= 1 ? 0 : Math.min(4, (lv - 1) * 4 / 9), angel: lv >= 10 };
+  }
+  /** 머리 위 엔젤 링 (도트 타원, 반짝임) */
+  function angelRing(ctx, x, y, t) {
+    const b = Math.round(Math.sin(t * 3) * 1);
+    ctx.save();
+    ctx.globalAlpha = 0.35; ctx.fillStyle = '#fff6d6'; ctx.fillRect(Math.round(x - 6), y - 1 + b, 12, 4);
+    ctx.globalAlpha = 1; ctx.fillStyle = '#ffd36b';
+    ctx.fillRect(Math.round(x - 4), y + b, 8, 1); ctx.fillRect(Math.round(x - 4), y + 2 + b, 8, 1);
+    ctx.fillRect(Math.round(x - 5), y + 1 + b, 1, 1); ctx.fillRect(Math.round(x + 4), y + 1 + b, 1, 1);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(x - 3 + ((t * 6) | 0) % 6), y + b, 1, 1);
+    ctx.restore();
+  }
+  /** 삽 단계 → 날 색 */
+  function shovelGrade(lv) { return lv >= 10 ? 'angel' : lv >= 8 ? 'legend' : lv >= 6 ? 'epic' : lv >= 4 ? 'rare' : 'common'; }
+  /** 덫 아이콘 (16x16): 얼음 덫 / 눈 구덩이 */
+  function trapIcon(type) {
+    if (overrides[type]) return overrides[type];
+    return cached('trap_' + type, 16, 16, (b) => {
+      if (type === 'trap_hole') {
+        for (let y = -4; y <= 4; y++) for (let x = -7; x <= 7; x++) { const d = (x * x) / 49 + (y * y) / 16; if (d > 1) continue; b.p(8 + x, 9 + y, d > 0.6 ? P.snow[2] : d > 0.3 ? '#6d7fa8' : '#3a4566'); }
+        b.r(3, 5, 3, 1, '#ffffff'); b.r(11, 13, 2, 1, P.snow[1]);
+      } else {
+        for (let y = -3; y <= 3; y++) for (let x = -7; x <= 7; x++) { const d = (x * x) / 49 + (y * y) / 9; if (d > 1) continue; b.p(8 + x, 9 + y, (x + y) < -2 ? '#e8f7ff' : d > 0.6 ? '#7cc6ff' : '#bfe8ff'); }
+        b.r(4, 8, 3, 1, '#ffffff'); b.r(9, 10, 2, 1, '#ffffff'); b.p(12, 7, '#ffffff');
+      }
+    });
+  }
+
+  // ----------------------------------------------------------- 메인 화면 도트 간판 로고
+  const LOGO_FONT = {
+    W: ['10001', '10001', '10001', '10101', '10101', '11011', '10001'],
+    A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+    R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+    I: ['111', '010', '010', '010', '010', '010', '111'],
+    S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
+    T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+    M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001']
+  };
+  /** 232x92 캔버스에 나무 간판 + 눈 + 호랑가시 + 빨강/초록 도트 글자 */
+  function drawLogo(cv, t = 0) {
+    const c = cv.getContext('2d'), W = cv.width, H = cv.height;
+    c.clearRect(0, 0, W, H); c.imageSmoothingEnabled = false;
+    const R = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+    // 매다는 줄
+    for (const x of [40, W - 42]) { R(x, 0, 2, 12, '#6b4a2b'); R(x, 0, 1, 12, '#8c6239'); }
+    // 판자
+    const bx = 6, by = 10, bw = W - 12, bh = 66;
+    R(bx - 2, by - 2, bw + 4, bh + 4, '#2a1a10');
+    R(bx, by, bw, bh, '#8c5a32');
+    const planks = ['#9b6a3c', '#8c5a32', '#a3713f', '#93623a'];
+    for (let i = 0; i < 4; i++) {
+      const y = by + 2 + i * 16; R(bx + 2, y, bw - 4, 15, planks[i]); R(bx + 2, y, bw - 4, 1, '#b88452'); R(bx + 2, y + 15, bw - 4, 1, '#5e3a1f');
+      for (let k = 0; k < 6; k++) { const gx = bx + 10 + ((i * 53 + k * 37) % (bw - 30)); R(gx, y + 5 + (k % 3) * 3, 8 + (k % 3) * 3, 1, '#7a4c29'); }
+    }
+    R(bx, by, 2, bh, '#c49060'); R(bx + bw - 2, by, 2, bh, '#5e3a1f');
+    // 못
+    for (const [x, y] of [[bx + 5, by + 5], [bx + bw - 7, by + 5], [bx + 5, by + bh - 7], [bx + bw - 7, by + bh - 7]]) { R(x, y, 2, 2, '#3b2b20'); R(x, y, 1, 1, '#c9b8a0'); }
+    // 위에 쌓인 눈
+    for (let x = bx - 2; x < bx + bw + 2; x++) { const h = 3 + Math.round(Math.sin(x * 0.35) * 1.2 + Math.sin(x * 0.11) * 1.5); R(x, by - 3, 1, h, '#ffffff'); R(x, by - 3 + h, 1, 1, '#c9d9ef'); }
+    for (const x of [30, 88, 150, 196]) { R(x, by + 1, 1, 3 + (x % 3), '#e6f0ff'); }
+    // 글자
+    const word = 'WARISTMAS', S = 3; let wpx = 0;
+    for (const ch of word) wpx += (LOGO_FONT[ch][0].length + 1) * S;
+    wpx -= S;
+    let x = Math.round((W - wpx) / 2); const y0 = by + 10;
+    [...word].forEach((ch, i) => {
+      const g = LOGO_FONT[ch], red = i % 2 === 0, bob = Math.round(Math.sin(t * 3 + i * 0.7));
+      const main = red ? '#e5483f' : '#38b25a', hi = red ? '#ff8a7a' : '#7be08a', dk = red ? '#8e2620' : '#1e6d34';
+      const yy = y0 + bob;
+      // 그림자 + 외곽
+      g.forEach((row, ry) => [...row].forEach((v, rx) => { if (v === '1') { R(x + rx * S - 1, yy + ry * S - 1, S + 2, S + 2, '#24150c'); } }));
+      g.forEach((row, ry) => [...row].forEach((v, rx) => { if (v === '1') R(x + rx * S, yy + ry * S + 2, S, S, '#24150c'); }));
+      g.forEach((row, ry) => [...row].forEach((v, rx) => { if (v === '1') { R(x + rx * S, yy + ry * S, S, S, ry >= 5 ? dk : main); R(x + rx * S, yy + ry * S, S, 1, hi); } }));
+      if (g[0].indexOf('1') >= 0) { const fx = x + g[0].indexOf('1') * S; R(fx, yy - 2, S + 1, 2, '#ffffff'); }  // 글자 위 눈
+      x += (g[0].length + 1) * S;
+    });
+    // 호랑가시 장식 (왼쪽·오른쪽 아래)
+    const holly = (hx, hy) => {
+      for (const [dx, dy] of [[-6, 0], [2, -1]]) { R(hx + dx, hy + dy, 6, 3, '#2f8a45'); R(hx + dx + 1, hy + dy - 1, 4, 1, '#38b25a'); R(hx + dx + 1, hy + dy + 3, 4, 1, '#1e6d34'); }
+      R(hx - 1, hy - 2, 2, 2, '#e5483f'); R(hx + 1, hy - 1, 2, 2, '#c43a32'); R(hx - 1, hy - 2, 1, 1, '#ffb0a8');
+    };
+    holly(bx + 14, by + bh - 9); holly(bx + bw - 16, by + bh - 9);
+    // 부제
+    c.font = '11px Galmuri11, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    const sub = '❄ 눈덩이 전쟁 ❄';
+    c.fillStyle = '#3b2412'; c.fillText(sub, W / 2, by + bh - 6 + 1);
+    c.fillStyle = '#ffe9b0'; c.fillText(sub, W / 2, by + bh - 6);
+    // 반짝
+    const sp = ((t * 1.3) % 3) / 3, sx = Math.round(bx + 20 + sp * (bw - 40));
+    c.globalAlpha = Math.sin(sp * Math.PI) * 0.9; R(sx, y0 - 3, 1, 5, '#fff'); R(sx - 2, y0 - 1, 5, 1, '#fff'); c.globalAlpha = 1;
+  }
+
+  window.Art = { drawLogo, silhouette, drawOutlined, tintOver, levelLook, angelRing, shovelGrade, trapIcon, ball, ballIcon, grave, FX_COL, bagIcon, overrides, itemIcon, itemCard, shovelIcon, coin, aura, hole, hqRoof, hqFront, T, P, shade, mix, mk, brush, outline, renderGround, tree, bush, rock, pile, tuft, fence, lamp, flag, deco, cabin, safe, snowman, bigTree, character, drawCharacter, shadowBlob, objectSprite, override, H };
 })();

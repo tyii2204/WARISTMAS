@@ -30,14 +30,15 @@ module.exports = {
         maxRooms: S('서버 전체 최대 방 개수', 20, 1, 100, 1, '개'),
         startCountdownSec: S('게임 시작 카운트다운', 3, 0, 10, 1, '초'),
         reconnectGraceSec: S('게임 중 재접속 대기 시간', 180, 10, 1800, 10, '초', '이 시간 안에 다시 들어오면 "이전 게임에 참가" 가능'),
-        lobbyGraceSec: S('대기실 연결 끊김 유예', 20, 0, 300, 5, '초', '새로고침해도 자리가 유지되는 시간')
+        lobbyGraceSec: S('대기실 연결 끊김 유예', 20, 0, 300, 5, '초', '새로고침해도 자리가 유지되는 시간'),
+        emptyRoomSec: S('빈 방 지우기 대기 시간', 15, 0, 300, 5, '초', '모두 나가거나 모두 연결이 끊기면 이 시간 뒤 방을 지움 (새로고침 대비)')
       }
     },
     phase: {
       label: '라운드 시간',
       items: {
         gatherSec: S('채집 단계 시간', 180, 30, 900, 10, '초'),
-        battleSec: S('전투 단계 시간', 300, 30, 900, 10, '초'),
+        battleSec: S('전투 단계 시간', 150, 30, 900, 10, '초'),
         resultAutoSec: S('결과 화면 자동 진행 시간', 60, 5, 600, 5, '초', '방장이 다음 라운드를 누르지 않으면 이 시간 뒤 자동으로 넘어감'),
         finalSec: S('최종 순위 화면 시간', 120, 10, 900, 10, '초', '이 시간이 지나면 모두 대기실로 (방장은 바로 돌아갈 수 있음)'),
         tiebreakSec: S('단판 승부전 시간', 60, 0, 300, 5, '초', '시간 종료 때 1등 눈사람 HP가 같으면 연장. 먼저 HP 차이가 나는 팀 승리. 0이면 바로 공동 승리')
@@ -68,18 +69,29 @@ module.exports = {
         snowpileCount: S('맵 위 눈더미 개수', 60, 5, 400, 1, '개'),
         snowpileRespawnSec: S('눈더미 재생성 시간', 20, 1, 300, 1, '초'),
         digRangePx: S('눈더미 파기 거리', 22, 8, 64, 1, 'px', '이 거리 안에서만 팔 수 있음 (한 칸 = 16px)'),
-        markedRatio: S('아이템 표시 눈더미 비율', 35, 0, 100, 1, '%'),
-        hiddenItemChance: S('표시 없는 눈더미에 아이템 있을 확률', 15, 0, 100, 1, '%'),
-        emptyChance: S('꽝 확률 (표시 눈더미)', 10, 0, 100, 1, '%'),
+        emptyChance: S('꽝 확률', 25, 0, 100, 1, '%', '삽 행운이 높을수록 줄어듦'),
         junkChance: S('쓰레기 확률', 10, 0, 100, 1, '%'),
         weirdChance: S('이상한 아이템 확률', 5, 0, 100, 1, '%'),
         transferSec: S('팀원 가방 전달 시간 · 아직 안 쓰임', 5, 0, 60, 0.5, '초'),
-        tackleWindupSec: S('태클 준비 동작 · 아직 안 쓰임', 0.5, 0, 3, 0.1, '초', '상대가 피할 수 있는 예고 시간'),
-        tackleCooldownSec: S('태클 쿨타임 · 아직 안 쓰임', 4, 0, 30, 0.5, '초'),
-        downedSec: S('빈사 상태 지속 · 아직 안 쓰임', 6, 1, 30, 0.5, '초'),
-        robberyDropPct: S('빈사 시 가방에서 떨어지는 비율 · 아직 안 쓰임', 30, 0, 100, 1, '%'),
-        trapMaxPerPlayer: S('1인당 함정 설치 최대 · 아직 안 쓰임', 3, 0, 20, 1, '개'),
-        trapDurationSec: S('함정 유지 시간 · 아직 안 쓰임', 60, 5, 600, 5, '초')
+        lossMaxPct: S('못 판 물건이 사라질 최대 확률', 30, 0, 100, 1, '%', '채집 시간이 끝날 때 가방 물건 하나마다 0~이 값 사이 확률로 사라짐'),
+        tackleDistPx: S('태클 미끄러지는 거리', 48, 8, 200, 1, 'px', '한 칸 = 16px'),
+        tackleSlideSec: S('태클 미끄러지는 시간', 0.35, 0.1, 2, 0.05, '초'),
+        tackleCooldownSec: S('태클 쿨타임', 4, 0, 30, 0.5, '초'),
+        downedSec: S('빈사 상태 지속', 4, 0.5, 30, 0.5, '초', '태클·얼음 덫에 맞으면 못 움직이고 못 팜'),
+        trapMaxPerPlayer: S('1인당 덫 설치 최대', 3, 0, 20, 1, '개'),
+        trapDurationSec: S('덫 유지 시간', 90, 5, 600, 5, '초'),
+        trapRadiusPx: S('덫 밟는 판정 크기', 9, 3, 30, 1, 'px')
+      }
+    },
+    stamina: {
+      label: '기력 / 달리기',
+      items: {
+        max: S('기력 최대', 100, 10, 1000, 5, '점'),
+        runMult: S('달리기 속도', 1.5, 1, 3, 0.05, '배'),
+        runCostPerSec: S('달릴 때 초당 기력 소모', 22, 0, 200, 1, '점'),
+        regenPerSec: S('쉴 때 초당 기력 회복', 18, 0, 200, 1, '점'),
+        regenDelaySec: S('회복 시작까지 쉬는 시간', 0.8, 0, 5, 0.1, '초'),
+        tackleCost: S('태클 기력 소모', 35, 0, 500, 1, '점')
       }
     },
     bag: {
@@ -98,8 +110,14 @@ module.exports = {
     combat: {
       label: '전투 / 궁극기',
       items: {
-        upgradeMultiplier: S('캐릭터 등급업당 위력 배율 (등급 배율)', 1.25, 1, 3, 0.05, '배', '강화 1단계마다 눈덩이·궁극기 위력에 곱해짐'),
-        throwRangePx: S('눈덩이 사거리 (임시값)', 220, 40, 800, 10, 'px', '한 칸 = 16px'),
+        upgradeMultiplier: S('캐릭터 강화 1단계당 위력 배율', 1.1, 1, 3, 0.01, '배', '강화 1단계마다 눈덩이·궁극기 위력에 곱해짐'),
+        throwRangePx: S('눈덩이 최대 사거리', 220, 40, 800, 10, 'px', '길게 끌면 여기까지, 한 칸 = 16px'),
+        throwMinRangePx: S('눈덩이 최소 사거리', 48, 16, 400, 4, 'px', '짧게 끌면 여기까지'),
+        chargeSec: S('던지기 힘 모으는 시간', 0.18, 0, 1.5, 0.02, '초', '누르고 이만큼 지나야 던져짐'),
+        ballSpeedPct: S('눈덩이 날아가는 속도', 60, 20, 200, 5, '%', '표의 속도에 곱함. 낮을수록 보고 피하기 쉬움'),
+        nearDamagePx: S('최대 피해 거리 (이 안이면 100%)', 48, 0, 400, 4, 'px', '던진 사람과 맞은 사람 사이 실제 거리'),
+        farDamagePx: S('최소 피해 거리 (이 밖이면 최소 피해)', 200, 16, 800, 4, 'px'),
+        farDamagePct: S('먼 거리 최소 피해', 50, 0, 100, 5, '%'),
         hitRadiusPx: S('맞는 판정 크기 (임시값)', 8, 2, 30, 1, 'px'),
         friendlyFire: S('같은 팀끼리 맞기 (1=예, 0=아니오)', 0, 0, 1, 1),
         ultChargeNeeded: S('궁극기 필요 게이지', 100, 10, 1000, 10, '점'),
@@ -130,7 +148,9 @@ module.exports = {
         lootSec: S('금고 털기 상호작용 시간', 5, 0, 60, 0.5, '초', '금고 옆에서 이 시간 동안 가만히 있어야 함. 움직이거나 맞으면 취소'),
         lootMinGold: S('금고 털기 최소 보상', 100, 0, 100000, 10, 'G', '금고가 비어 있어도 이만큼은 받음'),
         lootRangePx: S('금고 털기 거리', 30, 8, 80, 1, 'px'),
-        lootWindowSec: S('한 팀만 남았을 때 금고 털 시간', 40, 0, 300, 5, '초', '털 금고가 남아 있으면 전투를 바로 끝내지 않고 이만큼 기다림. 0이면 바로 끝')
+        lootWindowSec: S('한 팀만 남았을 때 금고 털 시간', 40, 0, 300, 5, '초', '털 금고가 남아 있으면 전투를 바로 끝내지 않고 이만큼 기다림. 0이면 바로 끝'),
+        autoDeposit: S('라운드 끝에 남은 골드 자동 저금 (1=예, 0=아니오)', 1, 0, 1, 1, '', '팀전은 팀 금고로'),
+        interestPct: S('다음 라운드 시작 때 금고 이자', 30, 0, 300, 1, '%')
       }
     },
     coinflip: {
@@ -149,7 +169,8 @@ module.exports = {
         startGold: S('시작 골드', 0, 0, 100000, 10, 'G'),
         winRewardPerPlayer: S('승리 보상 (1인당)', 300, 0, 100000, 10, 'G'),
         loseRewardPerPlayer: S('패배 보상 (1인당)', 100, 0, 100000, 10, 'G'),
-        eliminateRewardTotal: S('팀 탈락시킨 보상 (팀 전체, 인원수 분배)', 200, 0, 100000, 10, 'G', '마지막으로 눈사람을 녹인 팀(사람)이 받음')
+        eliminateRewardTotal: S('팀 탈락시킨 보상 (팀 전체, 인원수 분배)', 200, 0, 100000, 10, 'G', '마지막으로 눈사람을 녹인 팀(사람)이 받음'),
+        killReward: S('상대 처치 보상', 50, 0, 100000, 10, 'G', '쓰러뜨린 사람이 받음')
       }
     },
     carry: {
@@ -158,9 +179,20 @@ module.exports = {
         gold: S('골드 유지', 1, 0, 1, 1),
         vault: S('금고 유지', 1, 0, 1, 1),
         upgrade: S('캐릭터 강화 유지', 1, 0, 1, 1),
-        shovel: S('삽 유지', 1, 0, 1, 1),
+        shovel: S('삽 강화 유지', 1, 0, 1, 1),
         bag: S('가방 물건 유지', 0, 0, 1, 1, '', '0이면 팔지 않은 물건은 라운드가 끝날 때 사라짐'),
         ammo: S('특수 눈덩이 유지', 0, 0, 1, 1)
+      }
+    },
+    score: {
+      label: '기여도 점수 (MVP · 워스트)',
+      items: {
+        damage: S('준 피해 1당', 1, 0, 100, 0.1, '점'),
+        kill: S('처치 1번', 30, 0, 1000, 1, '점'),
+        snowman: S('눈사람 피해·회복 1당', 3, 0, 100, 0.5, '점'),
+        gold: S('번 골드 1G당', 0.1, 0, 10, 0.05, '점'),
+        loot: S('금고 털기 1번', 40, 0, 1000, 1, '점'),
+        death: S('사망 1번 (감점)', 20, 0, 1000, 1, '점')
       }
     },
     ranking: {
@@ -207,7 +239,7 @@ module.exports = {
         { key: 'id', label: 'ID', type: 'text' },
         { key: 'name', label: '이름', type: 'text' },
         { key: 'basePrice', label: '기본가(G)', type: 'number' },
-        { key: 'weight', label: '무게 (아직 안 쓰임)', type: 'number' },
+        { key: 'weight', label: '무게', type: 'number' },
         { key: 'spawnWeight', label: '출현 가중치', type: 'number' },
         { key: 'desc', label: '설명', type: 'text' }
       ],
@@ -233,7 +265,7 @@ module.exports = {
         { key: 'price', label: '판매가(G)', type: 'number' },
         { key: 'priceMax', label: '판매가 최대(G, 0=고정)', type: 'number' },
         { key: 'effect', label: '특수효과(coupon=뽑기 쿠폰)', type: 'text' },
-        { key: 'weight', label: '무게 (아직 안 쓰임)', type: 'number' },
+        { key: 'weight', label: '무게', type: 'number' },
         { key: 'desc', label: '효과/설명', type: 'text' }
       ],
       rows: [
@@ -248,39 +280,44 @@ module.exports = {
       ]
     },
     shovels: {
-      label: '삽',
+      label: '삽 강화 (1~10단계)',
       columns: [
-        { key: 'id', label: 'ID', type: 'text' },
-        { key: 'name', label: '이름', type: 'text' },
-        { key: 'grade', label: '등급ID', type: 'text' },
-        { key: 'price', label: '가격(G)', type: 'number' },
-        { key: 'digSec', label: '파는 시간(초)', type: 'number' },
-        { key: 'enchantSlots', label: '인챈트 슬롯', type: 'number' },
+        { key: 'level', label: '단계', type: 'number' },
+        { key: 'price', label: '이 단계로 올리는 가격(G)', type: 'number' },
+        { key: 'digSec', label: '기본 파는 시간(초)', type: 'number' },
         { key: 'desc', label: '설명', type: 'text' }
       ],
       rows: [
-        { id: 'shovel_common', name: '일반 삽', grade: 'common', price: 0, digSec: 2.0, enchantSlots: 0, desc: '기본 지급 삽.' },
-        { id: 'shovel_rare', name: '희귀 삽', grade: 'rare', price: 150, digSec: 1.6, enchantSlots: 1, desc: '조금 빨리 판다.' },
-        { id: 'shovel_epic', name: '에픽 삽', grade: 'epic', price: 450, digSec: 1.25, enchantSlots: 2, desc: '인챈트 2칸.' },
-        { id: 'shovel_legend', name: '전설 삽', grade: 'legend', price: 1200, digSec: 0.9, enchantSlots: 3, desc: '황금빛 후광.' },
-        { id: 'shovel_angel', name: '엔젤 삽', grade: 'angel', price: 3500, digSec: 0.6, enchantSlots: 4, desc: '천사 고리. 최고 성능.' }
+        { level: 1, price: 0, digSec: 2.0, desc: '기본 삽' },
+        { level: 2, price: 80, digSec: 1.9, desc: '' },
+        { level: 3, price: 140, digSec: 1.8, desc: '' },
+        { level: 4, price: 220, digSec: 1.7, desc: '' },
+        { level: 5, price: 320, digSec: 1.6, desc: '' },
+        { level: 6, price: 450, digSec: 1.5, desc: '' },
+        { level: 7, price: 620, digSec: 1.4, desc: '' },
+        { level: 8, price: 850, digSec: 1.3, desc: '' },
+        { level: 9, price: 1150, digSec: 1.2, desc: '' },
+        { level: 10, price: 1600, digSec: 1.1, desc: '엔젤 삽' }
       ]
     },
     enchants: {
-      label: '삽 인챈트 · 아직 안 쓰임 (규칙 확정 전)',
+      label: '삽 인챈트 (행운·속도 1~10단계)',
       columns: [
-        { key: 'id', label: 'ID', type: 'text' },
-        { key: 'name', label: '이름', type: 'text' },
-        { key: 'value', label: '효과량', type: 'number' },
-        { key: 'price', label: '가격(G)', type: 'number' },
-        { key: 'desc', label: '설명', type: 'text' }
+        { key: 'level', label: '단계', type: 'number' },
+        { key: 'luck', label: '행운 효과(%)', type: 'number' },
+        { key: 'speed', label: '속도 효과(파는 시간 -%)', type: 'number' }
       ],
       rows: [
-        { id: 'extra', name: '추가 드롭', value: 20, price: 200, desc: '아이템이 하나 더 나올 확률 +효과량%' },
-        { id: 'gradeup', name: '등급 업', value: 10, price: 300, desc: '채집물 등급이 한 단계 오를 확률 +효과량%' },
-        { id: 'detect', name: '탐지', value: 15, price: 150, desc: '숨은 아이템 눈더미가 보일 확률 +효과량%' },
-        { id: 'speed', name: '속도', value: 20, price: 150, desc: '파는 시간 -효과량%' },
-        { id: 'strike', name: '타격', value: 1, price: 250, desc: '삽으로 상대를 때려 효과량초 기절' }
+        { level: 1, luck: 0, speed: 0 },
+        { level: 2, luck: 6, speed: 5 },
+        { level: 3, luck: 12, speed: 10 },
+        { level: 4, luck: 18, speed: 14 },
+        { level: 5, luck: 24, speed: 18 },
+        { level: 6, luck: 30, speed: 22 },
+        { level: 7, luck: 36, speed: 26 },
+        { level: 8, luck: 42, speed: 30 },
+        { level: 9, luck: 50, speed: 34 },
+        { level: 10, luck: 90, speed: 50 }
       ]
     },
     snowballs: {
@@ -308,23 +345,27 @@ module.exports = {
       ]
     },
     upgrades: {
-      label: '캐릭터 강화 (눈덩이 위력)',
+      label: '캐릭터 강화 (1~10단계, 눈덩이 위력)',
       columns: [
         { key: 'level', label: '단계', type: 'number' },
-        { key: 'grade', label: '등급ID (빛)', type: 'text' },
-        { key: 'price', label: '가격(G)', type: 'number' },
+        { key: 'price', label: '이 단계로 올리는 가격(G)', type: 'number' },
         { key: 'desc', label: '설명', type: 'text' }
       ],
       rows: [
-        { level: 1, grade: 'common', price: 0, desc: '기본. 위력 ×1' },
-        { level: 2, grade: 'rare', price: 200, desc: '위력 ×1.25, 던지기 모션 변화, 파란 빛' },
-        { level: 3, grade: 'epic', price: 500, desc: '위력 ×1.56, 보라 빛' },
-        { level: 4, grade: 'legend', price: 1200, desc: '위력 ×1.95, 황금 후광' },
-        { level: 5, grade: 'angel', price: 3000, desc: '위력 ×2.44, 천사 고리' }
+        { level: 1, price: 0, desc: '기본' },
+        { level: 2, price: 100, desc: '' },
+        { level: 3, price: 180, desc: '' },
+        { level: 4, price: 280, desc: '' },
+        { level: 5, price: 400, desc: '' },
+        { level: 6, price: 560, desc: '' },
+        { level: 7, price: 760, desc: '' },
+        { level: 8, price: 1000, desc: '' },
+        { level: 9, price: 1300, desc: '' },
+        { level: 10, price: 1800, desc: '엔젤: 엔젤 링' }
       ]
     },
     consumables: {
-      label: '소모품 / 함정 / 수리 도구 · 아직 안 쓰임 (규칙 확정 전)',
+      label: '소모품 / 덫 (지금은 덫 2종만 상점에 나옴)',
       columns: [
         { key: 'id', label: 'ID', type: 'text' },
         { key: 'name', label: '이름', type: 'text' },
@@ -341,8 +382,8 @@ module.exports = {
         { id: 'repair_angel', name: '엔젤 눈사람 수리 키트', price: 2500, value: 60, sec: 3, desc: '눈사람 HP +효과량' },
         { id: 'cocoa', name: '핫초코 (회복)', price: 60, value: 40, sec: 0, desc: '체력 +효과량' },
         { id: 'sled', name: '썰매 부스트', price: 80, value: 40, sec: 5, desc: '이동 속도 +효과량% (시간)' },
-        { id: 'trap_ice', name: '얼음 덫', price: 50, value: 2, sec: 0, desc: '밟으면 효과량초 넘어져 빈사' },
-        { id: 'trap_hole', name: '눈 구덩이', price: 70, value: 3, sec: 0, desc: '빠지면 효과량초 못 움직임' }
+        { id: 'trap_ice', name: '얼음 덫', price: 50, value: 2, sec: 0, desc: '밟은 상대가 넘어져 빈사 (효과량 = 초)' },
+        { id: 'trap_hole', name: '눈 구덩이', price: 70, value: 3, sec: 0, desc: '빠진 상대가 못 움직임 (효과량 = 초)' }
       ]
     }
   }

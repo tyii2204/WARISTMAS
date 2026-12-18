@@ -31,7 +31,7 @@
   let last = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
-    if (document.getElementById('screen-game').classList.contains('active')) return;
+    const sg = document.getElementById('screen-game'); if (sg && sg.classList.contains('active')) return;
     const dt = Math.min(0.05, (now - last) / 1000); last = now; const t = now / 1000;
     const VW = view.width, VH = view.height;
     // 맵 위를 천천히 원을 그리며 이동

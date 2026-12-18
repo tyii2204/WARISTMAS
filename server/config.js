@@ -11,11 +11,32 @@ const { db } = require('./db');
 const DEFAULTS = require('./defaultConfig');
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
+// 저장된 설정의 버전. 규칙이 크게 바뀌면 올리고, 아래 migrate 에서 한 번만 고칩니다.
+const VERSION = 6;
+
+/** 6: 강화·삽 1~10단계, 삽 인챈트(행운·속도), 전투 2분 30초, 눈더미 표시 없앰 */
+function migrate(saved) {
+  if (!saved || (saved.version || 0) >= VERSION) return saved;
+  saved = clone(saved);
+  if ((saved.version || 0) < 6) {
+    if (saved.tables) { delete saved.tables.shovels; delete saved.tables.enchants; delete saved.tables.upgrades; }
+    const ph = saved.settings && saved.settings.phase && saved.settings.phase.items;
+    if (ph && ph.battleSec) ph.battleSec.value = 150;
+    const ga = saved.settings && saved.settings.gather && saved.settings.gather.items;
+    if (ga && ga.emptyChance) delete ga.emptyChance;
+    const cb = saved.settings && saved.settings.combat && saved.settings.combat.items;
+    if (cb && cb.upgradeMultiplier) delete cb.upgradeMultiplier;
+  }
+  saved.version = VERSION;
+  return saved;
+}
 
 /** 기본값에 새로 생긴 항목이 있으면 저장된 설정에 자동으로 채워 넣습니다. */
 function mergeWithDefaults(saved) {
   const merged = clone(DEFAULTS);
+  merged.version = VERSION;
   if (!saved) return merged;
+  saved = migrate(saved);
   for (const [sk, sec] of Object.entries(merged.settings)) {
     const sSec = saved.settings && saved.settings[sk];
     if (!sSec) continue;
@@ -37,8 +58,9 @@ let cache = null;
 
 function load() {
   const row = db.prepare('SELECT data FROM config WHERE id = 1').get();
-  cache = mergeWithDefaults(row ? JSON.parse(row.data) : null);
-  if (!row) persist(cache);
+  const saved = row ? JSON.parse(row.data) : null;
+  cache = mergeWithDefaults(saved);
+  if (!row || (saved.version || 0) < VERSION) persist(cache);
   return cache;
 }
 
@@ -68,6 +90,7 @@ function getValues() {
 function validate(incoming) {
   const errors = [];
   const next = clone(getConfig());
+  next.version = VERSION;
 
   if (incoming.settings) {
     for (const [sk, sec] of Object.entries(incoming.settings)) {
@@ -119,6 +142,9 @@ function validate(incoming) {
   if (r.teamMinCount.value > r.teamMaxCount.value) errors.push('팀 수 최소가 최대보다 큽니다');
   const b = next.settings.bag.items;
   if (!(b.lightMax.value <= b.normalMax.value && b.normalMax.value <= b.heavyMax.value)) errors.push('가방 무게 기준은 가벼움 ≤ 보통 ≤ 무거움 순이어야 합니다');
+  const c = next.settings.combat.items;
+  if (c.throwMinRangePx.value > c.throwRangePx.value) errors.push('눈덩이 최소 사거리가 최대 사거리보다 큽니다');
+  if (c.nearDamagePx.value >= c.farDamagePx.value) errors.push('최대 피해 거리는 최소 피해 거리보다 작아야 합니다');
 
   return { errors, next };
 }
@@ -135,7 +161,7 @@ function saveConfig(incoming, username, summary = '수치 수정') {
 }
 
 function resetToDefaults(username) {
-  return saveConfig(clone(DEFAULTS), username, '기본값으로 초기화');
+  return saveConfig(mergeWithDefaults(null), username, '기본값으로 초기화');
 }
 
 function listLog(limit = 50) {
@@ -145,7 +171,7 @@ function listLog(limit = 50) {
 function revertTo(logId, username) {
   const row = db.prepare('SELECT before_data, created_at FROM config_log WHERE id = ?').get(logId);
   if (!row) return { ok: false, errors: ['기록을 찾을 수 없습니다'] };
-  return saveConfig(JSON.parse(row.before_data), username, `되돌리기 (#${logId} 이전 상태)`);
+  return saveConfig(mergeWithDefaults(JSON.parse(row.before_data)), username, `되돌리기 (#${logId} 이전 상태)`);
 }
 
 function listPresets() { return db.prepare('SELECT name, created_at FROM presets ORDER BY created_at DESC').all(); }

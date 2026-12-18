@@ -50,6 +50,7 @@ app.get('/api/me', (req, res) => {
 app.get('/api/public-config', (req, res) => {
   const v = config.getValues();
   res.json({ ok: true, teams: rooms.TEAMS, hats: rooms.SOLO_HATS, grades: v.tables.grades, items: v.tables.items, junk: v.tables.junk, shovels: v.tables.shovels, upgrades: v.tables.upgrades, coinflip: v.coinflip, upgradeMultiplier: v.combat.upgradeMultiplier,
+    phase: { gatherSec: v.phase.gatherSec, battleSec: v.phase.battleSec },
     audio: { sfx: Number(v.audio.sfxEnabled) !== 0, bgm: Number(v.audio.bgmEnabled) !== 0, volume: Number(v.audio.defaultVolume) } });
 });
 

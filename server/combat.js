@@ -91,12 +91,17 @@ function throwBall(room, uid, p) {
   }
   s.cdUntil = t + Math.max(0.1, Number(row.cooldown) || 0.5) * 1000;
   s.dig = null; face(s, d);
-  const power = Eco.powerOf(room.cfg, inv.level);
+  const power = Eco.powerOf(room.cfg, inv.level), c = room.cfg.combat;
+  // 짧게 끌면 가까이, 길게 끌면 멀리 (최소~최대 사거리)
+  const maxR = Number(c.throwRangePx) || 220, minR = Math.min(maxR, Number(c.throwMinRangePx) || 48);
+  const want = Number(p.dist);
+  const left = Number.isFinite(want) && want > 0 ? Math.max(minR, Math.min(maxR, want)) : maxR;
   g.balls.push({
-    id: g.ballSeq++, x: s.x + d.dx * 6, y: s.y - 9 + d.dy * 4, dx: d.dx, dy: d.dy,
-    sp: Math.max(40, Number(row.speed) || 260), left: room.cfg.combat.throwRangePx,
+    id: g.ballSeq++, x: s.x + d.dx * 6, y: s.y - 9 + d.dy * 4, dx: d.dx, dy: d.dy, ox: s.x, oy: s.y,
+    sp: Math.max(30, (Number(row.speed) || 260) * Math.max(0.2, (Number(c.ballSpeedPct) || 100) / 100)), left,
     owner: uid, type: row.id, power, ult: false
   });
+  Eco.addStat(room, uid, 'throws');
   return { ok: true, ammo: inv.ammo ? inv.ammo[row.id] : null, cd: Number(row.cooldown) };
 }
 
@@ -108,7 +113,7 @@ function ultimate(room, uid, p) {
   const dist = Math.max(16, Math.min(c.ultRangePx, Number(p.dist) || c.ultRangePx));
   s.ult = 0; s.dig = null; face(s, d);
   const inv = Eco.invOf(room, uid);
-  g.balls.push({ id: g.ballSeq++, x: s.x + d.dx * 6, y: s.y - 9 + d.dy * 4, dx: d.dx, dy: d.dy, sp: c.ultSpeed, left: dist, owner: uid, type: 'ult', power: Eco.powerOf(room.cfg, inv.level), ult: true });
+  g.balls.push({ id: g.ballSeq++, x: s.x + d.dx * 6, y: s.y - 9 + d.dy * 4, dx: d.dx, dy: d.dy, ox: s.x, oy: s.y, sp: c.ultSpeed, left: dist, owner: uid, type: 'ult', power: Eco.powerOf(room.cfg, inv.level), ult: true });
   return { ok: true };
 }
 
@@ -118,7 +123,10 @@ function fx(room, o) { room.game.fx.push(o); }
 function damage(room, vid, amount, byUid, type) {
   const g = room.game, v = g.pos.get(vid), t = now();
   if (!v || v.dead || t < v.invulnUntil || amount <= 0) return false;
+  const real = Math.min(v.hp, amount);
   v.hp = Math.max(0, v.hp - amount);
+  Eco.addStat(room, vid, 'taken', real);
+  if (byUid != null && byUid !== vid) Eco.addStat(room, byUid, 'dmg', real);
   if (v.loot) lootCancel(room, vid, '맞아서 금고 털기가 끊겼어요');
   const by = g.pos.get(byUid);
   if (by && byUid !== vid) by.ult = Math.min(room.cfg.combat.ultChargeNeeded, by.ult + amount * room.cfg.combat.ultChargePerDamage);
@@ -130,13 +138,23 @@ function applyHit(room, b, vid) {
   const g = room.game, v = g.pos.get(vid), t = now();
   if (!v || v.dead || t < v.invulnUntil) return;
   const row = ballRow(room, b.type);
-  const dmg = (Number(row && row.damage) || 0) * b.power;
+  const dmg = (Number(row && row.damage) || 0) * b.power * distFactor(room, b, v);
   const ev = Number(row && row.effectValue) || 0, es = Number(row && row.effectSec) || 0;
-  fx(room, { k: 'hit', x: Math.round(v.x), y: Math.round(v.y - 10), b: b.type, v: vid });
+  Eco.addStat(room, b.owner, 'hits');
+  fx(room, { k: 'hit', x: Math.round(v.x), y: Math.round(v.y - 10), b: b.type, v: vid, by: b.owner, d: Math.round(dmg) });
   if (b.type === 'ice' && es > 0) { v.slowUntil = t + es * 1000; v.slowPct = Math.max(0, Math.min(90, ev)); }
   if (b.type === 'magma' && es > 0) v.burn = { dps: ev * b.power, until: t + es * 1000, by: b.owner };
   if (b.type === 'electric' && es > 0) { v.stunUntil = Math.max(v.stunUntil, t + es * 1000); v.dig = null; }
   damage(room, vid, dmg, b.owner, b.type);
+}
+
+/** 거리 피해: 던진 사람과 맞은 사람 사이 실제 거리. 가까울수록 100%, 멀수록 farDamagePct% */
+function distFactor(room, b, v) {
+  const c = room.cfg.combat, near = Number(c.nearDamagePx) || 0, far = Math.max(near + 1, Number(c.farDamagePx) || 200);
+  const minF = Math.max(0, Math.min(100, Number(c.farDamagePct) ?? 50)) / 100;
+  const d = Math.hypot((b.ox ?? v.x) - v.x, (b.oy ?? v.y) - v.y);
+  const k = Math.max(0, Math.min(1, (d - near) / (far - near)));
+  return 1 - (1 - minF) * k;
 }
 
 function explode(room, b, x, y, radius, dmg, stunSec, skip) {
@@ -146,8 +164,8 @@ function explode(room, b, x, y, radius, dmg, stunSec, skip) {
     if (uid === skip || s.dead || !enemies(room, b.owner, uid)) continue;
     if (Math.hypot(s.x - x, s.y - 9 - y) > radius) continue;
     if (stunSec > 0 && t >= s.invulnUntil) { s.stunUntil = Math.max(s.stunUntil, t + stunSec * 1000); s.dig = null; }
-    fx(room, { k: 'hit', x: Math.round(s.x), y: Math.round(s.y - 10), b: b.type, v: uid });
-    damage(room, uid, dmg, b.owner, b.type);
+    fx(room, { k: 'hit', x: Math.round(s.x), y: Math.round(s.y - 10), b: b.type, v: uid, by: b.owner });
+    damage(room, uid, dmg * distFactor(room, b, s), b.owner, b.type);
   }
 }
 
@@ -164,7 +182,7 @@ function landUlt(room, b, x, y, victim, wallX, wallY) {
     const v = g.pos.get(victim);
     if (v && t >= v.invulnUntil && c.ultStunSec > 0) { v.stunUntil = Math.max(v.stunUntil, t + c.ultStunSec * 1000); v.dig = null; }
     fx(room, { k: 'boom', x: Math.round(x), y: Math.round(y), r: 22, b: 'ult' });
-    fx(room, { k: 'hit', x: Math.round(v.x), y: Math.round(v.y - 10), b: 'ult', v: victim });
+    fx(room, { k: 'hit', x: Math.round(v.x), y: Math.round(v.y - 10), b: 'ult', v: victim, by: b.owner });
     damage(room, victim, c.ultDamage * b.power, b.owner, 'ult');
     return;
   }
@@ -175,6 +193,7 @@ function landUlt(room, b, x, y, victim, wallX, wallY) {
     if (mine) g.snowmen[sm.team] = Math.min(max, before + (Number(c.ultSnowmanHeal) || 0));
     else { g.snowmen[sm.team] = Math.max(0, before - (Number(c.ultSnowmanDamage) || 0)); g.lastHit[sm.team] = g.combatH.baseIdOf(b.owner); }
     const diff = +(g.snowmen[sm.team] - before).toFixed(1);
+    Eco.addStat(room, b.owner, mine ? 'smHeal' : 'smDmg', Math.abs(diff));
     fx(room, { k: mine ? 'heal' : 'boom', x: sm.x * 16 + 8, y: sm.y * 16 + 4, r: 22, b: 'ult', side: sm.team, amt: diff, by: b.owner });
     if (!mine) checkElim(room);
     return;
@@ -197,7 +216,13 @@ function kill(room, vid, byUid, type) {
   const g = room.game, v = g.pos.get(vid), t = now();
   v.dead = true; v.hp = 0; v.burn = null; v.dig = null; v.ix = 0; v.iy = 0; v.deaths++;
   v.respawnAt = t + Math.max(0, Number(room.cfg.player.respawnSec) || 0) * 1000;
-  const k = g.pos.get(byUid); if (k && byUid !== vid) { k.kills++; Eco.addStat(room, byUid, 'kills'); }
+  const k = g.pos.get(byUid);
+  let gold = 0;
+  if (k && byUid !== vid) {
+    k.kills++; Eco.addStat(room, byUid, 'kills');
+    gold = Math.max(0, Math.round(Number(room.cfg.reward.killReward) || 0));
+    if (gold && room.players.has(byUid)) { Eco.payShare(room, [byUid], gold, 'killGold'); g.combatH.sendMe && g.combatH.sendMe(byUid); }
+  }
   Eco.addStat(room, vid, 'deaths');
   if (v.loot) lootCancel(room, vid, '');
   const side = g.combatH.baseIdOf(vid);
@@ -205,7 +230,7 @@ function kill(room, vid, byUid, type) {
   if (side != null && kside && kside !== side) g.lastHit[side] = kside;
   const melt = snowMax(room) * (Number(room.cfg.snowman.deathMeltPct) || 0) / 100;
   if (side != null && g.snowmen[side] != null && !g.elim[side]) g.snowmen[side] = Math.max(0, +(g.snowmen[side] - melt).toFixed(2));
-  fx(room, { k: 'kill', v: vid, by: byUid, b: type, side, melt: +melt.toFixed(1), x: Math.round(v.x), y: Math.round(v.y) });
+  fx(room, { k: 'kill', v: vid, by: byUid, b: type, side, melt: +melt.toFixed(1), x: Math.round(v.x), y: Math.round(v.y), gold });
   checkElim(room);
 }
 
@@ -296,6 +321,7 @@ function lootFinish(room, uid) {
   const mySide = g.combatH.baseIdOf(uid);
   const us = room.settings.mode === 'team' ? sideUids(room, mySide) : [uid];
   Eco.payShare(room, us, total, 'loot', uid);
+  Eco.addStat(room, uid, 'lootN');
   l.looted = uid; l.by = null; l.amt = total;
   fx(room, { k: 'loot', v: uid, side, amt: total, name: l.name, color: l.color, to: mySide, n: us.length });
   us.forEach(u => g.combatH.sendMe && g.combatH.sendMe(u));
@@ -318,6 +344,7 @@ function tick(room, dt) {
   // 상태 효과, 부활, 궁극기 충전
   for (const [uid, s] of g.pos) {
     if (s.loot) { const p = room.players.get(uid); if (!p || !p.connected || s.dead) lootCancel(room, uid, ''); else if (t >= s.loot.endsAt) lootFinish(room, uid); }
+    if (s.slide) s.slide = null;
     if (s.dead) { if (t >= s.respawnAt) revive(room, uid, s); continue; }
     if (s.burn) { if (t >= s.burn.until) s.burn = null; else damage(room, uid, s.burn.dps * dt, s.burn.by, 'magma'); }
     if (!s.dead) s.ult = Math.min(c.ultChargeNeeded, s.ult + c.ultChargePerSec * dt);
@@ -369,7 +396,7 @@ function frozen(s, t) { return !!(s.dead || t < (s.stunUntil || 0)); }
 
 function snapExtra(room, viewerId) {
   const g = room.game, t = now();
-  const out = { b: (g.balls || []).map(b => [b.id, Math.round(b.x), Math.round(b.y), b.type, +b.dx.toFixed(3), +b.dy.toFixed(3), b.sp, Math.round(b.left)]), fx: g.fxOut || [], el: Object.keys(g.elim || {}),
+  const out = { b: (g.balls || []).map(b => [b.id, Math.round(b.x), Math.round(b.y), b.type, +b.dx.toFixed(3), +b.dy.toFixed(3), b.sp, Math.round(b.left), b.owner]), fx: g.fxOut || [], el: Object.keys(g.elim || {}),
     lt: Object.entries(g.lootable || {}).map(([id, l]) => [id, l.x, l.y, l.looted ? 1 : 0]), tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
   const s = g.pos.get(viewerId);
   if (s && g.phase === 'battle') {
@@ -419,7 +446,13 @@ function result(room) {
     r.total = g.points[r.id];
   }
   const players = playerRows(room, false);
-  return { round: g.round, ranking: rows, winners, winner: draw ? null : winners[0] || null, draw, tiebreak: !!g.tiebreak, players };
+  const alive = players.filter(p => !p.left);
+  const mvp = alive.length ? alive.reduce((a, b) => (b.score > a.score ? b : a)) : null;
+  const worst = alive.length >= 2 ? alive.reduce((a, b) => (b.score < a.score ? b : a)) : null;
+  if (mvp) { mvp.mvp = true; if (!g.mvps) g.mvps = []; g.mvps.push({ round: g.round, uid: mvp.uid, name: mvp.name, color: mvp.color, score: mvp.score }); }
+  if (worst && worst !== mvp) worst.worst = true;
+  return { round: g.round, ranking: rows, winners, winner: draw ? null : winners[0] || null, draw, tiebreak: !!g.tiebreak, players,
+    mvp: mvp ? mvp.uid : null, worst: worst && worst !== mvp ? worst.uid : null };
 }
 
 /** 개인 기록 줄 (total=true 면 게임 전체 누적) */
@@ -431,10 +464,20 @@ function playerRows(room, total) {
     const p = room.players.get(uid), st = Eco.statOf(room, uid, total), inv = g.inv.get(uid);
     const name = p ? p.username : (g.names && g.names[uid]) || '?';
     out.push({ uid, name, side: p ? H.baseIdOf(uid) : (g.sideOfLeft && g.sideOfLeft[uid]) || null, color: g.colors[uid] || '#ccc', left: !p,
-      kills: st.kills, deaths: st.deaths, dug: st.dug, sold: st.sold, loot: st.loot, reward: st.reward,
-      earned: st.sold + st.loot + st.reward, gold: inv ? inv.gold : 0, level: inv ? inv.level : 1 });
+      kills: st.kills, deaths: st.deaths, dug: st.dug, sold: st.sold, loot: st.loot, reward: st.reward, killGold: st.killGold, lootN: st.lootN,
+      earned: st.sold + st.loot + st.reward + st.killGold, gold: inv ? inv.gold : 0, level: inv ? inv.level : 1,
+      dmg: Math.round(st.dmg), taken: Math.round(st.taken), smDmg: +st.smDmg.toFixed(1), smHeal: +st.smHeal.toFixed(1),
+      throws: st.throws, hits: st.hits, acc: st.throws ? Math.round(st.hits / st.throws * 100) : 0,
+      tackles: st.tackles, trapHits: st.trapHits, digValue: st.digValue, interest: st.interest, score: scoreOf(room, st) });
   }
-  return out.sort((a, b) => b.kills - a.kills || b.earned - a.earned);
+  return out.sort((a, b) => b.score - a.score || b.kills - a.kills);
+}
+/** 기여도 점수: 준 피해, 처치, 눈사람 피해·회복, 번 골드, 금고 털기 - 사망 (가중치는 어드민 '기여도 점수') */
+function scoreOf(room, st) {
+  const w = room.cfg.score || {};
+  const earned = st.sold + st.loot + st.reward + st.killGold;
+  return Math.round(st.dmg * (Number(w.damage) || 0) + st.kills * (Number(w.kill) || 0) + (st.smDmg + st.smHeal) * (Number(w.snowman) || 0)
+    + earned * (Number(w.gold) || 0) + st.lootN * (Number(w.loot) || 0) - st.deaths * (Number(w.death) || 0));
 }
 
 /** 마지막 라운드 뒤 최종 순위: 승점 → 남은 눈사람 HP 합계 → 처치 수 */
@@ -448,7 +491,9 @@ function finalStandings(room) {
   });
   sides.sort((a, b) => b.points - a.points || b.hpSum - a.hpSum || b.kills - a.kills);
   sides.forEach((s, i) => { const p = sides[i - 1]; s.place = p && p.points === s.points && p.hpSum === s.hpSum && p.kills === s.kills ? p.place : i + 1; });
-  return { sides, players, rounds: g.round };
+  const top = players.filter(p => !p.left);
+  const mvp = top.length ? top.reduce((a, b) => (b.score > a.score ? b : a)) : null;
+  return { sides, players, rounds: g.round, mvp: mvp ? mvp.uid : null, roundMvps: g.mvps || [] };
 }
 
 module.exports = { maxHp, start, stop, tick, throwBall, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill,
