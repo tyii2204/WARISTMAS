@@ -35,7 +35,8 @@
 - 가방 무게, 태클, 가방 털기는 규칙이 정해질 때까지 만들지 않는다(4단계에서도 제외). 만들기 전에 사용자에게 물어본다.
 - 맵은 2단계보다 넓이를 약 절반으로 줄였고, 마을 느낌과 나무를 줄였다.
 - 도트 스타일은 public/js/art.js 기준으로 유지한다.
-- 이 서버는 상시 실행하는 Node + Socket.IO 서버라서 BAZE 호스팅(Workers)에는 그대로 올릴 수 없다. 상시 실행 호스트(예: Fly.io, Railway, VPS)가 필요하다.
+- 실제 서버는 Render(Web Service)에서 돌린다(사용자 확정). 시작 명령 npm start, 포트는 Render가 PORT로 줌. 어드민 계정은 Render 환경 변수(ADMIN_*, ADMIN2_*)로 넣는다. SQLite는 DATA_DIR을 Render 영구 디스크 경로로 잡아야 재배포 때 계정·설정이 안 사라진다. BAZE 호스팅에는 못 올린다.
+- 코드는 GitHub tyii2204/WARISTMAS 의 main에 올린다(사용자가 덮어쓰기 허락). Render가 그 저장소를 쓴다.
 
 ## 미리보기
 - 실행 명령은 baze.json에 있다(PORT=5173, node --watch).
