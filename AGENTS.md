@@ -23,7 +23,8 @@
 - 가방 털기, 팀원끼리 물건 넘기기는 만들지 않는다(사용자 확정).
 - 맵은 2단계보다 약 절반 넓이. 도트 스타일은 public/js/art.js 기준.
 - 실제 서버는 Render(Web Service): npm start, PORT는 Render가 줌, DATA_DIR은 영구 디스크. BAZE 호스팅에는 못 올린다.
-- 코드는 GitHub tyii2204/WARISTMAS main에 올린다(덮어쓰기 허락). Render가 그 저장소를 쓴다.
+- 코드는 GitHub tyii2204/WARISTMAS main에 올린다. Render가 그 저장소를 쓴다.
+- 사용자 지시(2026-12-18): 앞으로 작업이 끝날 때마다 묻지 말고 main에 자동으로 올린다. 방법: 저장소를 /tmp에 clone → .git, node_modules, data, .baze 빼고 프로젝트 파일로 덮어쓰기 → 커밋 → 일반 push(강제 push 금지).
 - 부하 시험(2026-12-18, 6단계 이전): 96명 동시 전투 CPU 12%, 메모리 130MB.
 
 ## 미리보기
