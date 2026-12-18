@@ -597,18 +597,6 @@ body[data-phase=battle] .me-sta { bottom: calc(max(12px, env(safe-area-inset-bot
 .tag-mvp, .tag-worst { font-style: normal; font-size: 10px; padding: 0 4px; border-radius: 3px; background: #ffd166; color: #3b2412; }
 .tag-worst { background: #8a8499; color: #fff; }
 
-/* ---------- 세로 화면 안내 (게임 중 휴대폰만) ---------- */
-.rotate-hint { display: none; }
-@media (pointer: coarse) and (orientation: portrait) {
-  body[data-screen=game] .rotate-hint { display: flex; position: fixed; inset: 0; z-index: 100 !important; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; background: radial-gradient(circle at 50% 40%, #4a2e1a, #1d1209); color: var(--parch); word-break: keep-all; }
-  body[data-screen=game] .rotate-hint b { font-family: var(--font-bold); font-size: 20px; }
-  body[data-screen=game] .rotate-hint span { font-size: 13px; color: var(--muted); }
-  body[data-screen=game] #screen-game > *:not(.rotate-hint) { visibility: hidden; }
-}
-.rot-phone { width: 56px; height: 96px; border: 4px solid var(--parch); border-radius: 8px; position: relative; animation: rotPhone 2.2s ease-in-out infinite; margin-bottom: 10px; }
-.rot-phone::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 8px; height: 3px; margin-left: -4px; background: var(--parch); border-radius: 2px; }
-@keyframes rotPhone { 0%, 25% { transform: rotate(0); } 55%, 100% { transform: rotate(-90deg); } }
-
 /* ---------- 휴대폰 가로 화면 배치 ---------- */
 @media (pointer: coarse) and (orientation: landscape), (max-height: 500px) and (orientation: landscape) {
   #screen-game .hud-top { top: max(6px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); padding: 4px 12px; gap: 10px; font-size: 12px; }
