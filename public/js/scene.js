@@ -4,6 +4,8 @@
  */
 (function () {
   const cv = document.getElementById('bg');
+  // 서버가 다시 켜지는 중이라 그림 파일을 못 받았으면 배경만 건너뛴다(게임·어드민은 그대로 동작).
+  if (!cv || typeof WorldGen === 'undefined' || typeof Art === 'undefined') return;
   const ctx = cv.getContext('2d');
   const T = 16;
   const COLORS = ['#f5c542', '#43b35a', '#3d7ff0', '#e5483f'];
