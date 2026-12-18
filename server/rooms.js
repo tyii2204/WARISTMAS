@@ -17,6 +17,7 @@
  */
 const crypto = require('crypto');
 const config = require('./config');
+const Game = require('./game');
 
 const TEAMS = [
   { id: 'yellow', name: '옐로', color: '#f5c542' },
@@ -140,6 +141,7 @@ function attachSocket(socket, room) {
   socket.leave('lobby');
   socket.join('room:' + room.id);
   socket.data.roomId = room.id;
+  if (room.game && room.game.world) socket.emit('game:world', Game.worldPayload(room));
 }
 
 function detachSocket(socket) {
@@ -418,6 +420,7 @@ function cancelCountdown(room, msg) {
 function beginGame(room) {
   room.status = 'playing'; room.countdownEndsAt = null;
   room.game = { round: 0, phase: null, phaseEndsAt: null, prepareReady: new Set(), results: [] };
+  Game.create(room, io, TEAMS, SOLO_HATS);
   systemChat(room, '게임 시작!');
   nextRound(room);
 }
@@ -426,6 +429,7 @@ function setPhase(room, phase, sec) {
   clearTimeout(room.timers.phase);
   room.game.phase = phase;
   room.game.phaseEndsAt = sec ? now() + sec * 1000 : null;
+  Game.onPhase(room, phase);
   if (sec) room.timers.phase = setTimeout(() => onPhaseEnd(room), sec * 1000);
   broadcastRoom(room);
 }
@@ -457,6 +461,7 @@ function checkPrepareDone(room) {
 function endGame(room) {
   clearTimeout(room.timers.phase);
   systemChat(room, '게임이 끝났습니다! 대기실로 돌아갑니다');
+  Game.stop(room);
   room.status = 'lobby'; room.game = null;
   // 연결이 끊긴 채로 남은 사람은 정리, 관전자는 방 목록으로
   for (const p of [...room.players.values()]) if (!p.connected) removePlayer(room, p.userId, '게임이 끝나 정리되었습니다');
@@ -487,6 +492,13 @@ function adminCloseRoom(roomId) {
   return { ok: true };
 }
 
+/** 2단계: 이동 입력 (방향만 받음) */
+function gameInput(user, payload) {
+  const room = roomOfPlayer(user);
+  if (!room || room.status !== 'playing' || !room.game) return { ok: false };
+  return Game.input(room, user.id, payload);
+}
+
 // ------------------------------------------------------------ 채팅
 function systemChat(room, text) { if (io) io.to('room:' + room.id).emit('chat', { system: true, text, at: now() }); }
 function chat(user, text) {
@@ -500,5 +512,5 @@ function chat(user, text) {
 module.exports = {
   init, TEAMS, SOLO_HATS, listRooms, createRoom, joinRoom, spectate, leave, rejoin,
   onConnect, onDisconnect, setReady, switchTeam, shuffleTeams, updateSettings, kick, start,
-  adminSkipPhase, adminCloseRoom, chat, membership, rooms, fullState, summary
+  adminSkipPhase, adminCloseRoom, chat, gameInput, membership, rooms, fullState, summary
 };

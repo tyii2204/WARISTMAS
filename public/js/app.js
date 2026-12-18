@@ -67,7 +67,29 @@
       $('#main-username').textContent = state.user.username + ' 님';
       $('#link-admin').classList.toggle('hidden', !state.user.isAdmin);
     }
+    $('#mc-name').textContent = logged ? state.user.username : '손님 (로그인 필요)';
   }
+
+  // ---------------------------------------------------------- 메인: 내 캐릭터 미리보기
+  (function mainChar() {
+    const cv = $('#main-char-cv'), c = cv.getContext('2d');
+    const hats = ['#e5483f', '#f5c542', '#43b35a', '#3d7ff0', '#9a6b4f'];
+    let hat = hats[0], dir = 0, f = 0, walk = true;
+    $('#mc-hats').innerHTML = hats.map((h, i) => `<button style="background:${h}" class="${i ? '' : 'on'}" data-h="${h}"></button>`).join('');
+    $$('#mc-hats button').forEach(b => b.addEventListener('click', () => { hat = b.dataset.h; $$('#mc-hats button').forEach(x => x.classList.toggle('on', x === b)); }));
+    cv.addEventListener('click', () => { dir = (dir + 1) % 4; });
+    let tile = null;
+    setInterval(() => {
+      if (state.screen !== 'main') return;
+      if (!tile) { tile = Art.renderGround({ w: 4, h: 3, ground: 'ssgsbbbbssds', seed: 3 }); }
+      c.imageSmoothingEnabled = false;
+      c.drawImage(tile, 2, 2, 60, 44, 0, 0, 60, 44);
+      c.drawImage(Art.tree(1, 1), -10, -16);
+      c.drawImage(Art.bush(1), 44, 24);
+      f = (f + 1) % 4;
+      Art.drawCharacter(c, 32, 38, hat, dir, walk ? f : 0);
+    }, 160);
+  })();
 
   let authMode = 'login';
   $$('#modal-auth .tab').forEach(tab => tab.addEventListener('click', () => {
@@ -127,6 +149,7 @@
       openModal('modal-reconnect');
     });
     s.on('chat', addChat);
+    WGame.bind(s, () => state);
   }
 
   $('#btn-reconnect-yes').addEventListener('click', async () => {
@@ -377,9 +400,9 @@
 
   // ---------------------------------------------------------- 게임 화면 (1단계: 흐름 확인용)
   const PHASE = {
-    gather: { name: '채집', title: '채집 단계', desc: '눈더미를 삽으로 파서 크리스마스 아이템을 모으는 시간입니다.\n(실제 채집 플레이는 2~3단계에서 만듭니다)' },
+    gather: { name: '채집', title: '채집 단계', desc: '맵을 돌아다니며 눈더미를 찾아보세요! WASD·방향키 / 조이스틱으로 이동\n(눈더미 파기·아이템은 3단계에서 만듭니다)' },
     prepare: { name: '준비', title: '준비 단계 (상점·뽑기)', desc: '시간 제한이 없어요. 모든 플레이어가 준비완료를 누르면 전투가 시작됩니다.\n(상점·동전 뽑기는 3단계에서 만듭니다)' },
-    battle: { name: '전투', title: '전투 단계', desc: '눈덩이로 싸우고 우리 팀 눈사람을 지키는 시간입니다.\n(전투는 4단계에서 만듭니다)' },
+    battle: { name: '전투', title: '전투 단계', desc: '우리 기지 앞 눈사람이 서서히 녹고 있어요. 풀숲에 숨으면 다른 팀에게 안 보여요\n(눈덩이 던지기는 4단계에서 만듭니다)' },
     result: { name: '결과', title: '라운드 결과', desc: '잠시 후 다음 라운드가 시작됩니다.' }
   };
 
@@ -390,6 +413,12 @@
     $('#hud-phase').textContent = ph.name;
     $('#game-title').textContent = ph.title;
     $('#game-desc').innerHTML = esc(ph.desc).replace(/\n/g, '<br>');
+    if (renderGame.lastPhase !== g.phase + g.round) {
+      renderGame.lastPhase = g.phase + g.round;
+      $('.game-center').classList.remove('fade');
+      clearTimeout(renderGame.fadeT);
+      if (g.phase !== 'prepare') renderGame.fadeT = setTimeout(() => $('.game-center').classList.add('fade'), 5000);
+    }
     $('#game-role').textContent = state.role === 'spectator' ? '관전 중' : (r.mode === 'team' ? `${teamInfo(r.players.find(p => p.userId === state.user.id).team).name} 팀` : '개인전');
 
     // 좌상단: 팀원 카드 (개인전은 전체, 팀전은 우리 팀 / 관전자는 전체)

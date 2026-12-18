@@ -156,9 +156,11 @@ button, input, select { font-family: inherit; font-size: inherit; color: inherit
 .hud-team .ht-bar { height: 5px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; margin-top: 3px; }
 .hud-team .ht-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #4ee07a, #2fa04a); }
 .hud-team .ht-off { color: #ff9c95; font-size: 11px; }
-.hud-minimap { position: absolute; top: 12px; right: 12px; width: 150px; height: 150px; border-radius: 10px; overflow: hidden; }
+.hud-minimap { position: absolute; top: 12px; right: 12px; width: 168px; height: 126px; border-radius: 10px; overflow: hidden; cursor: pointer; z-index: 5; transition: all .2s; padding: 0; }
+.hud-minimap canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.hud-minimap.big { width: min(86vw, 133vh); height: min(64.5vw, 80vh); top: 50%; right: 50%; transform: translate(50%, -50%); z-index: 30; }
 .hud-minimap .mm-label { position: absolute; bottom: 6px; left: 8px; font-size: 11px; color: var(--muted); }
-.game-center { margin: auto; padding: 24px 30px; text-align: center; max-width: 440px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.game-center { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); padding: 10px 18px; text-align: center; max-width: 420px; z-index: 4; display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .game-center h3 { margin: 4px 0 0; font-size: 22px; font-family: var(--font-bold); }
 .game-center p { margin: 0; line-height: 1.6; font-size: 13px; }
 .hud-bottom { position: absolute; bottom: max(12px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; }
@@ -212,3 +214,18 @@ button, input, select { font-family: inherit; font-size: inherit; color: inherit
   .hud-minimap { width: 110px; height: 110px; }
   .game-chat { display: none; }
 }
+
+/* ---------- 2단계: 탑다운 월드 ---------- */
+#world { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; display: block; touch-action: none; }
+#screen-game > *:not(#world) { z-index: 3; }
+.game-center.fade { opacity: 0; pointer-events: none; transition: opacity .6s; }
+.game-center p { font-size: 12px; }
+.joystick { position: absolute; left: 28px; bottom: 28px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.35); display: none; touch-action: none; }
+.joy-knob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.55); box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+@media (pointer: coarse) { .joystick { display: block; } .game-chat { display: none; } }
+.main-char { display: flex; align-items: center; gap: 14px; padding: 10px 16px; margin-top: 14px; }
+.main-char canvas { width: 120px; height: 88px; image-rendering: pixelated; border-radius: 8px; cursor: pointer; }
+.mc-name { font-family: var(--font-bold); font-size: 16px; }
+.mc-hats { display: flex; gap: 5px; margin-top: 6px; }
+.mc-hats button { width: 18px; height: 18px; border-radius: 5px; border: 2px solid rgba(255,255,255,.3); cursor: pointer; padding: 0; }
+.mc-hats button.on { border-color: #fff; }

@@ -111,6 +111,8 @@ io.on('connection', (socket) => {
   });
   on('admin:skipPhase', () => rooms.adminSkipPhase(user));
   on('chat', (p) => rooms.chat(user, p.text));
+  // 이동 입력은 자주 오므로 응답(ack) 없이 처리
+  socket.on('game:input', (p) => { try { if (socket.data.user) rooms.gameInput(socket.data.user, p || {}); } catch (e) { console.error('game:input', e); } });
 
   socket.on('disconnect', () => rooms.onDisconnect(socket));
 });
