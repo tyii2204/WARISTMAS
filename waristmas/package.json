@@ -1,0 +1,17 @@
+{
+  "name": "waristmas",
+  "version": "0.1.0",
+  "description": "WARISTMAS - 크리스마스 눈덩이 전쟁 온라인 웹게임 (1단계: 계정/방/대기실/재접속/관전/어드민)",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.7.0",
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

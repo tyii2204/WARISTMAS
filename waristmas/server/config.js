@@ -1,0 +1,167 @@
+/**
+ * config.js
+ * ---------------------------------------------------------------
+ * 게임 수치 관리 (어드민 페이지와 연결)
+ * - getConfig()     : 어드민용 전체 구조 (라벨, 최소/최대 포함)
+ * - getValues()     : 게임 코드용 간단한 값  예) values.room.soloMaxPlayers → 8
+ * - saveConfig()    : 검증 후 저장 + 변경 기록
+ * - 새 방은 만들어질 때의 수치를 복사해서 씁니다 (진행 중인 게임은 영향 없음).
+ */
+const { db } = require('./db');
+const DEFAULTS = require('./defaultConfig');
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+/** 기본값에 새로 생긴 항목이 있으면 저장된 설정에 자동으로 채워 넣습니다. */
+function mergeWithDefaults(saved) {
+  const merged = clone(DEFAULTS);
+  if (!saved) return merged;
+  for (const [sk, sec] of Object.entries(merged.settings)) {
+    const sSec = saved.settings && saved.settings[sk];
+    if (!sSec) continue;
+    for (const ik of Object.keys(sec.items)) {
+      if (sSec.items && sSec.items[ik] && typeof sSec.items[ik].value === 'number') {
+        sec.items[ik].value = sSec.items[ik].value;
+      }
+    }
+  }
+  for (const [tk, tbl] of Object.entries(merged.tables)) {
+    if (saved.tables && saved.tables[tk] && Array.isArray(saved.tables[tk].rows)) {
+      tbl.rows = saved.tables[tk].rows;
+    }
+  }
+  return merged;
+}
+
+let cache = null;
+
+function load() {
+  const row = db.prepare('SELECT data FROM config WHERE id = 1').get();
+  cache = mergeWithDefaults(row ? JSON.parse(row.data) : null);
+  if (!row) persist(cache);
+  return cache;
+}
+
+function persist(cfg) {
+  db.prepare(`INSERT INTO config (id, data, updated_at) VALUES (1, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`)
+    .run(JSON.stringify(cfg), Date.now());
+}
+
+function getConfig() { return cache || load(); }
+
+function getValues() {
+  const cfg = getConfig();
+  const out = { tables: {} };
+  for (const [sk, sec] of Object.entries(cfg.settings)) {
+    out[sk] = {};
+    for (const [ik, it] of Object.entries(sec.items)) out[sk][ik] = it.value;
+  }
+  for (const [tk, tbl] of Object.entries(cfg.tables)) out.tables[tk] = clone(tbl.rows);
+  return out;
+}
+
+/**
+ * 들어온 설정을 검증합니다. 잘못된 값이 있으면 오류 목록을 돌려줍니다.
+ * incoming = { settings: {sec: {items: {key: {value}}}}, tables: {tbl: {rows: [...]}} }
+ */
+function validate(incoming) {
+  const errors = [];
+  const next = clone(getConfig());
+
+  if (incoming.settings) {
+    for (const [sk, sec] of Object.entries(incoming.settings)) {
+      if (!next.settings[sk]) continue;
+      for (const [ik, it] of Object.entries(sec.items || {})) {
+        const def = next.settings[sk].items[ik];
+        if (!def) continue;
+        const v = Number(it.value);
+        if (!Number.isFinite(v)) { errors.push(`${next.settings[sk].label} > ${def.label}: 숫자가 아닙니다`); continue; }
+        if (v < def.min || v > def.max) { errors.push(`${next.settings[sk].label} > ${def.label}: ${def.min} ~ ${def.max} 사이여야 합니다`); continue; }
+        def.value = v;
+      }
+    }
+  }
+
+  if (incoming.tables) {
+    for (const [tk, tbl] of Object.entries(incoming.tables)) {
+      const def = next.tables[tk];
+      if (!def || !Array.isArray(tbl.rows)) continue;
+      const rows = [];
+      const ids = new Set();
+      tbl.rows.forEach((r, i) => {
+        const row = {};
+        for (const col of def.columns) {
+          let v = r[col.key];
+          if (col.type === 'number') {
+            v = Number(v);
+            if (!Number.isFinite(v)) { errors.push(`${def.label} ${i + 1}행 "${col.label}": 숫자가 아닙니다`); v = 0; }
+            if (v < 0) errors.push(`${def.label} ${i + 1}행 "${col.label}": 음수는 안 됩니다`);
+          } else {
+            v = String(v ?? '').trim().slice(0, 200);
+          }
+          row[col.key] = v;
+        }
+        const idKey = def.columns[0].key;
+        if (row[idKey] === '' || row[idKey] === undefined) errors.push(`${def.label} ${i + 1}행: ${def.columns[0].label}이(가) 비어 있습니다`);
+        if (ids.has(String(row[idKey]))) errors.push(`${def.label} ${i + 1}행: ${def.columns[0].label} "${row[idKey]}" 중복`);
+        ids.add(String(row[idKey]));
+        rows.push(row);
+      });
+      def.rows = rows;
+    }
+  }
+
+  // 서로 관계가 있는 값 검사
+  const r = next.settings.room.items;
+  if (r.soloMinPlayers.value > r.soloMaxPlayers.value) errors.push('개인전 최소 인원이 최대 인원보다 큽니다');
+  if (r.teamMinPerTeam.value > r.teamMaxPerTeam.value) errors.push('팀당 최소 인원이 최대 인원보다 큽니다');
+  if (r.teamMinCount.value > r.teamMaxCount.value) errors.push('팀 수 최소가 최대보다 큽니다');
+  const b = next.settings.bag.items;
+  if (!(b.lightMax.value <= b.normalMax.value && b.normalMax.value <= b.heavyMax.value)) errors.push('가방 무게 기준은 가벼움 ≤ 보통 ≤ 무거움 순이어야 합니다');
+
+  return { errors, next };
+}
+
+function saveConfig(incoming, username, summary = '수치 수정') {
+  const { errors, next } = validate(incoming);
+  if (errors.length) return { ok: false, errors };
+  const before = getConfig();
+  db.prepare('INSERT INTO config_log (username, summary, before_data, after_data, created_at) VALUES (?,?,?,?,?)')
+    .run(username, summary, JSON.stringify(before), JSON.stringify(next), Date.now());
+  cache = next;
+  persist(next);
+  return { ok: true };
+}
+
+function resetToDefaults(username) {
+  return saveConfig(clone(DEFAULTS), username, '기본값으로 초기화');
+}
+
+function listLog(limit = 50) {
+  return db.prepare('SELECT id, username, summary, created_at FROM config_log ORDER BY id DESC LIMIT ?').all(limit);
+}
+
+function revertTo(logId, username) {
+  const row = db.prepare('SELECT before_data, created_at FROM config_log WHERE id = ?').get(logId);
+  if (!row) return { ok: false, errors: ['기록을 찾을 수 없습니다'] };
+  return saveConfig(JSON.parse(row.before_data), username, `되돌리기 (#${logId} 이전 상태)`);
+}
+
+function listPresets() { return db.prepare('SELECT name, created_at FROM presets ORDER BY created_at DESC').all(); }
+function savePreset(name) {
+  db.prepare(`INSERT INTO presets (name, data, created_at) VALUES (?,?,?)
+              ON CONFLICT(name) DO UPDATE SET data = excluded.data, created_at = excluded.created_at`)
+    .run(name, JSON.stringify(getConfig()), Date.now());
+}
+function loadPreset(name, username) {
+  const row = db.prepare('SELECT data FROM presets WHERE name = ?').get(name);
+  if (!row) return { ok: false, errors: ['프리셋이 없습니다'] };
+  return saveConfig(mergeWithDefaults(JSON.parse(row.data)), username, `프리셋 불러오기: ${name}`);
+}
+function deletePreset(name) { db.prepare('DELETE FROM presets WHERE name = ?').run(name); }
+
+module.exports = {
+  getConfig, getValues, saveConfig, resetToDefaults, listLog, revertTo,
+  listPresets, savePreset, loadPreset, deletePreset
+};

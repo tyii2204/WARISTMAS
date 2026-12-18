@@ -1,0 +1,56 @@
+/**
+ * db.js
+ * ---------------------------------------------------------------
+ * SQLite 데이터베이스 (파일: data/waristmas.db)
+ * 테이블
+ *   users       : 계정 (이름, 비밀번호 해시, 어드민 여부)
+ *   sessions    : 로그인 토큰 (브라우저에 저장, 새로고침/재접속에 사용)
+ *   config      : 현재 게임 수치 (JSON 한 덩어리)
+ *   config_log  : 수치 변경 기록 (누가/언제/무엇을) → 되돌리기 가능
+ *   presets     : 수치 프리셋 ("학교 대회용", "테스트용" 등)
+ */
+const path = require('path');
+const fs = require('fs');
+const Database = require('better-sqlite3');
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const db = new Database(path.join(DATA_DIR, 'waristmas.db'));
+db.pragma('journal_mode = WAL');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+  password_hash TEXT NOT NULL,
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS config (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS config_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  before_data TEXT NOT NULL,
+  after_data TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS presets (
+  name TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+`);
+
+module.exports = { db, DATA_DIR };

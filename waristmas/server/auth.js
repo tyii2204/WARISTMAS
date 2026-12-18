@@ -1,0 +1,81 @@
+/**
+ * auth.js
+ * ---------------------------------------------------------------
+ * 계정 (이름 + 비밀번호)
+ * - 비밀번호는 bcrypt 해시로만 저장합니다 (원문 저장 안 함).
+ * - 로그인하면 토큰을 발급하고, 브라우저(localStorage)에 저장합니다.
+ * - 어드민 계정은 서버 환경변수 ADMIN_USERNAME / ADMIN_PASSWORD 로 지정합니다.
+ */
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+const { db } = require('./db');
+
+const USERNAME_RE = /^[가-힣A-Za-z0-9_]{2,12}$/;
+
+function publicUser(u) { return u ? { id: u.id, username: u.username, isAdmin: !!u.is_admin } : null; }
+
+function createSession(userId) {
+  const token = crypto.randomBytes(24).toString('hex');
+  db.prepare('INSERT INTO sessions (token, user_id, created_at) VALUES (?,?,?)').run(token, userId, Date.now());
+  return token;
+}
+
+function register(username, password) {
+  username = String(username || '').trim();
+  password = String(password || '');
+  if (!USERNAME_RE.test(username)) return { ok: false, error: '이름은 한글/영문/숫자/_ 2~12자입니다' };
+  if (password.length < 4 || password.length > 64) return { ok: false, error: '비밀번호는 4~64자입니다' };
+  if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) return { ok: false, error: '이미 있는 이름입니다' };
+  const hash = bcrypt.hashSync(password, 10);
+  const info = db.prepare('INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?,?,0,?)').run(username, hash, Date.now());
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
+  return { ok: true, token: createSession(user.id), user: publicUser(user) };
+}
+
+function login(username, password) {
+  const user = db.prepare('SELECT * FROM users WHERE username = ?').get(String(username || '').trim());
+  if (!user || !bcrypt.compareSync(String(password || ''), user.password_hash)) return { ok: false, error: '이름 또는 비밀번호가 틀렸습니다' };
+  return { ok: true, token: createSession(user.id), user: publicUser(user) };
+}
+
+function userFromToken(token) {
+  if (!token) return null;
+  const row = db.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?').get(String(token));
+  return publicUser(row);
+}
+
+function logout(token) { db.prepare('DELETE FROM sessions WHERE token = ?').run(String(token || '')); }
+
+/** 서버 시작 시 환경변수로 어드민 계정을 만들거나 비밀번호를 갱신합니다. */
+function ensureAdminFromEnv() {
+  const name = process.env.ADMIN_USERNAME;
+  const pw = process.env.ADMIN_PASSWORD;
+  if (!name || !pw) {
+    console.log('[admin] ADMIN_USERNAME / ADMIN_PASSWORD 가 설정되지 않아 어드민 계정을 만들지 않았습니다.');
+    return;
+  }
+  const hash = bcrypt.hashSync(pw, 10);
+  const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(name);
+  if (existing) db.prepare('UPDATE users SET password_hash = ?, is_admin = 1 WHERE id = ?').run(hash, existing.id);
+  else db.prepare('INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?,?,1,?)').run(name, hash, Date.now());
+  console.log(`[admin] 어드민 계정 "${name}" 준비 완료`);
+}
+
+// ---- 어드민용 계정 관리 ----
+function listUsers() {
+  return db.prepare('SELECT id, username, is_admin, created_at FROM users ORDER BY id').all()
+    .map(u => ({ id: u.id, username: u.username, isAdmin: !!u.is_admin, createdAt: u.created_at }));
+}
+function setAdmin(id, flag) { db.prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(flag ? 1 : 0, id); }
+function resetPassword(id, pw) {
+  if (String(pw).length < 4) return { ok: false, error: '비밀번호는 4자 이상' };
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(String(pw), 10), id);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  return { ok: true };
+}
+function deleteUser(id) {
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  db.prepare('DELETE FROM users WHERE id = ?').run(id);
+}
+
+module.exports = { register, login, logout, userFromToken, ensureAdminFromEnv, listUsers, setAdmin, resetPassword, deleteUser };

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d1630">
+<title>WARISTMAS</title>
+<!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<!-- 배경: 눈 내리는 도트 겨울 마을 (js/scene.js 가 그림) -->
+<canvas id="bg"></canvas>
+
+<div id="app">
+
+  <!-- ============ 1. 메인 화면 ============ -->
+  <section id="screen-main" class="screen active">
+    <div class="main-center">
+      <div class="logo" aria-label="WARISTMAS">
+        <span class="r">W</span><span class="g">A</span><span class="r">R</span><span class="g">I</span><span class="r">S</span><span class="g">T</span><span class="r">M</span><span class="g">A</span><span class="r">S</span>
+      </div>
+      <div class="logo-sub">❄ 눈덩이 전쟁 ❄</div>
+      <div class="main-buttons">
+        <button id="btn-start" class="btn btn-primary btn-xl">게임 시작</button>
+        <button id="btn-login" class="btn btn-glass btn-xl">로그인</button>
+      </div>
+      <div id="main-user" class="main-user hidden">
+        <span id="main-username"></span>
+        <a id="link-admin" href="/admin" class="chip hidden">어드민</a>
+        <button id="btn-logout" class="link">로그아웃</button>
+      </div>
+    </div>
+    <div class="version">1단계 빌드 · v0.1</div>
+  </section>
+
+  <!-- ============ 2. 방 목록 ============ -->
+  <section id="screen-rooms" class="screen">
+    <header class="topbar glass">
+      <button class="btn btn-icon" data-go="main" aria-label="뒤로">‹</button>
+      <h2>방 목록</h2>
+      <div class="spacer"></div>
+      <button id="btn-refresh" class="btn btn-glass">새로고침</button>
+      <button id="btn-create" class="btn btn-primary">방 만들기</button>
+    </header>
+    <div id="room-list" class="room-list"></div>
+    <div id="room-empty" class="empty glass hidden">
+      <div class="empty-snowman"></div>
+      <p>아직 방이 없어요.<br>첫 방을 만들어 보세요!</p>
+    </div>
+  </section>
+
+  <!-- ============ 3. 대기실 ============ -->
+  <section id="screen-lobby" class="screen">
+    <header class="topbar glass">
+      <button id="btn-lobby-leave" class="btn btn-icon" aria-label="나가기">‹</button>
+      <h2 id="lobby-title">대기실</h2>
+      <span id="lobby-badges" class="badges"></span>
+      <div class="spacer"></div>
+      <span id="lobby-code" class="muted small"></span>
+    </header>
+    <div class="lobby-body">
+      <div class="lobby-left">
+        <div id="lobby-teams" class="teams"></div>
+        <div id="lobby-host-tools" class="host-tools hidden">
+          <button id="btn-shuffle" class="btn btn-glass">팀 랜덤 섞기</button>
+        </div>
+      </div>
+      <aside class="lobby-right">
+        <div class="glass panel">
+          <div class="panel-title">게임 설정 <span id="settings-lock" class="muted small"></span></div>
+          <div id="lobby-settings" class="settings-view"></div>
+          <button id="btn-edit-settings" class="btn btn-glass btn-block hidden">설정 바꾸기</button>
+        </div>
+        <div class="glass panel chat-panel">
+          <div id="chat-log" class="chat-log"></div>
+          <form id="chat-form" class="chat-form">
+            <input id="chat-input" maxlength="120" placeholder="채팅 입력..." autocomplete="off">
+            <button class="btn btn-glass">전송</button>
+          </form>
+        </div>
+      </aside>
+    </div>
+    <footer class="lobby-footer glass">
+      <div id="lobby-hint" class="muted"></div>
+      <div class="spacer"></div>
+      <button id="btn-ready" class="btn btn-green btn-lg">준비완료</button>
+      <button id="btn-gamestart" class="btn btn-primary btn-lg hidden">게임 시작</button>
+    </footer>
+    <div id="countdown" class="countdown hidden"></div>
+  </section>
+
+  <!-- ============ 4. 게임 화면 (1단계: 진행 흐름 확인용) ============ -->
+  <section id="screen-game" class="screen">
+    <div class="hud-top glass">
+      <div class="hud-round" id="hud-round">라운드 1/3</div>
+      <div class="hud-phase" id="hud-phase">채집</div>
+      <div class="hud-timer" id="hud-timer">03:00</div>
+    </div>
+    <div class="hud-team glass" id="hud-team"></div>
+    <div class="hud-minimap glass" id="hud-minimap"><div class="mm-label">미니맵</div></div>
+    <div class="game-center glass">
+      <div id="game-role" class="chip"></div>
+      <h3 id="game-title">채집 단계</h3>
+      <p id="game-desc" class="muted"></p>
+      <button id="btn-prepare-ready" class="btn btn-green btn-lg hidden">준비완료</button>
+      <div id="prepare-status" class="muted small"></div>
+      <button id="btn-admin-skip" class="btn btn-glass hidden">[어드민] 단계 넘기기</button>
+    </div>
+    <div class="hud-bottom glass" id="hud-toolbar"></div>
+    <button id="btn-game-leave" class="btn btn-glass hud-menu">나가기</button>
+    <div class="game-chat glass">
+      <div id="game-chat-log" class="chat-log"></div>
+      <form id="game-chat-form" class="chat-form"><input id="game-chat-input" maxlength="120" placeholder="채팅..." autocomplete="off"></form>
+    </div>
+  </section>
+</div>
+
+<!-- ============ 모달: 로그인 / 회원가입 ============ -->
+<div id="modal-auth" class="modal hidden">
+  <div class="modal-card glass">
+    <div class="tabs">
+      <button class="tab active" data-tab="login">로그인</button>
+      <button class="tab" data-tab="register">회원가입</button>
+    </div>
+    <form id="auth-form">
+      <label>이름<input id="auth-username" maxlength="12" autocomplete="username" placeholder="한글/영문/숫자 2~12자"></label>
+      <label>비밀번호<input id="auth-password" type="password" maxlength="64" autocomplete="current-password" placeholder="4자 이상"></label>
+      <label id="auth-password2-wrap" class="hidden">비밀번호 확인<input id="auth-password2" type="password" maxlength="64" autocomplete="new-password"></label>
+      <div id="auth-error" class="error"></div>
+      <button id="auth-submit" class="btn btn-primary btn-block btn-lg">로그인</button>
+    </form>
+    <button class="modal-close" data-close>✕</button>
+  </div>
+</div>
+
+<!-- ============ 모달: 방 만들기 / 설정 ============ -->
+<div id="modal-room" class="modal hidden">
+  <div class="modal-card glass wide">
+    <h3 id="room-modal-title">방 만들기</h3>
+    <form id="room-form">
+      <label>방 이름<input id="rf-name" maxlength="20" placeholder="예: 3반 눈싸움"></label>
+      <div class="field">
+        <span>모드</span>
+        <div class="seg" id="rf-mode">
+          <button type="button" data-v="solo" class="active">개인전</button>
+          <button type="button" data-v="team">팀전</button>
+        </div>
+      </div>
+      <div class="field">
+        <span>라운드</span>
+        <div class="seg" id="rf-rounds">
+          <button type="button" data-v="3" class="active">3</button>
+          <button type="button" data-v="5">5</button>
+          <button type="button" data-v="7">7</button>
+        </div>
+      </div>
+      <div class="field solo-only"><span>최대 인원</span><div class="stepper" data-id="maxPlayers"></div></div>
+      <div class="field team-only hidden"><span>팀 수</span><div class="stepper" data-id="teamCount"></div></div>
+      <div class="field team-only hidden"><span>팀당 인원</span><div class="stepper" data-id="teamSize"></div></div>
+      <details class="adv">
+        <summary>세부 설정</summary>
+        <div class="field"><span>채집 시간 (초)</span><div class="stepper" data-id="gatherSec"></div></div>
+        <div class="field"><span>전투 시간 (초)</span><div class="stepper" data-id="battleSec"></div></div>
+        <div class="field"><span>가방 전달 시간 (초)</span><div class="stepper" data-id="transferSec"></div></div>
+      </details>
+      <div id="room-error" class="error"></div>
+      <button id="rf-submit" class="btn btn-primary btn-block btn-lg">만들기</button>
+    </form>
+    <button class="modal-close" data-close>✕</button>
+  </div>
+</div>
+
+<!-- ============ 모달: 재접속 ============ -->
+<div id="modal-reconnect" class="modal hidden">
+  <div class="modal-card glass">
+    <div class="reconnect-icon"></div>
+    <h3>이전 게임에 참가하시겠습니까?</h3>
+    <p class="muted" id="reconnect-desc"></p>
+    <div class="row">
+      <button id="btn-reconnect-no" class="btn btn-glass btn-lg">나가기</button>
+      <button id="btn-reconnect-yes" class="btn btn-primary btn-lg">참가하기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 모달: 확인창 ============ -->
+<div id="modal-confirm" class="modal hidden">
+  <div class="modal-card glass">
+    <h3 id="confirm-text"></h3>
+    <div class="row">
+      <button id="confirm-no" class="btn btn-glass btn-lg">취소</button>
+      <button id="confirm-yes" class="btn btn-primary btn-lg">확인</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+<div id="conn-banner" class="conn-banner hidden">서버와 연결이 끊겼어요. 다시 연결하는 중...</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/pixel.js"></script>
+<script src="/js/scene.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>
