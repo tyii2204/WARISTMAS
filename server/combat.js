@@ -1,0 +1,455 @@
+/**
+ * combat.js — 4단계 전투: 눈덩이 던지기, 피해·효과, 사망·부활, 눈사람 HP, 팀 탈락, 시간 종료 판정
+ * ---------------------------------------------------------------
+ * - 모든 판정은 서버가 합니다. 클라이언트는 "이 방향으로 던질게요"만 보냅니다.
+ * - 눈덩이는 막힌 칸(나무·바위·건물·눈사람)에 부딪히면 멈춥니다. 풀숲은 막지 않아서 숨어 있어도 맞습니다.
+ * - 수치는 전부 room.cfg (어드민 표)에서 읽습니다.
+ *     combat.*  : 사거리, 판정 크기, 궁극기
+ *     player.*  : 체력, 부활 시간, 부활 무적
+ *     snowman.* : 눈사람 HP, 전투 중 녹는 양, 팀원 사망 시 녹는 양
+ *     tables.snowballs : 눈덩이 6종 (피해, 속도, 연사 간격, 효과량, 효과 시간)
+ * - 효과: stone 없음 / ice 감속(효과량%) / firework 반경(효과량px) 폭발 / magma 초당 효과량 지속 피해 / electric 기절
+ * - 궁극기(큰 눈덩이): 게이지가 차면 조준해서 던짐. 팀원은 통과, 처음 맞은 적 플레이어는 피해 + 기절,
+ *   우리 팀 눈사람에 맞으면 눈사람 회복, 상대 눈사람에 맞으면 눈사람 피해(어드민 0이면 없음).
+ * - 5단계 금고 털기: 탈락한 팀의 금고(g.lootable)에 다른 팀이 직접 가서 lootSec 동안 서 있으면 털림.
+ *   움직이거나 맞거나 쓰러지면 취소. 보상은 그 팀(개인전은 본인)에게 자동 입금.
+ * - 한 팀만 남아도 털 금고가 있으면 lootWindowSec 동안 전투를 이어 감.
+ * - 시간 종료 때 1등 HP가 같으면 단판 승부전(rooms.js) — 그 동안은 자연히 녹지 않고, HP 차이가 생기면 바로 끝.
+ */
+const Eco = require('./economy');
+
+const now = () => Date.now();
+const josaIGa = (w) => { const c = String(w).charCodeAt(String(w).length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? '이' : '가'; };
+
+function cfgOf(room) { return room.cfg; }
+function balls(room) { return room.cfg.tables.snowballs || []; }
+function ballRow(room, id) { return balls(room).find(b => b.id === id) || null; }
+function infiniteAmmo(row) { return Number(row.price) === 0 || Number(row.ammo) >= 999; }
+function maxHp(room) { return Math.max(1, Number(room.cfg.player.hp) || 100); }
+function snowMax(room) { return Math.max(1, Number(room.cfg.snowman.hp) || 100); }
+
+/** 개인전은 사람마다, 팀전은 팀마다 진영 */
+function sideOf(room, uid) { const p = room.players.get(uid); if (!p) return null; return room.settings.mode === 'team' ? p.team : 'p' + uid; }
+function enemies(room, a, b) {
+  if (a === b) return false;
+  if (room.cfg.combat.friendlyFire) return true;
+  return sideOf(room, a) !== sideOf(room, b);
+}
+
+// ---------------------------------------------------------- 전투 시작 / 끝
+function start(room, H) {
+  const g = room.game;
+  g.balls = []; g.fx = []; g.ballSeq = 1;
+  g.elim = {}; g.lootable = {}; g.lastHit = {}; g.tiebreak = null; g.lootWindow = false; g.ending = false;
+  g.battleStartedAt = now();
+  g.initialSides = g.world.bases.length;
+  const hp = maxHp(room);
+  for (const [uid, s] of g.pos) {
+    Object.assign(s, { hp, dead: false, respawnAt: 0, stunUntil: 0, slowUntil: 0, slowPct: 0, burn: null, invulnUntil: 0, cdUntil: 0, ult: 0, kills: 0, deaths: 0 });
+    s.dig = null; s.loot = null;
+  }
+  g.combatH = H;  // game.js 의 도우미 (막힘 판정, 부활 위치, 진영 ID)
+}
+
+function stop(room) {
+  const g = room.game; if (!g) return;
+  g.balls = [];   // fx 는 남겨서 마지막 탈락 알림도 화면에 도착하게
+  for (const [uid, s] of g.pos) { s.burn = null; s.stunUntil = 0; s.slowUntil = 0; s.loot = null; if (s.dead) { s.dead = false; s.hp = maxHp(room); s.respawnAt = 0; } }
+  for (const l of Object.values(g.lootable || {})) l.by = null;
+}
+
+function elimOf(room, uid) { const g = room.game; const id = g.combatH && g.combatH.baseIdOf(uid); return !!(id && g.elim && g.elim[id]); }
+
+// ---------------------------------------------------------- 던지기
+function canAct(room, uid) {
+  const g = room.game;
+  if (g.phase !== 'battle') return '전투 중에만 던질 수 있어요';
+  const s = g.pos.get(uid); if (!s) return '플레이어가 아니에요';
+  if (elimOf(room, uid)) return '우리 팀이 탈락했어요';
+  if (s.dead) return '쓰러져 있어요';
+  if (now() < s.stunUntil) return '기절해서 움직일 수 없어요';
+  return null;
+}
+function dirOf(p) {
+  let dx = Number(p.dx) || 0, dy = Number(p.dy) || 0; const l = Math.hypot(dx, dy);
+  if (l < 0.01) return null; return { dx: dx / l, dy: dy / l };
+}
+function face(s, d) { s.dir = Math.abs(d.dx) > Math.abs(d.dy) ? (d.dx < 0 ? 2 : 3) : (d.dy < 0 ? 1 : 0); }
+
+function throwBall(room, uid, p) {
+  const e = canAct(room, uid); if (e) return { ok: false, error: e };
+  const g = room.game, s = g.pos.get(uid), t = now();
+  const d = dirOf(p); if (!d) return { ok: false, error: '방향이 없어요' };
+  if (t < s.cdUntil - 30) return { ok: false, cd: true };
+  const row = ballRow(room, String(p.ball || 'basic')) || balls(room)[0];
+  if (!row) return { ok: false, error: '눈덩이 표가 비어 있어요' };
+  const inv = Eco.invOf(room, uid);
+  if (!infiniteAmmo(row)) {
+    const n = (inv.ammo && inv.ammo[row.id]) || 0;
+    if (n <= 0) return { ok: false, error: `${row.name}${josaIGa(row.name)} 다 떨어졌어요. 상점에서 사 오세요`, empty: row.id };
+    inv.ammo[row.id] = n - 1;
+  }
+  s.cdUntil = t + Math.max(0.1, Number(row.cooldown) || 0.5) * 1000;
+  s.dig = null; face(s, d);
+  const power = Eco.powerOf(room.cfg, inv.level);
+  g.balls.push({
+    id: g.ballSeq++, x: s.x + d.dx * 6, y: s.y - 9 + d.dy * 4, dx: d.dx, dy: d.dy,
+    sp: Math.max(40, Number(row.speed) || 260), left: room.cfg.combat.throwRangePx,
+    owner: uid, type: row.id, power, ult: false
+  });
+  return { ok: true, ammo: inv.ammo ? inv.ammo[row.id] : null, cd: Number(row.cooldown) };
+}
+
+function ultimate(room, uid, p) {
+  const e = canAct(room, uid); if (e) return { ok: false, error: e };
+  const g = room.game, s = g.pos.get(uid), c = room.cfg.combat;
+  if (s.ult < c.ultChargeNeeded) return { ok: false, error: '궁극기 게이지가 아직 덜 찼어요' };
+  const d = dirOf(p); if (!d) return { ok: false, error: '방향이 없어요' };
+  const dist = Math.max(16, Math.min(c.ultRangePx, Number(p.dist) || c.ultRangePx));
+  s.ult = 0; s.dig = null; face(s, d);
+  const inv = Eco.invOf(room, uid);
+  g.balls.push({ id: g.ballSeq++, x: s.x + d.dx * 6, y: s.y - 9 + d.dy * 4, dx: d.dx, dy: d.dy, sp: c.ultSpeed, left: dist, owner: uid, type: 'ult', power: Eco.powerOf(room.cfg, inv.level), ult: true });
+  return { ok: true };
+}
+
+// ---------------------------------------------------------- 피해와 효과
+function fx(room, o) { room.game.fx.push(o); }
+
+function damage(room, vid, amount, byUid, type) {
+  const g = room.game, v = g.pos.get(vid), t = now();
+  if (!v || v.dead || t < v.invulnUntil || amount <= 0) return false;
+  v.hp = Math.max(0, v.hp - amount);
+  if (v.loot) lootCancel(room, vid, '맞아서 금고 털기가 끊겼어요');
+  const by = g.pos.get(byUid);
+  if (by && byUid !== vid) by.ult = Math.min(room.cfg.combat.ultChargeNeeded, by.ult + amount * room.cfg.combat.ultChargePerDamage);
+  if (v.hp <= 0) kill(room, vid, byUid, type);
+  return true;
+}
+
+function applyHit(room, b, vid) {
+  const g = room.game, v = g.pos.get(vid), t = now();
+  if (!v || v.dead || t < v.invulnUntil) return;
+  const row = ballRow(room, b.type);
+  const dmg = (Number(row && row.damage) || 0) * b.power;
+  const ev = Number(row && row.effectValue) || 0, es = Number(row && row.effectSec) || 0;
+  fx(room, { k: 'hit', x: Math.round(v.x), y: Math.round(v.y - 10), b: b.type, v: vid });
+  if (b.type === 'ice' && es > 0) { v.slowUntil = t + es * 1000; v.slowPct = Math.max(0, Math.min(90, ev)); }
+  if (b.type === 'magma' && es > 0) v.burn = { dps: ev * b.power, until: t + es * 1000, by: b.owner };
+  if (b.type === 'electric' && es > 0) { v.stunUntil = Math.max(v.stunUntil, t + es * 1000); v.dig = null; }
+  damage(room, vid, dmg, b.owner, b.type);
+}
+
+function explode(room, b, x, y, radius, dmg, stunSec, skip) {
+  const g = room.game, t = now();
+  fx(room, { k: 'boom', x: Math.round(x), y: Math.round(y), r: radius, b: b.type });
+  for (const [uid, s] of g.pos) {
+    if (uid === skip || s.dead || !enemies(room, b.owner, uid)) continue;
+    if (Math.hypot(s.x - x, s.y - 9 - y) > radius) continue;
+    if (stunSec > 0 && t >= s.invulnUntil) { s.stunUntil = Math.max(s.stunUntil, t + stunSec * 1000); s.dig = null; }
+    fx(room, { k: 'hit', x: Math.round(s.x), y: Math.round(s.y - 10), b: b.type, v: uid });
+    damage(room, uid, dmg, b.owner, b.type);
+  }
+}
+
+/** 눈덩이가 멈춘 곳에서 할 일 (벽·사람·사거리 끝) */
+function snowmanAt(room, x, y) {
+  const w = room.game.world;
+  for (const o of w.objects) if (o.t === 'snowman' && Math.abs(o.x * 16 + 8 - x) <= 14 && Math.abs(o.y * 16 + 8 - y) <= 14) return o;
+  return null;
+}
+/** 궁극기 큰 눈덩이가 멈춘 곳: 적 → 피해+기절, 우리 눈사람 → 회복, 상대 눈사람 → 피해 */
+function landUlt(room, b, x, y, victim, wallX, wallY) {
+  const g = room.game, c = room.cfg.combat, t = now();
+  if (victim) {
+    const v = g.pos.get(victim);
+    if (v && t >= v.invulnUntil && c.ultStunSec > 0) { v.stunUntil = Math.max(v.stunUntil, t + c.ultStunSec * 1000); v.dig = null; }
+    fx(room, { k: 'boom', x: Math.round(x), y: Math.round(y), r: 22, b: 'ult' });
+    fx(room, { k: 'hit', x: Math.round(v.x), y: Math.round(v.y - 10), b: 'ult', v: victim });
+    damage(room, victim, c.ultDamage * b.power, b.owner, 'ult');
+    return;
+  }
+  const sm = wallX != null && snowmanAt(room, wallX, wallY);
+  if (sm && !g.elim[sm.team]) {
+    const mine = sm.team === g.combatH.baseIdOf(b.owner), max = snowMax(room);
+    const before = g.snowmen[sm.team] || 0;
+    if (mine) g.snowmen[sm.team] = Math.min(max, before + (Number(c.ultSnowmanHeal) || 0));
+    else { g.snowmen[sm.team] = Math.max(0, before - (Number(c.ultSnowmanDamage) || 0)); g.lastHit[sm.team] = g.combatH.baseIdOf(b.owner); }
+    const diff = +(g.snowmen[sm.team] - before).toFixed(1);
+    fx(room, { k: mine ? 'heal' : 'boom', x: sm.x * 16 + 8, y: sm.y * 16 + 4, r: 22, b: 'ult', side: sm.team, amt: diff, by: b.owner });
+    if (!mine) checkElim(room);
+    return;
+  }
+  fx(room, { k: 'splat', x: Math.round(x), y: Math.round(y), b: 'ult' });
+}
+
+function land(room, b, x, y, victim, wallX, wallY) {
+  if (b.ult) return landUlt(room, b, x, y, victim, wallX, wallY);
+  const row = ballRow(room, b.type);
+  if (victim) applyHit(room, b, victim);
+  if (b.type === 'firework') {
+    const r = Number(row && row.effectValue) || 32;
+    return explode(room, b, x, y, r, (Number(row && row.damage) || 0) * b.power * 0.6, 0, victim);
+  }
+  if (!victim) fx(room, { k: 'splat', x: Math.round(x), y: Math.round(y), b: b.type });
+}
+
+function kill(room, vid, byUid, type) {
+  const g = room.game, v = g.pos.get(vid), t = now();
+  v.dead = true; v.hp = 0; v.burn = null; v.dig = null; v.ix = 0; v.iy = 0; v.deaths++;
+  v.respawnAt = t + Math.max(0, Number(room.cfg.player.respawnSec) || 0) * 1000;
+  const k = g.pos.get(byUid); if (k && byUid !== vid) { k.kills++; Eco.addStat(room, byUid, 'kills'); }
+  Eco.addStat(room, vid, 'deaths');
+  if (v.loot) lootCancel(room, vid, '');
+  const side = g.combatH.baseIdOf(vid);
+  const kside = k && byUid !== vid ? g.combatH.baseIdOf(byUid) : null;
+  if (side != null && kside && kside !== side) g.lastHit[side] = kside;
+  const melt = snowMax(room) * (Number(room.cfg.snowman.deathMeltPct) || 0) / 100;
+  if (side != null && g.snowmen[side] != null && !g.elim[side]) g.snowmen[side] = Math.max(0, +(g.snowmen[side] - melt).toFixed(2));
+  fx(room, { k: 'kill', v: vid, by: byUid, b: type, side, melt: +melt.toFixed(1), x: Math.round(v.x), y: Math.round(v.y) });
+  checkElim(room);
+}
+
+function revive(room, uid, s) {
+  const p = room.players.get(uid); if (!p) return;
+  const sp = room.game.combatH.spawnFor(p);
+  Object.assign(s, { x: sp.x, y: sp.y, hp: maxHp(room), dead: false, burn: null, stunUntil: 0, slowUntil: 0, ix: 0, iy: 0 });
+  s.invulnUntil = now() + (Number(room.cfg.player.spawnInvulnSec) || 0) * 1000;
+  fx(room, { k: 'respawn', v: uid, x: Math.round(s.x), y: Math.round(s.y) });
+}
+
+function sideUids(room, side) { return [...room.players.keys()].filter(uid => room.game.combatH.baseIdOf(uid) === side); }
+
+function checkElim(room) {
+  const g = room.game, H = g.combatH;
+  for (const b of g.world.bases) {
+    if (g.elim[b.id] || g.snowmen[b.id] > 0) continue;
+    g.elim[b.id] = now();
+    // 금고 자리 (가운데 px). 다른 팀이 가서 털 수 있음
+    g.lootable[b.id] = { x: (b.x - 3) * 16 + 16, y: (b.y + H.vaultRow) * 16 + 8, at: now(), name: b.name, color: b.color, by: null, looted: null, amt: 0 };
+    for (const [uid, s] of g.pos) if (H.baseIdOf(uid) === b.id) { s.dead = true; s.respawnAt = Infinity; s.burn = null; s.loot = null; }
+    // 마지막으로 이 눈사람을 녹인 편에게 탈락 보상
+    const by = g.lastHit[b.id];
+    const total = Number(room.cfg.reward.eliminateRewardTotal) || 0;
+    if (by && by !== b.id && !g.elim[by] && total > 0) { const us = sideUids(room, by); Eco.payShare(room, us, total, 'reward'); us.forEach(u => H.sendMe && H.sendMe(u)); }
+    fx(room, { k: 'elim', side: b.id, name: b.name, color: b.color, by: by || null, reward: by ? total : 0 });
+  }
+  const alive = g.world.bases.filter(b => !g.elim[b.id]);
+  if (g.initialSides >= 2 && alive.length <= 1 && !g.ending && !g.lootWindow) {
+    const left = Object.values(g.lootable).some(l => !l.looted);
+    const win = Number(room.cfg.vault.lootWindowSec) || 0;
+    if (alive.length === 1 && left && win > 0 && room.shortenBattle) {
+      g.lootWindow = true; g.tiebreak = null;
+      room.shortenBattle(win);
+      fx(room, { k: 'lootwin', sec: win, side: alive[0].id, name: alive[0].name });
+    } else endSoon(room);
+  }
+}
+function endSoon(room) {
+  const g = room.game; if (g.ending) return;
+  g.ending = true;
+  setImmediate(() => { g.ending = false; if (room.endBattle) room.endBattle(); });
+}
+
+// ---------------------------------------------------------- 금고 털기
+function lootTarget(room, uid) {
+  const g = room.game, s = g.pos.get(uid), mine = g.combatH.baseIdOf(uid);
+  let best = null, bd = 1e9;
+  for (const [side, l] of Object.entries(g.lootable || {})) {
+    if (l.looted || side === mine) continue;
+    const d = Math.hypot(l.x - s.x, l.y - s.y);
+    if (d < bd) { bd = d; best = { side, l }; }
+  }
+  return best && bd <= (Number(room.cfg.vault.lootRangePx) || 30) ? best : null;
+}
+function lootStart(room, uid) {
+  const e = canAct(room, uid); if (e) return { ok: false, error: e };
+  const g = room.game, s = g.pos.get(uid);
+  if (s.loot) return { ok: true, sec: s.loot.sec, endsAt: s.loot.endsAt };
+  const tg = lootTarget(room, uid);
+  if (!tg) return { ok: false, error: '탈락한 팀의 금고 가까이 가야 해요' };
+  const other = tg.l.by && tg.l.by !== uid && g.pos.get(tg.l.by);
+  if (other && other.loot) return { ok: false, error: '다른 사람이 털고 있어요' };
+  const sec = Math.max(0, Number(room.cfg.vault.lootSec) || 0);
+  s.loot = { side: tg.side, endsAt: now() + sec * 1000, sec };
+  s.ix = 0; s.iy = 0; s.dig = null;
+  tg.l.by = uid;
+  fx(room, { k: 'lootstart', v: uid, side: tg.side });
+  return { ok: true, sec, endsAt: s.loot.endsAt };
+}
+function lootCancel(room, uid, why) {
+  const g = room.game, s = g.pos.get(uid); if (!s || !s.loot) return { ok: true };
+  const l = g.lootable && g.lootable[s.loot.side]; if (l && l.by === uid) l.by = null;
+  s.loot = null;
+  fx(room, { k: 'lootcancel', v: uid, why: why || '' });
+  return { ok: true };
+}
+function lootFinish(room, uid) {
+  const g = room.game, s = g.pos.get(uid), side = s.loot.side, l = g.lootable[side];
+  s.loot = null;
+  if (!l || l.looted) return;
+  const vc = room.cfg.vault, v = Eco.vaultOf(room, side);
+  const take = Math.floor(v.gold * (Number(vc.lootPct) || 0) / 100);
+  v.gold -= take;
+  const total = Math.max(take, Math.round(Number(vc.lootMinGold) || 0));
+  const p = room.players.get(uid);
+  Eco.vaultLog(v, `${p ? p.username : '?'} 님이 털어 감 (-${take}G)`);
+  const mySide = g.combatH.baseIdOf(uid);
+  const us = room.settings.mode === 'team' ? sideUids(room, mySide) : [uid];
+  Eco.payShare(room, us, total, 'loot', uid);
+  l.looted = uid; l.by = null; l.amt = total;
+  fx(room, { k: 'loot', v: uid, side, amt: total, name: l.name, color: l.color, to: mySide, n: us.length });
+  us.forEach(u => g.combatH.sendMe && g.combatH.sendMe(u));
+  if (g.lootWindow && !Object.values(g.lootable).some(x => !x.looted)) endSoon(room);
+}
+
+/** 시간 종료 때 1등끼리 HP가 같은지 (같으면 그 진영 ID 목록) */
+function tiedTop(room) {
+  const g = room.game;
+  const top = g.world.bases.filter(b => !g.elim[b.id]).map(b => ({ id: b.id, hp: g.snowmen[b.id] || 0 })).sort((a, b) => b.hp - a.hp);
+  if (top.length < 2) return null;
+  const t = top.filter(r => Math.abs(r.hp - top[0].hp) < 0.05);
+  return t.length > 1 ? t.map(r => r.id) : null;
+}
+
+// ---------------------------------------------------------- 매 틱
+function tick(room, dt) {
+  const g = room.game; if (g.phase !== 'battle' || !g.balls) return;
+  const t = now(), c = room.cfg.combat, w = g.world, H = g.combatH;
+  // 상태 효과, 부활, 궁극기 충전
+  for (const [uid, s] of g.pos) {
+    if (s.loot) { const p = room.players.get(uid); if (!p || !p.connected || s.dead) lootCancel(room, uid, ''); else if (t >= s.loot.endsAt) lootFinish(room, uid); }
+    if (s.dead) { if (t >= s.respawnAt) revive(room, uid, s); continue; }
+    if (s.burn) { if (t >= s.burn.until) s.burn = null; else damage(room, uid, s.burn.dps * dt, s.burn.by, 'magma'); }
+    if (!s.dead) s.ult = Math.min(c.ultChargeNeeded, s.ult + c.ultChargePerSec * dt);
+  }
+  // 눈덩이 이동 (4px 씩 나눠서 벽·사람 판정)
+  const R = c.hitRadiusPx, keep = [];
+  for (const b of g.balls) {
+    let travel = Math.min(b.sp * dt, b.left), done = false;
+    while (travel > 0 && !done) {
+      const st = Math.min(4, travel); travel -= st; b.left -= st;
+      b.x += b.dx * st; b.y += b.dy * st;
+      if (H.isSolidPx(w, b.x, b.y + 9)) { land(room, b, b.x - b.dx * 3, b.y - b.dy * 3, null, b.x, b.y + 9); done = true; break; }
+      const hr = b.ult ? (Number(c.ultHitRadiusPx) || 14) : R;
+      for (const [uid, s] of g.pos) {
+        if (s.dead || !enemies(room, b.owner, uid)) continue;
+        if (Math.hypot(s.x - b.x, s.y - 9 - b.y) <= hr + 2) { land(room, b, b.x, b.y, uid); done = true; break; }
+      }
+      if (!done && b.left <= 0) { land(room, b, b.x, b.y, null); done = true; }
+    }
+    if (!done) keep.push(b);
+  }
+  g.balls = keep;
+  // 눈사람: 전투 시간 동안 일정하게 녹음
+  const total = Math.max(1, room.settings.battleSec);
+  const rate = snowMax(room) * (Number(room.cfg.snowman.meltTotalPct) || 0) / 100 / total;
+  // 단판 승부전·금고 털기 시간에는 자연히 녹지 않음 (맞거나 쓰러질 때만 줄어듦)
+  if (!g.tiebreak && !g.lootWindow) for (const b of w.bases) if (!g.elim[b.id]) g.snowmen[b.id] = Math.max(0, g.snowmen[b.id] - rate * dt);
+  checkElim(room);
+  if (g.tiebreak && !g.ending) {
+    const hs = g.tiebreak.sides.map(id => g.elim[id] ? -1 : (g.snowmen[id] || 0));
+    if (Math.max(...hs) - Math.min(...hs) >= 0.05) endSoon(room);
+  }
+}
+
+// ---------------------------------------------------------- 화면으로 보내는 것
+const FLAG = { dead: 1, stun: 2, slow: 4, burn: 8, invuln: 16, loot: 32 };
+function flagsOf(s, t) {
+  let f = 0;
+  if (s.dead) f |= FLAG.dead;
+  if (s.loot) f |= FLAG.loot;
+  if (t < s.stunUntil) f |= FLAG.stun;
+  if (t < s.slowUntil) f |= FLAG.slow;
+  if (s.burn) f |= FLAG.burn;
+  if (t < s.invulnUntil) f |= FLAG.invuln;
+  return f;
+}
+function speedMult(s, t) { return t < (s.slowUntil || 0) ? 1 - (s.slowPct || 0) / 100 : 1; }
+function frozen(s, t) { return !!(s.dead || t < (s.stunUntil || 0)); }
+
+function snapExtra(room, viewerId) {
+  const g = room.game, t = now();
+  const out = { b: (g.balls || []).map(b => [b.id, Math.round(b.x), Math.round(b.y), b.type, +b.dx.toFixed(3), +b.dy.toFixed(3), b.sp, Math.round(b.left)]), fx: g.fxOut || [], el: Object.keys(g.elim || {}),
+    lt: Object.entries(g.lootable || {}).map(([id, l]) => [id, l.x, l.y, l.looted ? 1 : 0]), tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
+  const s = g.pos.get(viewerId);
+  if (s && g.phase === 'battle') {
+    const inv = g.inv.get(viewerId);
+    out.me = { hp: Math.round(s.hp), max: maxHp(room), ult: Math.floor(s.ult), ultMax: room.cfg.combat.ultChargeNeeded, dead: !!s.dead, respawnIn: s.dead && isFinite(s.respawnAt) ? Math.max(0, s.respawnAt - t) : null, elim: elimOf(room, viewerId), cd: Math.max(0, s.cdUntil - t), slow: speedMult(s, t), ammo: inv ? inv.ammo : {}, k: s.kills, d: s.deaths,
+      loot: s.loot ? { endsAt: s.loot.endsAt, sec: s.loot.sec, side: s.loot.side } : null };
+  }
+  return out;
+}
+/** 스냅샷을 보내기 직전에 한 번: 이번에 생긴 효과 목록을 확정하고 비움 */
+function flushFx(room) { const g = room.game; g.fxOut = g.fx || []; g.fx = []; }
+
+/**
+ * 전투가 끝났을 때 결과
+ * - 순위: 살아남은 팀이 위, 그중 눈사람 HP 높은 순. 탈락 팀은 늦게 탈락한 순.
+ * - 1등 HP가 같으면(단판 승부전 뒤에도) 공동 승리.
+ * - 승리/패배 보상을 자동 입금하고, 승점을 더함.
+ */
+function result(room) {
+  const g = room.game, H = g.combatH, cfg = room.cfg;
+  const rows = g.world.bases.map(b => {
+    const us = sideUids(room, b.id);
+    return { id: b.id, name: b.name, color: b.color, hp: +(g.snowmen[b.id] || 0).toFixed(1), elim: !!(g.elim && g.elim[b.id]), elimAt: (g.elim && g.elim[b.id]) || 0,
+      kills: us.reduce((a, u) => a + Eco.statOf(room, u).kills, 0), looted: g.lootable[b.id] ? !!g.lootable[b.id].looted : false };
+  });
+  rows.sort((a, b) => (a.elim - b.elim) || (a.elim ? b.elimAt - a.elimAt : b.hp - a.hp));
+  const top = rows.filter(r => !r.elim);
+  const lead = top.length ? top : rows.slice(0, 1);
+  const winners = lead.filter(r => Math.abs(r.hp - lead[0].hp) < 0.05 && r.elim === lead[0].elim).map(r => r.id);
+  const draw = winners.length > 1;
+  // 공동 순위
+  rows.forEach((r, i) => { const prev = rows[i - 1]; r.place = prev && prev.elim === r.elim && Math.abs(prev.hp - r.hp) < 0.05 && (!r.elim || prev.elimAt === r.elimAt) ? prev.place : i + 1; delete r.elimAt; });
+  // 보상과 승점
+  const rk = cfg.ranking || {}, rw = cfg.reward;
+  if (!g.points) g.points = {};
+  for (const r of rows) {
+    const win = winners.includes(r.id);
+    r.win = win;
+    r.pts = win ? Number(draw ? rk.drawPoints : rk.winPoints) || 0 : Number(rk.losePoints) || 0;
+    g.points[r.id] = (g.points[r.id] || 0) + r.pts;
+    if (!g.wins) g.wins = {};
+    if (win) g.wins[r.id] = (g.wins[r.id] || 0) + 1;
+    if (!g.hpSum) g.hpSum = {};
+    g.hpSum[r.id] = +((g.hpSum[r.id] || 0) + r.hp).toFixed(1);
+    const amt = Number(win ? rw.winRewardPerPlayer : rw.loseRewardPerPlayer) || 0;
+    for (const u of sideUids(room, r.id)) { if (amt > 0) { const inv = Eco.invOf(room, u); inv.gold += amt; inv.earned += amt; Eco.addStat(room, u, 'reward', amt); } }
+    r.total = g.points[r.id];
+  }
+  const players = playerRows(room, false);
+  return { round: g.round, ranking: rows, winners, winner: draw ? null : winners[0] || null, draw, tiebreak: !!g.tiebreak, players };
+}
+
+/** 개인 기록 줄 (total=true 면 게임 전체 누적) */
+function playerRows(room, total) {
+  const g = room.game, H = g.combatH;
+  const ids = new Set([...room.players.keys(), ...(g.tstats ? g.tstats.keys() : [])]);
+  const out = [];
+  for (const uid of ids) {
+    const p = room.players.get(uid), st = Eco.statOf(room, uid, total), inv = g.inv.get(uid);
+    const name = p ? p.username : (g.names && g.names[uid]) || '?';
+    out.push({ uid, name, side: p ? H.baseIdOf(uid) : (g.sideOfLeft && g.sideOfLeft[uid]) || null, color: g.colors[uid] || '#ccc', left: !p,
+      kills: st.kills, deaths: st.deaths, dug: st.dug, sold: st.sold, loot: st.loot, reward: st.reward,
+      earned: st.sold + st.loot + st.reward, gold: inv ? inv.gold : 0, level: inv ? inv.level : 1 });
+  }
+  return out.sort((a, b) => b.kills - a.kills || b.earned - a.earned);
+}
+
+/** 마지막 라운드 뒤 최종 순위: 승점 → 남은 눈사람 HP 합계 → 처치 수 */
+function finalStandings(room) {
+  const g = room.game;
+  const players = playerRows(room, true);
+  const sides = g.world.bases.map(b => {
+    const mine = players.filter(p => p.side === b.id);
+    return { id: b.id, name: b.name, color: b.color, points: (g.points || {})[b.id] || 0, wins: (g.wins || {})[b.id] || 0, hpSum: (g.hpSum || {})[b.id] || 0,
+      kills: mine.reduce((a, p) => a + p.kills, 0), earned: mine.reduce((a, p) => a + p.earned, 0), gold: mine.reduce((a, p) => a + p.gold, 0) + ((g.vaults || {})[b.id] ? g.vaults[b.id].gold : 0) };
+  });
+  sides.sort((a, b) => b.points - a.points || b.hpSum - a.hpSum || b.kills - a.kills);
+  sides.forEach((s, i) => { const p = sides[i - 1]; s.place = p && p.points === s.points && p.hpSum === s.hpSum && p.kills === s.kills ? p.place : i + 1; });
+  return { sides, players, rounds: g.round };
+}
+
+module.exports = { maxHp, start, stop, tick, throwBall, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill,
+  lootStart, lootCancel, tiedTop, finalStandings, playerRows };

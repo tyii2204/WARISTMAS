@@ -72,7 +72,7 @@ function fullState(room) {
     game: room.game ? {
       round: room.game.round, totalRounds: room.settings.rounds, phase: room.game.phase,
       phaseEndsAt: room.game.phaseEndsAt, prepareReady: [...room.game.prepareReady],
-      results: room.game.results
+      results: room.game.results, final: room.game.final || null, tiebreak: room.game.phase === 'battle' && !!room.game.tiebreak
     } : null,
     serverNow: now()
   };
@@ -141,7 +141,10 @@ function attachSocket(socket, room) {
   socket.leave('lobby');
   socket.join('room:' + room.id);
   socket.data.roomId = room.id;
-  if (room.game && room.game.world) socket.emit('game:world', Game.worldPayload(room));
+  if (room.game && room.game.world) {
+    socket.emit('game:world', Game.worldPayload(room));
+    if (socket.data.user) Game.sendMe(room, socket.data.user.id);
+  }
 }
 
 function detachSocket(socket) {
@@ -226,6 +229,7 @@ function removePlayer(room, userId, why) {
   clearTimeout(p.graceTimer);
   room.players.delete(userId);
   membership.delete(userId);
+  if (room.game && room.game.names) { room.game.names[userId] = p.username; room.game.sideOfLeft[userId] = room.settings.mode === 'team' ? p.team : 'p' + userId; }
   systemChat(room, `${p.username} 님이 ${why}`);
   if (room.hostId === userId) {
     const next = [...room.players.values()].find(x => x.connected) || [...room.players.values()][0];
@@ -315,6 +319,14 @@ function setReady(user, ready) {
   const room = roomOfPlayer(user);
   if (!room) return { ok: false, error: '방에 없습니다' };
   if (room.status === 'playing' && room.game && room.game.phase === 'prepare') {
+    // 방장은 "전투 시작" 버튼: 방장을 뺀 모두가 준비완료여야 넘어갑니다
+    if (room.hostId === user.id) {
+      if (!ready) return { ok: true };
+      const waiting = prepareWaiting(room);
+      if (waiting.length) return { ok: false, error: `아직 준비 안 한 사람: ${waiting.map(p => p.username).join(', ')}` };
+      setPhase(room, 'battle', room.settings.battleSec);
+      return { ok: true };
+    }
     if (ready) room.game.prepareReady.add(user.id); else room.game.prepareReady.delete(user.id);
     checkPrepareDone(room);
     broadcastRoom(room);
@@ -382,11 +394,12 @@ function kick(user, targetId) {
 }
 
 /** 시작 가능 여부 검사 */
-function canStart(room) {
+function canStart(room, hostIsAdmin) {
   const r = room.cfg.room;
   const players = [...room.players.values()];
   if (players.some(p => !p.connected)) return '연결이 끊긴 플레이어가 있습니다';
   if (players.some(p => p.userId !== room.hostId && !p.ready)) return '모두 준비완료를 눌러야 합니다';
+  if (hostIsAdmin) return null;   // 어드민 방장은 혼자서도(인원·팀 수 상관없이) 시작 가능 — 테스트용
   if (room.settings.mode === 'solo') {
     if (players.length < r.soloMinPlayers) return `개인전은 최소 ${r.soloMinPlayers}명이 필요합니다`;
   } else {
@@ -401,7 +414,7 @@ function canStart(room) {
 function start(user) {
   const { room, error } = hostOnly(user); if (error) return { ok: false, error };
   if (room.status !== 'lobby') return { ok: false, error: '이미 시작했습니다' };
-  const why = canStart(room); if (why) return { ok: false, error: why };
+  const why = canStart(room, !!user.isAdmin); if (why) return { ok: false, error: why };
   const sec = room.cfg.room.startCountdownSec;
   room.status = 'countdown';
   room.countdownEndsAt = now() + sec * 1000;
@@ -421,6 +434,17 @@ function beginGame(room) {
   room.status = 'playing'; room.countdownEndsAt = null;
   room.game = { round: 0, phase: null, phaseEndsAt: null, prepareReady: new Set(), results: [] };
   Game.create(room, io, TEAMS, SOLO_HATS);
+  // 눈사람이 한 팀만 남으면 시간 전에 전투 끝
+  room.endBattle = () => { if (rooms.has(room.id) && room.game && room.game.phase === 'battle') { clearTimeout(room.timers.phase); onPhaseEnd(room); } };
+  // 한 팀만 남았지만 털 금고가 있을 때: 남은 전투 시간을 줄임
+  room.shortenBattle = (sec) => {
+    const g = room.game; if (!rooms.has(room.id) || !g || g.phase !== 'battle') return;
+    const end = Math.min(g.phaseEndsAt || Infinity, now() + sec * 1000);
+    g.phaseEndsAt = end; clearTimeout(room.timers.phase);
+    room.timers.phase = setTimeout(() => onPhaseEnd(room), Math.max(0, end - now()));
+    systemChat(room, `한 팀만 남았어요! ${Math.round((end - now()) / 1000)}초 안에 탈락한 팀의 금고를 털 수 있어요`);
+    broadcastRoom(room);
+  };
   systemChat(room, '게임 시작!');
   nextRound(room);
 }
@@ -444,18 +468,60 @@ function onPhaseEnd(room) {
   if (!rooms.has(room.id) || !room.game) return;
   const g = room.game;
   if (g.phase === 'gather') return setPhase(room, 'prepare', 0);          // 준비 단계: 시간 제한 없음
-  if (g.phase === 'battle') { g.results.push({ round: g.round, note: '전투 결과는 4단계에서 계산됩니다' }); return setPhase(room, 'result', room.cfg.phase.resultSec); }
+  if (g.phase === 'battle') {
+    // 1등 눈사람 HP가 같으면 단판 승부전: 먼저 HP 차이가 나는 팀이 이김
+    const tied = !g.tiebreak && !g.lootWindow && Game.tiedTop(room);
+    const tb = Number(room.cfg.phase.tiebreakSec) || 0;
+    if (tied && tb > 0) {
+      g.tiebreak = { sides: tied };
+      g.phaseEndsAt = now() + tb * 1000;
+      room.timers.phase = setTimeout(() => onPhaseEnd(room), tb * 1000);
+      const names = tied.map(id => (g.world.bases.find(b => b.id === id) || {}).name).join(', ');
+      systemChat(room, `눈사람 HP 동점! 단판 승부전 ${tb}초 (${names}) — 먼저 상대 눈사람을 녹이는 쪽이 이겨요`);
+      g.fx.push({ k: 'tiebreak', sides: tied, sec: tb });
+      broadcastRoom(room);
+      return;
+    }
+    const r = Game.battleResult(room); g.results.push(r);
+    const name = (id) => (r.ranking.find(x => x.id === id) || {}).name;
+    systemChat(room, r.draw ? `${r.round}라운드 공동 승리: ${r.winners.map(name).join(', ')}` : r.winner ? `${r.round}라운드 승리: ${name(r.winner)}` : `${r.round}라운드 종료`);
+    return setPhase(room, 'result', room.cfg.phase.resultAutoSec);
+  }
   if (g.phase === 'result') {
-    if (g.round >= room.settings.rounds) return endGame(room);
+    if (g.round >= room.settings.rounds) {
+      g.final = Game.finalStandings(room);
+      const w = g.final.sides.filter(x => x.place === 1).map(x => x.name).join(', ');
+      systemChat(room, `최종 우승: ${w}!`);
+      return setPhase(room, 'final', room.cfg.phase.finalSec);
+    }
     return nextRound(room);
   }
+  if (g.phase === 'final') return endGame(room);
 }
 
+/** 결과 화면에서 방장이 다음으로 (다음 라운드 / 최종 순위 / 대기실로) */
+function hostNext(user) {
+  const m = membership.get(user.id); const room = m && rooms.get(m.roomId);
+  if (!room || room.status !== 'playing' || !room.game) return { ok: false, error: '게임 중이 아닙니다' };
+  if (room.hostId !== user.id && !user.isAdmin) return { ok: false, error: '방장만 넘길 수 있어요' };
+  if (!['result', 'final'].includes(room.game.phase)) return { ok: false, error: '지금은 넘길 수 없어요' };
+  clearTimeout(room.timers.phase); onPhaseEnd(room);
+  return { ok: true };
+}
+
+/** 준비 단계에서 아직 준비완료를 안 누른 사람 (방장과 연결 끊긴 사람은 제외) */
+function prepareWaiting(room) {
+  const g = room.game;
+  return [...room.players.values()].filter(p => p.connected && p.userId !== room.hostId && !g.prepareReady.has(p.userId));
+}
+/** 방장이 연결이 끊겨 있으면, 나머지가 모두 준비완료일 때 자동으로 전투 시작 */
 function checkPrepareDone(room) {
   const g = room.game;
   if (!g || g.phase !== 'prepare') return;
+  const host = room.players.get(room.hostId);
   const active = [...room.players.values()].filter(p => p.connected);
-  if (active.length > 0 && active.every(p => g.prepareReady.has(p.userId))) setPhase(room, 'battle', room.settings.battleSec);
+  if (host && host.connected) return;
+  if (active.length > 0 && prepareWaiting(room).length === 0) setPhase(room, 'battle', room.settings.battleSec);
 }
 
 function endGame(room) {
@@ -499,6 +565,13 @@ function gameInput(user, payload) {
   return Game.input(room, user.id, payload);
 }
 
+/** 3단계: 파기, 상점, 뽑기, 금고 */
+function gameAction(user, name, payload) {
+  const room = roomOfPlayer(user);
+  if (!room || room.status !== 'playing' || !room.game) return { ok: false, error: '게임 중이 아니에요' };
+  return Game.action(room, user.id, name, payload);
+}
+
 // ------------------------------------------------------------ 채팅
 function systemChat(room, text) { if (io) io.to('room:' + room.id).emit('chat', { system: true, text, at: now() }); }
 function chat(user, text) {
@@ -512,5 +585,5 @@ function chat(user, text) {
 module.exports = {
   init, TEAMS, SOLO_HATS, listRooms, createRoom, joinRoom, spectate, leave, rejoin,
   onConnect, onDisconnect, setReady, switchTeam, shuffleTeams, updateSettings, kick, start,
-  adminSkipPhase, adminCloseRoom, chat, gameInput, membership, rooms, fullState, summary
+  adminSkipPhase, adminCloseRoom, hostNext, chat, gameInput, gameAction, membership, rooms, fullState, summary
 };

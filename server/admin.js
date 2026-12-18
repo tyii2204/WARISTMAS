@@ -65,7 +65,7 @@ router.post('/rooms/:id/close', (req, res) => res.json(rooms.adminCloseRoom(req.
 
 // ---- 스프라이트 (16x16 PNG) ----
 router.get('/sprites', (req, res) => res.json({ ok: true, sprites: fs.readdirSync(SPRITE_DIR).filter(f => f.endsWith('.png')) }));
-router.post('/sprites', express.json({ limit: '200kb' }), (req, res) => {
+router.post('/sprites', express.json({ limit: '600kb' }), (req, res) => {
   const id = String(req.body.id || '').trim();
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return res.json({ ok: false, error: 'ID는 영문/숫자/_/- 만 가능합니다' });
   const b64 = String(req.body.data || '').replace(/^data:image\/png;base64,/, '');
@@ -73,8 +73,8 @@ router.post('/sprites', express.json({ limit: '200kb' }), (req, res) => {
   const isPng = buf.length > 24 && buf.slice(1, 4).toString() === 'PNG';
   if (!isPng) return res.json({ ok: false, error: 'PNG 파일만 올릴 수 있습니다' });
   const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
-  const okSize = (w === 16 && h === 16) || (w === 16 && h === 32);
-  if (!okSize) return res.json({ ok: false, error: `크기가 ${w}x${h} 입니다. 16x16 (캐릭터는 16x32) 만 가능합니다` });
+  const okSize = w >= 8 && h >= 8 && w <= 256 && h <= 256;
+  if (!okSize) return res.json({ ok: false, error: `크기가 ${w}x${h} 입니다. 8~256px 사이만 가능합니다 (아이템은 16x16 권장)` });
   fs.writeFileSync(path.join(SPRITE_DIR, id + '.png'), buf);
   res.json({ ok: true });
 });

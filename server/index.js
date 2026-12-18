@@ -49,7 +49,15 @@ app.get('/api/me', (req, res) => {
 // 게임 화면이 쓸 공개 수치 (등급 색 등) - 2단계 이후 사용
 app.get('/api/public-config', (req, res) => {
   const v = config.getValues();
-  res.json({ ok: true, teams: rooms.TEAMS, hats: rooms.SOLO_HATS, grades: v.tables.grades });
+  res.json({ ok: true, teams: rooms.TEAMS, hats: rooms.SOLO_HATS, grades: v.tables.grades, items: v.tables.items, junk: v.tables.junk, shovels: v.tables.shovels, upgrades: v.tables.upgrades, coinflip: v.coinflip, upgradeMultiplier: v.combat.upgradeMultiplier,
+    audio: { sfx: Number(v.audio.sfxEnabled) !== 0, bgm: Number(v.audio.bgmEnabled) !== 0, volume: Number(v.audio.defaultVolume) } });
+});
+
+// 어드민에서 올린 PNG 목록 (게임 화면이 같은 이름의 그림을 바꿔 그림)
+app.get('/api/sprites', (req, res) => {
+  let list = [];
+  try { list = require('fs').readdirSync(admin.SPRITE_DIR).filter(f => f.endsWith('.png')).map(f => f.slice(0, -4)); } catch (_) {}
+  res.json({ ok: true, sprites: list });
 });
 
 app.use('/api/admin', admin.router);
@@ -110,7 +118,10 @@ io.on('connection', (socket) => {
     return r ? { ok: true, state: rooms.fullState(r), role: m.role } : { ok: false };
   });
   on('admin:skipPhase', () => rooms.adminSkipPhase(user));
+  on('room:next', () => rooms.hostNext(user));
   on('chat', (p) => rooms.chat(user, p.text));
+  // 3단계: 파기 / 상점 / 뽑기 / 금고 — { name, ...payload }
+  on('game:act', (p) => rooms.gameAction(user, String(p.name || ''), p));
   // 이동 입력은 자주 오므로 응답(ack) 없이 처리
   socket.on('game:input', (p) => { try { if (socket.data.user) rooms.gameInput(socket.data.user, p || {}); } catch (e) { console.error('game:input', e); } });
 

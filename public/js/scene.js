@@ -65,6 +65,7 @@
     v.globalAlpha = 1;
     // 메뉴 글씨가 잘 보이도록 살짝 어둡게
     v.fillStyle = 'rgba(14,20,52,.30)'; v.fillRect(0, 0, VW, VH);
+    if (!view.width || !view.height || !cv.width || !cv.height) return;   // 창 크기가 0일 때
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(view, 0, 0, VW * zoom, VH * zoom);
   }
