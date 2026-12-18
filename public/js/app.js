@@ -58,8 +58,12 @@
 
   // ---------------------------------------------------------- 계정
   async function api(path, body) {
-    const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (state.token || '') }, body: body ? JSON.stringify(body) : undefined });
-    return r.json();
+    try {
+      const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (state.token || '') }, body: body ? JSON.stringify(body) : undefined });
+      return await r.json();
+    } catch (_) {
+      return { ok: false, net: true, error: '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.', errors: ['서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'] };
+    }
   }
 
   function renderMainUser() {
@@ -660,7 +664,8 @@
   }
 
   function renderMe() {
-    const me = state.me; if (!me) return;
+    const me = state.me; if (!me || !Array.isArray(me.bag)) return;
+    me.tier = me.tier || { id: 'light', name: '가벼움', speed: 1 }; me.traps = me.traps || {};
     $('#hud-gold b').textContent = me.gold.toLocaleString();
     const n = me.bag.reduce((a, b) => a + b.n, 0);
     const fill = Math.min(1, n / (me.bagCap || 20));
@@ -723,7 +728,8 @@
   const shovelURLs = new Map();
   const shovelURL = (g) => { if (!shovelURLs.has(g)) shovelURLs.set(g, Art.shovelIcon(g).toDataURL()); return shovelURLs.get(g); };
   function renderShop() {
-    const me = state.me; if (!me) return;
+    const me = state.me; if (!me || !Array.isArray(me.bag)) return;
+    me.tier = me.tier || { id: 'light', name: '가벼움', speed: 1 }; me.traps = me.traps || {};
     if (flipBusy) return;
     $$('#shop-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.stab === shopTab));
     $('#shop-gold').textContent = me.gold.toLocaleString();
@@ -1131,8 +1137,10 @@
     } catch (_) {}
     loadSprites();
     if (state.token) {
-      const r = await api('/api/me');
+      let r = await api('/api/me');
+      for (let i = 0; r.net && i < 5; i++) { await new Promise(res => setTimeout(res, 2000)); r = await api('/api/me'); }
       if (r.ok) { state.user = r.user; connect(); }
+      else if (r.net) toast(r.error, true);
       else { localStorage.removeItem('waristmas_token'); state.token = null; }
     }
     renderMainUser();

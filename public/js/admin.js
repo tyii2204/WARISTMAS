@@ -21,8 +21,12 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = 'toast', 3500);
   }
   async function api(path, body) {
-    const r = await fetch('/api' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (token || '') }, body: body ? JSON.stringify(body) : undefined });
-    return r.json();
+    try {
+      const r = await fetch('/api' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (token || '') }, body: body ? JSON.stringify(body) : undefined });
+      return await r.json();
+    } catch (_) {
+      return { ok: false, net: true, error: '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.', errors: ['서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'] };
+    }
   }
 
   // ---------------------------------------------------------- 로그인
@@ -271,7 +275,7 @@
     toast('업로드했어요'); spriteData = null; $('#sprite-file-name').textContent = ''; $('#sprite-id').value = ''; loadSprites();
   });
   async function loadSprites() {
-    const r = await api('/admin/sprites');
+    const r = await api('/admin/sprites'); if (!r.ok && !r.sprites) return toast(r.error || '그림 목록을 못 불러왔어요', true);
     $('#sprite-grid').innerHTML = r.sprites.length ? r.sprites.map(f => `<div class="sprite-item"><img src="/sprites/${f}?t=${Date.now()}"><div>${esc(f.replace('.png', ''))}</div>
       <button class="link" data-dels="${esc(f.replace('.png', ''))}">삭제</button></div>`).join('') : '<p class="muted">올린 스프라이트가 없어요</p>';
     $$('[data-dels]').forEach(b => b.addEventListener('click', async () => { if (!confirm('삭제할까요?')) return; await api(`/admin/sprites/${b.dataset.dels}/delete`, {}); loadSprites(); }));
