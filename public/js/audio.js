@@ -1,0 +1,200 @@
+/**
+ * audio.js — 5단계: 캐롤풍 효과음 + 배경음악 (파일 없이 Web Audio 로 직접 합성)
+ * ---------------------------------------------------------------
+ * - 배경음악: "징글벨" 후렴(저작권 만료 곡)을 종소리 + 베이스 + 썰매방울로 반복 연주.
+ * - 효과음: 채집, 판매, 던지기, 피격, 궁극기, 처치, 탈락, 금고 털기, 승리, 결과 ...
+ * - 각자 화면에서 음소거·볼륨·배경음악·효과음을 고를 수 있고 브라우저에 기억됩니다.
+ * - 어드민에서 효과음/배경음악을 끄면(audio.sfxEnabled / bgmEnabled = 0) 모두에게 꺼집니다.
+ * - 브라우저 정책상 첫 클릭·터치 뒤에 소리가 납니다.
+ */
+(function () {
+  const KEY = 'waristmas_audio';
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();
+  const S = {
+    volume: saved.volume ?? null, muted: !!saved.muted, music: saved.music !== false, sfx: saved.sfx !== false,
+    adminSfx: true, adminBgm: true, mode: 'off'
+  };
+  let ac = null, master = null, musicBus = null, sfxBus = null, noiseBuf = null;
+
+  function save() { localStorage.setItem(KEY, JSON.stringify({ volume: S.volume, muted: S.muted, music: S.music, sfx: S.sfx })); }
+  function vol() { return S.muted ? 0 : (S.volume ?? 60) / 100; }
+
+  function ensure() {
+    if (ac) return ac;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    ac = new AC();
+    master = ac.createGain(); master.gain.value = vol(); master.connect(ac.destination);
+    musicBus = ac.createGain(); musicBus.gain.value = 0.32; musicBus.connect(master);
+    sfxBus = ac.createGain(); sfxBus.gain.value = 0.8; sfxBus.connect(master);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return ac;
+  }
+  function unlock() {
+    if (!ensure()) return;
+    if (ac.state === 'suspended') ac.resume();
+    if (S.mode !== 'off') startMusic();
+  }
+  ['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.addEventListener(ev, unlock, { passive: true }));
+
+  // ---------------------------------------------------------- 악기
+  const NOTE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function freq(n) { // 'E5', 'C#4'
+    const m = /^([A-G])(#?)(\d)$/.exec(n); if (!m) return 440;
+    return 440 * Math.pow(2, (NOTE[m[1]] + (m[2] ? 1 : 0) + (Number(m[3]) - 4) * 12 - 9) / 12);
+  }
+  /** 종소리: 사인 + 높은 배음, 짧게 울리고 사라짐 */
+  function bell(f, t, dur, gain, bus) {
+    const o1 = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain();
+    o1.type = 'sine'; o2.type = 'sine'; o1.frequency.value = f; o2.frequency.value = f * 2.76;
+    const g2 = ac.createGain(); g2.gain.value = 0.25;
+    o1.connect(g); o2.connect(g2); g2.connect(g); g.connect(bus || sfxBus);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o1.start(t); o2.start(t); o1.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+  }
+  function tone(type, f, t, dur, gain, bus, f2) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    o.connect(g); g.connect(bus || sfxBus);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  function noise(t, dur, gain, fType, fFreq, bus, fFreq2) {
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = noiseBuf; f.type = fType || 'bandpass'; f.frequency.setValueAtTime(fFreq || 1200, t);
+    if (fFreq2) f.frequency.exponentialRampToValueAtTime(fFreq2, t + dur);
+    f.Q.value = 1.2;
+    s.connect(f); f.connect(g); g.connect(bus || sfxBus);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
+  }
+  const jingle = (t, g, bus) => { for (let i = 0; i < 3; i++) noise(t + i * 0.025, 0.07, g * (1 - i * 0.25), 'highpass', 7000, bus); };
+  const arp = (notes, t, step, dur, g) => notes.forEach((n, i) => bell(freq(n), t + i * step, dur, g));
+
+  // ---------------------------------------------------------- 효과음
+  const SFX = {
+    click: (t) => tone('square', 880, t, 0.05, 0.05),
+    dig: (t) => { noise(t, 0.09, 0.35, 'lowpass', 900); noise(t + 0.12, 0.08, 0.25, 'lowpass', 700); },
+    dug: (t, o) => { const lv = Math.max(0, Math.min(4, (o && o.level) || 0)); arp(['C6', 'E6', 'G6', 'C7', 'E7'].slice(0, 2 + lv), t, 0.07, 0.5, 0.18); jingle(t, 0.08); },
+    empty: (t) => tone('triangle', 330, t, 0.18, 0.12, null, 220),
+    coin: (t) => { tone('square', 988, t, 0.08, 0.07); tone('square', 1319, t + 0.07, 0.28, 0.07); },
+    sell: (t) => { for (let i = 0; i < 3; i++) { tone('square', 988, t + i * 0.09, 0.07, 0.06); tone('square', 1319, t + i * 0.09 + 0.05, 0.16, 0.06); } jingle(t, 0.1); },
+    buy: (t) => { arp(['G5', 'C6', 'E6'], t, 0.06, 0.35, 0.16); },
+    upgrade: (t) => { arp(['C5', 'E5', 'G5', 'C6', 'E6', 'G6'], t, 0.06, 0.6, 0.16); jingle(t + 0.3, 0.12); },
+    throw: (t) => noise(t, 0.16, 0.22, 'bandpass', 600, null, 2400),
+    hit: (t) => { tone('sine', 180, t, 0.16, 0.3, null, 60); noise(t, 0.12, 0.3, 'lowpass', 1500); },
+    hurt: (t) => { tone('sine', 140, t, 0.22, 0.4, null, 50); noise(t, 0.16, 0.35, 'lowpass', 900); },
+    ult: (t) => { tone('sawtooth', 160, t, 0.5, 0.08, null, 900); arp(['C5', 'G5', 'C6', 'E6'], t + 0.15, 0.05, 0.9, 0.16); jingle(t + 0.15, 0.15); },
+    boom: (t) => { noise(t, 0.4, 0.45, 'lowpass', 700, null, 80); tone('sine', 90, t, 0.35, 0.35, null, 40); },
+    heal: (t) => arp(['E6', 'G6', 'B6', 'E7'], t, 0.06, 0.6, 0.14),
+    kill: (t) => { arp(['G5', 'E5', 'C5'], t, 0.09, 0.5, 0.18); },
+    death: (t) => { arp(['E5', 'C5', 'A4', 'F4'], t, 0.12, 0.6, 0.18); },
+    elim: (t) => { [['C4', 'G4'], ['B3', 'F4'], ['A#3', 'E4']].forEach((c, i) => c.forEach(n => tone('triangle', freq(n), t + i * 0.22, 0.4, 0.12))); },
+    lootStart: (t) => { tone('square', 660, t, 0.05, 0.05); tone('square', 660, t + 0.12, 0.05, 0.05); },
+    loot: (t) => { for (let i = 0; i < 6; i++) tone('square', 1100 + i * 90, t + i * 0.06, 0.12, 0.05); arp(['C6', 'E6', 'G6', 'C7'], t + 0.35, 0.07, 0.6, 0.15); jingle(t, 0.14); },
+    cancel: (t) => tone('square', 300, t, 0.12, 0.06, null, 200),
+    phase: (t) => { jingle(t, 0.18); jingle(t + 0.18, 0.14); bell(freq('G5'), t, 0.6, 0.12); bell(freq('C6'), t + 0.18, 0.8, 0.12); },
+    tick: (t) => bell(freq('A5'), t, 0.2, 0.1),
+    battle: (t) => { arp(['C5', 'C5', 'C5', 'G5'], t, 0.12, 0.3, 0.16); tone('triangle', freq('C3'), t, 0.6, 0.15); jingle(t, 0.2); },
+    tiebreak: (t) => { for (let i = 0; i < 4; i++) bell(freq(i % 2 ? 'D6' : 'A5'), t + i * 0.16, 0.25, 0.14); },
+    // 승리: "We Wish You a Merry Christmas" 첫 소절 느낌의 짧은 팡파르 (저작권 만료 곡)
+    win: (t) => {
+      const m = [['D5', 0.25], ['G5', 0.25], ['G5', 0.125], ['A5', 0.125], ['G5', 0.125], ['F#5', 0.125], ['E5', 0.25], ['C6', 0.25], ['B5', 0.5], ['G5', 0.8]];
+      let x = t; m.forEach(([n, d]) => { bell(freq(n), x, d * 2 + 0.3, 0.2); x += d * 0.9; });
+      [['G3', 0], ['C4', 0.9], ['D4', 1.35], ['G3', 1.8]].forEach(([n, o]) => tone('triangle', freq(n), t + o, 0.6, 0.12));
+      for (let i = 0; i < 8; i++) jingle(t + i * 0.225, 0.1);
+    },
+    lose: (t) => { arp(['G5', 'E5', 'D5', 'C5'], t, 0.2, 0.7, 0.14); tone('triangle', freq('C3'), t, 1.2, 0.1); },
+    result: (t) => { arp(['C6', 'G5', 'E5', 'G5', 'C6'], t, 0.1, 0.5, 0.14); jingle(t, 0.1); },
+    final: (t) => { SFX.win(t); arp(['C6', 'E6', 'G6', 'C7'], t + 2.1, 0.09, 1.2, 0.18); for (let i = 0; i < 6; i++) jingle(t + 2.1 + i * 0.12, 0.12); }
+  };
+  let lastPlay = {};
+  function play(name, opt) {
+    if (!S.sfx || !S.adminSfx || S.muted || !ensure() || ac.state !== 'running') return;
+    const fn = SFX[name]; if (!fn) return;
+    const nowMs = performance.now();
+    if (nowMs - (lastPlay[name] || 0) < 45) return;   // 같은 소리가 한꺼번에 몰리면 하나만
+    lastPlay[name] = nowMs;
+    fn(ac.currentTime + 0.01, opt || {});
+  }
+
+  // ---------------------------------------------------------- 배경음악: 징글벨 후렴
+  const q = 1, h = 2, w = 4, e = 0.5, dq = 1.5;
+  const MELODY = [
+    ['E5', q], ['E5', q], ['E5', h], ['E5', q], ['E5', q], ['E5', h], ['E5', q], ['G5', q], ['C5', dq], ['D5', e], ['E5', w],
+    ['F5', q], ['F5', q], ['F5', dq], ['F5', e], ['F5', q], ['E5', q], ['E5', q], ['E5', e], ['E5', e],
+    ['E5', q], ['D5', q], ['D5', q], ['E5', q], ['D5', h], ['G5', h],
+    ['E5', q], ['E5', q], ['E5', h], ['E5', q], ['E5', q], ['E5', h], ['E5', q], ['G5', q], ['C5', dq], ['D5', e], ['E5', w],
+    ['F5', q], ['F5', q], ['F5', dq], ['F5', e], ['F5', q], ['E5', q], ['E5', q], ['E5', e], ['E5', e],
+    ['G5', q], ['G5', q], ['F5', q], ['D5', q], ['C5', w]
+  ];
+  // 마디마다 베이스 근음 (4/4, 16마디)
+  const BASS = ['C3', 'C3', 'C3', 'C3', 'F3', 'C3', 'D3', 'G3', 'C3', 'C3', 'C3', 'C3', 'F3', 'C3', 'G3', 'C3'];
+  const SONG_BEATS = MELODY.reduce((a, n) => a + n[1], 0);   // 64박
+  let mTimer = null, mStart = 0, mIdx = 0, mBeat = 0, mNextT = 0, bassBeat = 0;
+  function bpm() { return S.mode === 'battle' ? 168 : 132; }
+  function musicOn() { return S.music && S.adminBgm && !S.muted && S.mode !== 'off'; }
+  function startMusic() {
+    if (!ensure() || ac.state !== 'running' || mTimer || !musicOn()) return;
+    mIdx = 0; mBeat = 0; bassBeat = 0; mNextT = ac.currentTime + 0.15;
+    mTimer = setInterval(schedule, 80);
+  }
+  function stopMusic() { clearInterval(mTimer); mTimer = null; }
+  function schedule() {
+    if (!musicOn()) return stopMusic();
+    const spb = 60 / bpm();
+    while (mNextT < ac.currentTime + 0.3) {
+      const [n, d] = MELODY[mIdx];
+      bell(freq(n), mNextT, Math.min(1.4, d * spb * 1.6), 0.16, musicBus);
+      bell(freq(n) / 2, mNextT, Math.min(1.0, d * spb), 0.05, musicBus);
+      // 박자마다 베이스 + 썰매방울
+      const beatEnd = mBeat + d;
+      while (bassBeat < beatEnd) {
+        const bt = mNextT + (bassBeat - mBeat) * spb;
+        const bar = Math.floor(bassBeat / 4) % BASS.length, inBar = bassBeat % 4;
+        const root = freq(BASS[bar]);
+        tone('triangle', inBar % 2 === 0 ? root : root * 1.5, bt, spb * 0.9, 0.14, musicBus);
+        jingle(bt + spb / 2, 0.05, musicBus);
+        if (S.mode === 'battle') noise(bt, 0.06, 0.08, 'lowpass', 300, musicBus);
+        bassBeat += 1;
+      }
+      mBeat = beatEnd; mNextT += d * spb;
+      mIdx = (mIdx + 1) % MELODY.length;
+      if (mIdx === 0) { mBeat = 0; bassBeat = 0; mNextT += spb * 2; }   // 한 바퀴 돌면 두 박 쉬고 다시
+    }
+  }
+  /** 'lobby' | 'game' | 'battle' | 'off' */
+  function setMode(m) {
+    if (S.mode === m) return;
+    const wasBattle = S.mode === 'battle';
+    S.mode = m;
+    if (!musicOn()) return stopMusic();
+    if (wasBattle !== (m === 'battle') && mTimer) { stopMusic(); }
+    startMusic();
+  }
+
+  function apply() {
+    if (master) master.gain.setTargetAtTime(vol(), ac.currentTime, 0.05);
+    if (musicOn()) startMusic(); else stopMusic();
+    save();
+    if (window.Sfx.onChange) window.Sfx.onChange();
+  }
+  window.Sfx = {
+    S, play, setMode, unlock, SFX_NAMES: Object.keys(SFX), SONG_BEATS,
+    setVolume(v) { S.volume = Math.max(0, Math.min(100, Math.round(v))); if (S.volume > 0) S.muted = false; apply(); },
+    toggleMute() { S.muted = !S.muted; apply(); return S.muted; },
+    setMusic(on) { S.music = !!on; apply(); },
+    setSfx(on) { S.sfx = !!on; apply(); },
+    /** 어드민 설정(서버) 반영 + 처음 볼륨 */
+    setAdmin(a) {
+      if (!a) return;
+      S.adminSfx = a.sfx !== false; S.adminBgm = a.bgm !== false;
+      if (S.volume == null && a.volume != null) S.volume = Number(a.volume);
+      apply();
+    }
+  };
+})();

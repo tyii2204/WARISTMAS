@@ -46,22 +46,26 @@ function userFromToken(token) {
 
 function logout(token) { db.prepare('DELETE FROM sessions WHERE token = ?').run(String(token || '')); }
 
-/** 서버 시작 시 환경변수로 어드민 계정을 만들거나 비밀번호를 갱신합니다. */
+/**
+ * 서버 시작 시 환경변수로 어드민 계정을 만들거나 비밀번호를 갱신합니다.
+ * ADMIN_USERNAME/ADMIN_PASSWORD 외에 ADMIN2_ ~ ADMIN5_ 로 어드민을 더 둘 수 있습니다.
+ */
 function ensureAdminFromEnv() {
-  const name = process.env.ADMIN_USERNAME;
-  const pw = process.env.ADMIN_PASSWORD;
-  if (!name || !pw) {
-    console.log('[admin] ADMIN_USERNAME / ADMIN_PASSWORD 가 설정되지 않아 어드민 계정을 만들지 않았습니다.');
-    return;
+  let made = 0;
+  for (const k of ['', '2', '3', '4', '5']) {
+    const name = (process.env[`ADMIN${k}_USERNAME`] || '').trim();
+    const pw = process.env[`ADMIN${k}_PASSWORD`];
+    if (!name || !pw) continue;
+    const hash = bcrypt.hashSync(pw, 10);
+    const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(name);
+    if (existing) db.prepare('UPDATE users SET password_hash = ?, is_admin = 1 WHERE id = ?').run(hash, existing.id);
+    else db.prepare('INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?,?,1,?)').run(name, hash, Date.now());
+    console.log(`[admin] 어드민 계정 "${name}" 준비 완료`);
+    made++;
   }
-  const hash = bcrypt.hashSync(pw, 10);
-  const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(name);
-  if (existing) db.prepare('UPDATE users SET password_hash = ?, is_admin = 1 WHERE id = ?').run(hash, existing.id);
-  else db.prepare('INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?,?,1,?)').run(name, hash, Date.now());
-  console.log(`[admin] 어드민 계정 "${name}" 준비 완료`);
+  if (!made) console.log('[admin] ADMIN_USERNAME / ADMIN_PASSWORD 가 설정되지 않아 어드민 계정을 만들지 않았습니다.');
 }
 
-// ---- 어드민용 계정 관리 ----
 function listUsers() {
   return db.prepare('SELECT id, username, is_admin, created_at FROM users ORDER BY id').all()
     .map(u => ({ id: u.id, username: u.username, isAdmin: !!u.is_admin, createdAt: u.created_at }));

@@ -1,0 +1,1 @@
+{ "preview": { "command": ["env", "PORT=5173", "node", "--watch", "server/index.js"] } }

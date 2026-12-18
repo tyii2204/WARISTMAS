@@ -38,7 +38,9 @@ module.exports = {
       items: {
         gatherSec: S('채집 단계 시간', 180, 30, 900, 10, '초'),
         battleSec: S('전투 단계 시간', 300, 30, 900, 10, '초'),
-        resultSec: S('라운드 결과 화면 시간', 8, 3, 60, 1, '초')
+        resultAutoSec: S('결과 화면 자동 진행 시간', 60, 5, 600, 5, '초', '방장이 다음 라운드를 누르지 않으면 이 시간 뒤 자동으로 넘어감'),
+        finalSec: S('최종 순위 화면 시간', 120, 10, 900, 10, '초', '이 시간이 지나면 모두 대기실로 (방장은 바로 돌아갈 수 있음)'),
+        tiebreakSec: S('단판 승부전 시간', 60, 0, 300, 5, '초', '시간 종료 때 1등 눈사람 HP가 같으면 연장. 먼저 HP 차이가 나는 팀 승리. 0이면 바로 공동 승리')
       }
     },
     snowman: {
@@ -57,7 +59,7 @@ module.exports = {
         moveSpeed: S('기본 이동 속도', 80, 10, 400, 1, 'px/초'),
         respawnSec: S('부활 시간', 5, 0, 60, 1, '초'),
         spawnInvulnSec: S('부활 후 무적', 2, 0, 10, 0.5, '초'),
-        deathLootDropPct: S('사망 시 전리품 드롭 비율', 50, 0, 100, 1, '%')
+        deathLootDropPct: S('사망 시 전리품 드롭 비율 · 아직 안 쓰임', 50, 0, 100, 1, '%')
       }
     },
     gather: {
@@ -65,23 +67,25 @@ module.exports = {
       items: {
         snowpileCount: S('맵 위 눈더미 개수', 60, 5, 400, 1, '개'),
         snowpileRespawnSec: S('눈더미 재생성 시간', 20, 1, 300, 1, '초'),
+        digRangePx: S('눈더미 파기 거리', 22, 8, 64, 1, 'px', '이 거리 안에서만 팔 수 있음 (한 칸 = 16px)'),
         markedRatio: S('아이템 표시 눈더미 비율', 35, 0, 100, 1, '%'),
         hiddenItemChance: S('표시 없는 눈더미에 아이템 있을 확률', 15, 0, 100, 1, '%'),
         emptyChance: S('꽝 확률 (표시 눈더미)', 10, 0, 100, 1, '%'),
         junkChance: S('쓰레기 확률', 10, 0, 100, 1, '%'),
         weirdChance: S('이상한 아이템 확률', 5, 0, 100, 1, '%'),
-        transferSec: S('팀원 가방 전달 시간', 5, 0, 60, 0.5, '초'),
-        tackleWindupSec: S('태클 준비 동작', 0.5, 0, 3, 0.1, '초', '상대가 피할 수 있는 예고 시간'),
-        tackleCooldownSec: S('태클 쿨타임', 4, 0, 30, 0.5, '초'),
-        downedSec: S('빈사 상태 지속', 6, 1, 30, 0.5, '초'),
-        robberyDropPct: S('빈사 시 가방에서 떨어지는 비율', 30, 0, 100, 1, '%'),
-        trapMaxPerPlayer: S('1인당 함정 설치 최대', 3, 0, 20, 1, '개'),
-        trapDurationSec: S('함정 유지 시간', 60, 5, 600, 5, '초')
+        transferSec: S('팀원 가방 전달 시간 · 아직 안 쓰임', 5, 0, 60, 0.5, '초'),
+        tackleWindupSec: S('태클 준비 동작 · 아직 안 쓰임', 0.5, 0, 3, 0.1, '초', '상대가 피할 수 있는 예고 시간'),
+        tackleCooldownSec: S('태클 쿨타임 · 아직 안 쓰임', 4, 0, 30, 0.5, '초'),
+        downedSec: S('빈사 상태 지속 · 아직 안 쓰임', 6, 1, 30, 0.5, '초'),
+        robberyDropPct: S('빈사 시 가방에서 떨어지는 비율 · 아직 안 쓰임', 30, 0, 100, 1, '%'),
+        trapMaxPerPlayer: S('1인당 함정 설치 최대 · 아직 안 쓰임', 3, 0, 20, 1, '개'),
+        trapDurationSec: S('함정 유지 시간 · 아직 안 쓰임', 60, 5, 600, 5, '초')
       }
     },
     bag: {
-      label: '가방 무게',
+      label: '가방',
       items: {
+        capacity: S('가방 칸 수 (임시값)', 20, 1, 200, 1, '개', '이만큼 차면 눈더미를 더 팔 수 없음. 가방 버튼 테두리로 찬 정도 표시'),
         lightMax: S('가벼움 기준 (이하)', 5, 0, 100, 1, '무게'),
         normalMax: S('보통 기준 (이하)', 12, 0, 200, 1, '무게'),
         heavyMax: S('무거움 기준 (이하)', 20, 0, 300, 1, '무게', '이를 넘으면 과적'),
@@ -94,12 +98,28 @@ module.exports = {
     combat: {
       label: '전투 / 궁극기',
       items: {
-        upgradeMultiplier: S('캐릭터 등급업당 위력 배율', 1.25, 1, 3, 0.05, '배'),
-        xpOrbIntervalSec: S('경험치 구슬 생성 주기', 4, 0.5, 60, 0.5, '초'),
-        xpPerOrb: S('구슬 1개 경험치', 10, 1, 100, 1, 'XP'),
-        ultXpNeeded: S('궁극기 필요 경험치', 100, 10, 1000, 10, 'XP'),
-        ultDamageMult: S('궁극기 데미지 배율', 1.3, 1, 5, 0.05, '배', '데미지 소폭 상승'),
-        ultRadius: S('궁극기 범위 반경', 96, 16, 400, 4, 'px', '공격 범위 넓음')
+        upgradeMultiplier: S('캐릭터 등급업당 위력 배율 (등급 배율)', 1.25, 1, 3, 0.05, '배', '강화 1단계마다 눈덩이·궁극기 위력에 곱해짐'),
+        throwRangePx: S('눈덩이 사거리 (임시값)', 220, 40, 800, 10, 'px', '한 칸 = 16px'),
+        hitRadiusPx: S('맞는 판정 크기 (임시값)', 8, 2, 30, 1, 'px'),
+        friendlyFire: S('같은 팀끼리 맞기 (1=예, 0=아니오)', 0, 0, 1, 1),
+        ultChargeNeeded: S('궁극기 필요 게이지', 100, 10, 1000, 10, '점'),
+        ultChargePerSec: S('궁극기 게이지 자연 충전 (임시값)', 1, 0, 50, 0.5, '점/초', '전투 중 살아 있으면 차오름'),
+        ultChargePerDamage: S('궁극기 게이지: 준 피해 1당 (임시값)', 1.5, 0, 20, 0.1, '점'),
+        ultDamage: S('궁극기: 적 플레이어 피해 (임시값)', 35, 0, 500, 1, 'HP', '강화 배율이 곱해짐'),
+        ultStunSec: S('궁극기: 적 플레이어 기절 시간 (임시값)', 1.5, 0, 10, 0.1, '초'),
+        ultSnowmanHeal: S('궁극기: 우리 눈사람 회복량 (임시값)', 8, 0, 100, 1, 'HP', '최대 HP를 넘지 않음'),
+        ultSnowmanDamage: S('궁극기: 상대 눈사람 피해 (임시값)', 8, 0, 100, 1, 'HP', '0이면 상대 눈사람엔 효과 없음'),
+        ultHitRadiusPx: S('궁극기 눈덩이 크기(맞는 판정) (임시값)', 14, 4, 40, 1, 'px', '팀원은 통과함'),
+        ultSpeed: S('궁극기 날아가는 속도 (임시값)', 200, 50, 800, 10, 'px/초'),
+        ultRangePx: S('궁극기 최대 거리 (임시값)', 200, 40, 800, 10, 'px')
+      }
+    },
+    shop: {
+      label: '상점 / 본부',
+      items: {
+        doorRangeTiles: S('본부 정문 앞 상점 거리', 3, 1, 10, 1, '칸', '본부 안이나 정문 앞 이 거리 안에서만 상점이 열림'),
+        openInGather: S('채집 중에도 상점 열기 (1=예, 0=아니오)', 1, 0, 1, 1, '', '0이면 준비 단계에서만 열림'),
+        prepareInHQ: S('준비 단계 시작 시 본부 안으로 이동 (1=예, 0=아니오)', 1, 0, 1, 1)
       }
     },
     vault: {
@@ -107,14 +127,20 @@ module.exports = {
       items: {
         withdrawDelaySec: S('입출금 지연 시간', 0, 0, 60, 1, '초'),
         lootPct: S('탈락 팀 금고에서 털 수 있는 비율', 50, 0, 100, 1, '%', '탈락시킨 팀이 기지로 직접 가서 가져감, 인원수대로 분배'),
-        lootSec: S('금고 털기 상호작용 시간', 5, 0, 60, 0.5, '초')
+        lootSec: S('금고 털기 상호작용 시간', 5, 0, 60, 0.5, '초', '금고 옆에서 이 시간 동안 가만히 있어야 함. 움직이거나 맞으면 취소'),
+        lootMinGold: S('금고 털기 최소 보상', 100, 0, 100000, 10, 'G', '금고가 비어 있어도 이만큼은 받음'),
+        lootRangePx: S('금고 털기 거리', 30, 8, 80, 1, 'px'),
+        lootWindowSec: S('한 팀만 남았을 때 금고 털 시간', 40, 0, 300, 5, '초', '털 금고가 남아 있으면 전투를 바로 끝내지 않고 이만큼 기다림. 0이면 바로 끝')
       }
     },
     coinflip: {
       label: '뽑기 (동전 앞뒤)',
       items: {
         winChance: S('맞출 확률', 50, 1, 99, 1, '%'),
-        multiplier: S('맞출 때마다 곱해지는 배율', 1.5, 1.01, 10, 0.05, '배', '틀리면 0배, 원할 때 멈춤')
+        multiplier: S('맞출 때마다 곱해지는 배율', 1.5, 1.01, 10, 0.05, '배', '틀리면 0배, 원할 때 멈춤'),
+        minBet: S('최소 판돈', 10, 1, 100000, 1, 'G'),
+        maxStreak: S('연속 최대 횟수', 10, 1, 30, 1, '번', '이만큼 맞히면 자동으로 받기'),
+        couponStake: S('행운 쿠폰 1장의 판돈', 50, 0, 100000, 10, 'G', '쿠폰으로 하면 내 골드를 걸지 않음')
       }
     },
     reward: {
@@ -123,7 +149,34 @@ module.exports = {
         startGold: S('시작 골드', 0, 0, 100000, 10, 'G'),
         winRewardPerPlayer: S('승리 보상 (1인당)', 300, 0, 100000, 10, 'G'),
         loseRewardPerPlayer: S('패배 보상 (1인당)', 100, 0, 100000, 10, 'G'),
-        eliminateRewardTotal: S('팀 탈락시킨 보상 (팀 전체, 인원수 분배)', 200, 0, 100000, 10, 'G')
+        eliminateRewardTotal: S('팀 탈락시킨 보상 (팀 전체, 인원수 분배)', 200, 0, 100000, 10, 'G', '마지막으로 눈사람을 녹인 팀(사람)이 받음')
+      }
+    },
+    carry: {
+      label: '라운드 사이 이어가기 (1=유지, 0=초기화)',
+      items: {
+        gold: S('골드 유지', 1, 0, 1, 1),
+        vault: S('금고 유지', 1, 0, 1, 1),
+        upgrade: S('캐릭터 강화 유지', 1, 0, 1, 1),
+        shovel: S('삽 유지', 1, 0, 1, 1),
+        bag: S('가방 물건 유지', 0, 0, 1, 1, '', '0이면 팔지 않은 물건은 라운드가 끝날 때 사라짐'),
+        ammo: S('특수 눈덩이 유지', 0, 0, 1, 1)
+      }
+    },
+    ranking: {
+      label: '최종 순위 (승점)',
+      items: {
+        winPoints: S('라운드 승리 승점', 3, 0, 100, 1, '점'),
+        drawPoints: S('공동 승리(무승부) 승점', 1, 0, 100, 1, '점'),
+        losePoints: S('패배 승점', 0, 0, 100, 1, '점')
+      }
+    },
+    audio: {
+      label: '소리',
+      items: {
+        sfxEnabled: S('효과음 켜기 (1=켬, 0=끔)', 1, 0, 1, 1),
+        bgmEnabled: S('배경음악 켜기 (1=켬, 0=끔)', 1, 0, 1, 1),
+        defaultVolume: S('처음 볼륨', 60, 0, 100, 5, '%', '각자 화면의 볼륨 버튼으로 바꿀 수 있음')
       }
     }
   },
@@ -138,7 +191,7 @@ module.exports = {
         { key: 'glow', label: '빛 세기(0~4)', type: 'number' },
         { key: 'priceMult', label: '가격 배율', type: 'number' },
         { key: 'dropRate', label: '출현 확률(%)', type: 'number' },
-        { key: 'lootSec', label: '털기 시간(초)', type: 'number' }
+        { key: 'lootSec', label: '털기 시간(초, 아직 안 쓰임)', type: 'number' }
       ],
       rows: [
         { id: 'common', name: '일반', color: '#c9d3dd', glow: 0, priceMult: 1, dropRate: 60, lootSec: 0.8 },
@@ -154,7 +207,7 @@ module.exports = {
         { key: 'id', label: 'ID', type: 'text' },
         { key: 'name', label: '이름', type: 'text' },
         { key: 'basePrice', label: '기본가(G)', type: 'number' },
-        { key: 'weight', label: '무게', type: 'number' },
+        { key: 'weight', label: '무게 (아직 안 쓰임)', type: 'number' },
         { key: 'spawnWeight', label: '출현 가중치', type: 'number' },
         { key: 'desc', label: '설명', type: 'text' }
       ],
@@ -178,18 +231,20 @@ module.exports = {
         { key: 'name', label: '이름', type: 'text' },
         { key: 'kind', label: '종류(empty/junk/weird)', type: 'text' },
         { key: 'price', label: '판매가(G)', type: 'number' },
-        { key: 'weight', label: '무게', type: 'number' },
+        { key: 'priceMax', label: '판매가 최대(G, 0=고정)', type: 'number' },
+        { key: 'effect', label: '특수효과(coupon=뽑기 쿠폰)', type: 'text' },
+        { key: 'weight', label: '무게 (아직 안 쓰임)', type: 'number' },
         { key: 'desc', label: '효과/설명', type: 'text' }
       ],
       rows: [
-        { id: 'snow', name: '그냥 눈', kind: 'empty', price: 0, weight: 0, desc: '꽝! 아무것도 없다.' },
-        { id: 'can', name: '찌그러진 깡통', kind: 'junk', price: 1, weight: 1, desc: '쓰레기. 거의 0G.' },
-        { id: 'wetsock', name: '젖은 양말', kind: 'junk', price: 1, weight: 1, desc: '쓰레기. 냄새가 난다.' },
-        { id: 'fakegift', name: '가짜 선물상자', kind: 'weird', price: 0, weight: 5, desc: '선물상자처럼 생겼지만 0G. 무겁다.' },
-        { id: 'frozenfish', name: '얼어붙은 생선', kind: 'weird', price: 120, weight: 4, desc: '의외의 고가! 무겁다.' },
-        { id: 'cursedorn', name: '저주받은 오너먼트', kind: 'weird', price: 5, weight: 8, desc: '들고 있으면 매우 무거워진다.' },
-        { id: 'luckycoupon', name: '행운 쿠폰', kind: 'weird', price: 0, weight: 0, desc: '뽑기 1회 무료 (3단계에서 구현).' },
-        { id: 'mystkey', name: '수상한 열쇠', kind: 'weird', price: 40, weight: 1, desc: '판매가가 매번 0~200G 사이로 바뀐다.' }
+        { id: 'snow', name: '그냥 눈', kind: 'empty', price: 0, priceMax: 0, effect: '', weight: 0, desc: '꽝! 아무것도 없다.' },
+        { id: 'can', name: '찌그러진 깡통', kind: 'junk', price: 1, priceMax: 0, effect: '', weight: 1, desc: '쓰레기. 거의 0G.' },
+        { id: 'wetsock', name: '젖은 양말', kind: 'junk', price: 1, priceMax: 0, effect: '', weight: 1, desc: '쓰레기. 냄새가 난다.' },
+        { id: 'fakegift', name: '가짜 선물상자', kind: 'weird', price: 0, priceMax: 0, effect: '', weight: 5, desc: '선물상자처럼 생겼지만 0G. 무겁다.' },
+        { id: 'frozenfish', name: '얼어붙은 생선', kind: 'weird', price: 120, priceMax: 0, effect: '', weight: 4, desc: '의외의 고가! 무겁다.' },
+        { id: 'cursedorn', name: '저주받은 오너먼트', kind: 'weird', price: 5, priceMax: 0, effect: '', weight: 8, desc: '들고 있으면 매우 무거워진다.' },
+        { id: 'luckycoupon', name: '행운 쿠폰', kind: 'weird', price: 0, priceMax: 0, effect: 'coupon', weight: 0, desc: '상점 뽑기 1회 무료. 팔 수는 없다.' },
+        { id: 'mystkey', name: '수상한 열쇠', kind: 'weird', price: 0, priceMax: 200, effect: '', weight: 1, desc: '팔 때마다 0~200G 사이에서 값이 정해진다.' }
       ]
     },
     shovels: {
@@ -212,7 +267,7 @@ module.exports = {
       ]
     },
     enchants: {
-      label: '삽 인챈트',
+      label: '삽 인챈트 · 아직 안 쓰임 (규칙 확정 전)',
       columns: [
         { key: 'id', label: 'ID', type: 'text' },
         { key: 'name', label: '이름', type: 'text' },
@@ -269,7 +324,7 @@ module.exports = {
       ]
     },
     consumables: {
-      label: '소모품 / 함정 / 수리 도구',
+      label: '소모품 / 함정 / 수리 도구 · 아직 안 쓰임 (규칙 확정 전)',
       columns: [
         { key: 'id', label: 'ID', type: 'text' },
         { key: 'name', label: '이름', type: 'text' },
