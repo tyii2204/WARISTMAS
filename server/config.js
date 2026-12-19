@@ -12,7 +12,7 @@ const DEFAULTS = require('./defaultConfig');
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // 저장된 설정의 버전. 규칙이 크게 바뀌면 올리고, 아래 migrate 에서 한 번만 고칩니다.
-const VERSION = 7;
+const VERSION = 8;
 
 /** 6: 강화·삽 1~10단계, 삽 인챈트(행운·속도), 전투 2분 30초, 눈더미 표시 없앰 */
 function migrate(saved) {
@@ -34,6 +34,17 @@ function migrate(saved) {
     const cb = saved.settings && saved.settings.combat && saved.settings.combat.items;
     if (cb && cb.chargeSec && typeof cb.chargeSec.value === 'number') cb.chargeSec.value = Math.min(1.5, +(cb.chargeSec.value * 1.5).toFixed(2));
   }
+  if ((saved.version || 0) < 8) {
+    const rows = saved.tables?.snowballs?.rows;
+    for (const r of rows || []) {
+      const def = DEFAULTS.tables.snowballs.rows.find(d => d.id === r.id);
+      const old = { basic: 0, stone: 60, ice: 80, firework: 120, magma: 150, electric: 180 };
+      if (def && r.price === old[r.id]) r.price = def.price;
+      if (r.id === 'basic' && r.ammo >= 999) { r.ammo = def.ammo; r.desc = def.desc; }
+    }
+    const traps = saved.tables?.consumables?.rows;
+    if (traps && !traps.some(r => r.id === 'trap_mine')) traps.push(DEFAULTS.tables.consumables.rows.find(r => r.id === 'trap_mine'));
+  }
   saved.version = VERSION;
   return saved;
 }
@@ -48,7 +59,7 @@ function mergeWithDefaults(saved) {
     const sSec = saved.settings && saved.settings[sk];
     if (!sSec) continue;
     for (const ik of Object.keys(sec.items)) {
-      if (sSec.items && sSec.items[ik] && typeof sSec.items[ik].value === 'number') {
+      if (sSec.items && sSec.items[ik] && typeof sSec.items[ik].value === typeof sec.items[ik].value) {
         sec.items[ik].value = sSec.items[ik].value;
       }
     }
@@ -105,6 +116,7 @@ function validate(incoming) {
       for (const [ik, it] of Object.entries(sec.items || {})) {
         const def = next.settings[sk].items[ik];
         if (!def) continue;
+        if (def.type === 'text') { def.value = String(it.value ?? '').trim().slice(0, 100); continue; }
         const v = Number(it.value);
         if (!Number.isFinite(v)) { errors.push(`${next.settings[sk].label} > ${def.label}: 숫자가 아닙니다`); continue; }
         if (v < def.min || v > def.max) { errors.push(`${next.settings[sk].label} > ${def.label}: ${def.min} ~ ${def.max} 사이여야 합니다`); continue; }

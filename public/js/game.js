@@ -5,7 +5,7 @@
  * - 위치(game:snap)는 서버 기준. 내 캐릭터는 바로 반응하도록 화면에서 먼저 움직이고(예측) 서버 위치에 맞춰 보정합니다.
  * - 다른 사람은 새 위치를 받는 즉시 적용하고 다음 위치가 올 때까지 이동 속도로 전진합니다.
  * - 조작: WASD / 방향키, 모바일은 화면 왼쪽 아무 곳이나 누르면 그 자리에 조이스틱이 생김. M = 미니맵 크게.
- * - E / 스페이스 = 눈더미 파기 또는 상점 열기, I = 가방.
+ * - E = 눈더미 파기 또는 상점 열기, 스페이스 = 태클, I = 가방.
  * - 본부 지붕은 내가 본부 안에 들어가면 사라져서 안이 보입니다.
  * - 나무 뒤에 들어가면 나무가 반투명해져 숨어도 보입니다. 풀숲 안에 있으면 내 캐릭터는 반투명, 다른 팀은 아예 안 보임.
  */
@@ -99,7 +99,7 @@
   function onBattleSnap(s, meId) {
     const rt = performance.now();
     G.balls = (s.b || []).map(([id, x, y, type, dx, dy, sp, left, owner]) => ({ id, x, y, type, dx, dy, sp, left, owner, t0: rt }));
-    G.bm = s.me || null;
+    G.bm = s.me || null; G.boss = s.boss || null;
     G.loots = (s.lt || []).map(([id, x, y, done]) => ({ id, x, y, done: !!done }));
     const near = (f) => !G.me || f.x == null || Math.hypot(f.x - G.me.x, f.y - G.me.y) < 260;
     (s.fx || []).forEach(f => {
@@ -121,7 +121,7 @@
       if (f.k === 'tackle' || f.k === 'trap' || f.k === 'slide') { G.fx.push(f); if (G.hooks.onFeed) G.hooks.onFeed(f); }
       if (f.k === 'interest' && G.hooks.onFeed) G.hooks.onFeed(f);
       if (f.k === 'kill' && f.by === meId && f.gold && G.me) G.pops.push({ x: G.me.x, y: G.me.y - 30, t0: performance.now(), gold: f.gold, coins: 6 });
-      if (['loot', 'lootwin', 'lootstart', 'lootcancel', 'tiebreak'].includes(f.k) && G.hooks.onFeed) G.hooks.onFeed(f);
+      if (['loot', 'lootwin', 'lootstart', 'lootcancel', 'tiebreak', 'boss', 'bosswin', 'intrusion', 'cargo'].includes(f.k) && G.hooks.onFeed) G.hooks.onFeed(f);
       if (f.k === 'loot' && f.v === meId && G.me) G.pops.push({ x: G.me.x, y: G.me.y - 30, t0: performance.now(), gold: f.amt, coins: 10 });
       if (f.k === 'hit' || f.k === 'splat' || f.k === 'boom' || f.k === 'respawn' || f.k === 'heal') G.fx.push(f);
       if (f.k === 'heal' && G.hooks.onFeed) G.hooks.onFeed(f);
@@ -274,13 +274,12 @@
   const KEYMAP = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
   function active() { const st = G.getState && G.getState(); return st && st.screen === 'game' && G.world; }
   document.addEventListener('keydown', (e) => {
-    if (document.querySelector('#game-admin[open]')) return;
-    if (!active() || document.activeElement.tagName === 'INPUT') return;
+    if (document.querySelector('dialog[open], .modal:not(.hidden)')) return;
+    if (!active() || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     if (KEYMAP[e.code]) { G.keys.add(e.code); e.preventDefault(); }
     if (e.code === 'KeyM') toggleBigMap();
-    if (e.code === 'Tab') { e.preventDefault(); cycleFollow(); }
-    if (e.code === 'Space' && e.shiftKey && !e.repeat) { e.preventDefault(); tackle(); return; }
-    if ((e.code === 'KeyE' || e.code === 'Space') && !e.repeat) { e.preventDefault(); interact(); }
+    if (e.code === 'Space' && !document.activeElement.matches('button:focus-visible, a:focus-visible')) { e.preventDefault(); if (!e.repeat) tackle(); return; }
+    if (e.code === 'KeyE' && !e.repeat) { e.preventDefault(); interact(); }
     if (e.code === 'KeyT' && !e.repeat) placeTrap();
     if (e.code === 'KeyI' && G.hooks.onBag) G.hooks.onBag();
     if (e.code === 'Escape' && G.dig) G.socket.emit('game:act', { name: 'digCancel' }, () => {});
@@ -308,7 +307,7 @@
   }
   function placeTrap(id) {
     const st = G.getState(); if (!active() || st.role !== 'player') return;
-    G.socket.emit('game:act', { name: 'trap', id }, (r) => {
+    G.socket.emit('game:act', { name: 'trap', id: id || G.trapSel }, (r) => {
       if (r && !r.ok && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true);
       else if (r && r.ok) { if (window.Sfx) Sfx.play('trapSet'); if (G.hooks.onMsg) G.hooks.onMsg(r.msg || '덫을 깔았어요'); }
     });
@@ -427,7 +426,7 @@
     const mine = st.room.mode === 'team' ? p.team : 'p' + p.userId;
     const range = (G.world.lootRange || 30) + 2;
     let best = null, bd = 1e9;
-    for (const l of G.loots) { if (l.done || l.id === mine) continue; const d = Math.hypot(l.x - G.me.x, l.y - G.me.y); if (d < bd) { bd = d; best = l; } }
+    for (const l of G.loots) { const base = G.world.bases.find(b => b.id === l.id); if (l.done || l.id === mine || G.bm?.cargo || !base || !feetInHQ(base, G.me.x, G.me.y)) continue; const d = Math.hypot(l.x - G.me.x, l.y - G.me.y); if (d < bd) { bd = d; best = l; } }
     return best && bd <= range ? best : null;
   }
 
@@ -457,7 +456,8 @@
     // 기지 이름 + 눈사람 HP
     w.bases.forEach(b => {
       const x = b.x * sx, y = b.y * sy;
-      mmc.fillStyle = b.color; mmc.strokeStyle = '#1b1530'; mmc.lineWidth = 2;
+      const home = b.id === myBase()?.id;
+      mmc.fillStyle = b.color; mmc.strokeStyle = home ? '#fff3c6' : '#1b1530'; mmc.lineWidth = home ? 4 : 2;
       mmc.beginPath(); mmc.rect(x - 7, y - 7, 14, 12); mmc.fill(); mmc.stroke();
       if (big) { mmc.font = 'bold 22px sans-serif'; mmc.textAlign = 'center'; mmc.fillStyle = '#fff'; mmc.strokeText(b.name || '', x, y - 14); mmc.fillText(b.name || '', x, y - 14); }
     });
@@ -485,7 +485,7 @@
     return (snap?.p || []).map(p => {
       const track = G.tracks.get(p[0]);
       const pos = track ? WinterMotion.remoteAt(track, now, blocked) : { x: p[1], y: p[2] };
-      return { id: p[0], ...pos, dir: p[3], moving: !!p[4], bush: !!p[5], dig: !!p[6], lv: p[7] || 1, sg: p[8] || 4, fl: p[9] || 0, hp: p[10] ?? 100, hpValue: p[13] };
+      return { id: p[0], ...pos, dir: p[3], moving: !!p[4], bush: !!p[5], dig: !!p[6], lv: p[7] || 1, sg: p[8] || 4, fl: p[9] || 0, hp: p[10] ?? 100, hpValue: p[13], bagValue: p[14], cargo: p[16] };
     });
   }
 
@@ -590,7 +590,8 @@
     terrainCtx.fillStyle = '#9fb3cc'; terrainCtx.fillRect(0, 0, VW, VH);
     terrainCtx.drawImage(G.ground, cx, cy, VW, VH, 0, 0, VW, VH);
     if (worldShader === undefined) worldShader = WinterLight.make();
-    G.shaderActive = !!sun && !!worldShader?.(vctx, terrainCv, shadowCv, G.lightMap, cx, cy, sun, reduceMotion.matches ? 0 : t);
+    const focusX = myPos ? (myPos.x - cx) / VW : .5, focusY = myPos ? (myPos.y - cy) / VH : .5;
+    G.shaderActive = !!worldShader?.(vctx, terrainCv, shadowCv, G.lightMap, cx, cy, sun, reduceMotion.matches ? 0 : t, focusX, focusY);
     if (!G.shaderActive) { vctx.drawImage(terrainCv, 0, 0); if (sun) dayGrade(VW, VH, sun, cx, cy); }
     if (sun) { vctx.globalAlpha = 0.42 - sun.elevation * .08; vctx.drawImage(shadowCv, 0, 0); vctx.globalAlpha = 1; }
     WinterLight.reflections(vctx, w, lights, cx, cy, VW, VH, night, t);
@@ -618,8 +619,11 @@
         if (sp.cast && (o.t === 'tree' || o.t === 'lamp' || o.t === 'fenceH' || o.t === 'fenceV')) Art.shadowBlob(vctx, o.wx + 8 - cx, d.y - cy, o.t === 'fenceH' ? 9 : 6, 3, .19);
         const shk = o.t === 'pile' && o.full && (o.digging || (o.shakeT && now - o.shakeT < 300)) ? Math.round(Math.sin(now / 35)) : 0;
         const image = WinterLight.scenery(sp.img, o.wx, o.wy, sun);
-        if (behind.has(o)) { vctx.globalAlpha = 0.45; vctx.drawImage(image, x, y); vctx.globalAlpha = 1; }
-        else vctx.drawImage(image, x + shk, y);
+        const softened = WinterLight.softSprite(image, Math.hypot((x + image.width / 2 - focusX * VW) / VH, (y + image.height / 2) / VH - focusY));
+        if (behind.has(o)) vctx.globalAlpha = 0.45;
+        const pad = softened ? 4 : 0;
+        vctx.drawImage(softened || image, x + shk - pad, y - pad);
+        vctx.globalAlpha = 1;
         if (o.t === 'cabin') smoke(x + 54, y, t, o.x);
         if (o.t === 'snowman') hpBar(x + (sp.bar ? sp.bar[0] : 10), y + (sp.bar ? sp.bar[1] : -4), (G.snowmen[o.team] ?? smMax()) / smMax(), o.color);
       } else {
@@ -632,7 +636,7 @@
         let alpha = p.bush ? 0.5 : 1;
         if ((p.fl & FL.invuln) && Math.floor(t * 10) % 2) alpha *= 0.4;
         const hurtK = G.hurt[p.id] ? (now - G.hurt[p.id]) / 350 : 1;
-        const shake = (p.fl & FL.stun) ? Math.round(Math.sin(t * 40)) : hurtK < 1 ? Math.round(Math.sin(now / 18) * 2 * (1 - hurtK)) : 0;
+        const shake = (p.fl & (FL.stun | FL.slide)) ? Math.round(Math.sin(t * 43) * 2) : hurtK < 1 ? Math.round(Math.sin(now / 18) * 2 * (1 - hurtK)) : 0;
         const enemy = !p.me && !allyOf(p.id) && !isSpec;
         const dx0 = p.x - cx + shake, dy0 = p.y - cy;
         if (p.fl & FL.slide) { vctx.save(); vctx.translate(Math.round(dx0), Math.round(dy0)); vctx.rotate((p.dir === 2 ? -1 : 1) * 0.9); vctx.translate(-Math.round(dx0), -Math.round(dy0)); }
@@ -658,6 +662,12 @@
       if (k > 0.5) smoke(x + 146, y + 2, t, o.x);
     }
     // 눈덩이 + 맞은 효과
+    if (G.boss) {
+      const b = G.boss, x = Math.round(b.x - cx), y = Math.round(b.y - cy), santa = b.type === 'santa';
+      vctx.save(); vctx.translate(x, y); vctx.scale(1.8, 1.8);
+      Art.drawCharacter(vctx, 0, 0, santa ? '#df4149' : '#478538', 0, 0, 1, santa ? { hat: 2, coat: 2, scarf: 4 } : { hat: 3, coat: 1, scarf: 3 });
+      vctx.restore(); hpBar(x - 1, y - 45, b.hp / b.max, santa ? '#ff7b70' : '#9dde70');
+    }
     drawBalls(cx, cy, now, t);
     drawFx(cx, cy, now);
     drawDigFx(cx, cy, now);
@@ -685,10 +695,17 @@
     G.pops.forEach(pp => drawPop(pp, cx, cy, (now - pp.t0) / 1600));
     // 체력 막대 (이름표는 확대한 뒤 선명하게 따로 그림)
     const tags = [];
+    const home = myBase(), vault = st.me?.vault;
+    if (home && vault && G.me && feetInHQ(home, G.me.x, G.me.y)) {
+      const safe = w.objects.find(o => o.t === 'vault' && o.hq === home.id) || w.objects.find(o => o.t === 'vault' && o.x === home.x - 3 && o.y === home.y + WorldGen.HQ.inT);
+      if (safe) { const x = safe.x * T + 16 - cx, y = safe.y * T - cy; tags.push({ x, y: y - 16, name: `${vault.gold.toLocaleString()}G · 이자 +${vault.nextInterest.toLocaleString()}G`, small: true }); hpBar(x, y - 10, Math.min(1, vault.gold / vault.capacity), '#f9cd76'); }
+    }
     ppl.forEach(p => {
       if (p.fl & FL.dead) return;
       const x = Math.round(p.x - cx), y = Math.round(p.y - cy - 30);
       if (phase === 'battle') { playerHp(x, y + 3, p.hp / 100, p.color); tags.push({ x: x + 14, y: y + 4, name: String(Math.max(0, p.hpValue ?? Math.round((p.hp ?? 100) / 100 * (G.world.combat?.hp || 100)))), color: '#ffffff', small: true }); }
+      if (!p.me && !allyOf(p.id) && !isSpec && ['battle', 'gather'].includes(phase)) tags.push({ x, y: y - 10, name: `약 ${(p.bagValue || 0).toLocaleString()}G`, small: true });
+      if (p.cargo) tags.push({ x, y: y - 19, name: '금고 운반 중', small: true });
       if (p.fl & FL.loot && !p.me) { vctx.fillStyle = '#ffe37a'; for (let i = 0; i < 3; i++) if (Math.floor(t * 4) % 3 >= i) vctx.fillRect(x - 4 + i * 3, y - 14, 2, 2); }
       tags.push({ x, y, name: p.name || '?', me: !!p.me, color: p.color });
     });
@@ -709,6 +726,7 @@
     G.flakes.forEach(f => {
       f.y += f.v * dt; f.x += (Math.sin(t + f.ph) * 6 - 3) * dt;
       if (f.y > VH) Object.assign(f, newFlake(false)); if (f.x < 0) f.x += VW; if (f.x > VW) f.x -= VW;
+      if (w.bases.some(b => WorldGen.inHQ(b, Math.floor((f.x + cx) / T), Math.floor((f.y + cy) / T)))) return;
       vctx.globalAlpha = (f.s === 2 ? 0.95 : 0.75) * (night ? 0.55 : 1); vctx.fillRect(Math.round(f.x), Math.round(f.y), f.s, f.s);
     });
     vctx.globalAlpha = 1;
@@ -737,7 +755,7 @@
     const p = game?.sunriseAt ? Math.max(0, Math.min(1, (Date.now() + skew - game.sunriseAt) / (game.sunSpan || 300000))) : 0.35;
     const elevation = Math.sin(Math.PI * (0.08 + p * 0.84));
     const angle = 0.48 + p * (Math.PI - 0.96), stretch = 0.34 + (1 - elevation) * 1.55;
-    return { x: Math.cos(angle) * stretch, y: Math.sin(angle) * stretch * 0.64, elevation, dusk: .24 + .76 * p * p };
+    return { x: Math.cos(angle) * stretch, y: Math.sin(angle) * stretch * 0.64, elevation, dusk: .57 + .43 * p * p };
   }
   function castShadows(draw, roofs, cx, cy, t, sun, outfits) {
     for (const o of roofs) {
@@ -772,18 +790,19 @@
   function nightLight(lights, VW, VH, t) {
     fit(lightCv, VW, VH);
     lctx.globalCompositeOperation = 'source-over'; lctx.globalAlpha = 1;
-    lctx.fillStyle = '#39427e'; lctx.fillRect(0, 0, VW, VH);
+    const moon = lctx.createRadialGradient(VW * .72, -VH * .13, 0, VW * .72, -VH * .13, Math.max(VW, VH));
+    moon.addColorStop(0, '#667ba8'); moon.addColorStop(1, '#29345c'); lctx.fillStyle = moon; lctx.fillRect(0, 0, VW, VH);
     lctx.globalCompositeOperation = 'lighter';
     for (const [x, y, c, r] of lights) {
       if (x < -r || y < -r || x > VW + r || y > VH + r) continue;
-      lctx.globalAlpha = 0.92 + Math.sin(t * 7 + x * 0.3) * 0.06;
+      lctx.globalAlpha = 0.97 + Math.sin(t * 7 + x * 0.3) * 0.03;
       lctx.drawImage(Art.lightSprite(c, r), Math.round(x - r), Math.round(y - r), r * 2, r * 2);
     }
     vctx.globalCompositeOperation = 'multiply'; vctx.drawImage(lightCv, 0, 0);
     vctx.globalCompositeOperation = 'lighter';
     for (const [x, y, c, r] of lights) {
       if (x < -r || y < -r || x > VW + r || y > VH + r) continue;
-      const rr = Math.round(r * 0.45); vctx.globalAlpha = 0.16;
+      const rr = Math.round(r * 0.53); vctx.globalAlpha = 0.23;
       vctx.drawImage(Art.lightSprite(c, rr), Math.round(x - rr), Math.round(y - rr), rr * 2, rr * 2);
     }
     vctx.globalCompositeOperation = 'source-over'; vctx.globalAlpha = 1;
@@ -842,10 +861,10 @@
     vctx.globalAlpha = 1;
   }
   function drawTraps(cx, cy, now) {
-    for (const [, x, y, type] of G.traps) {
+    for (const [, x, y, type, friendly] of G.traps) {
       const X = Math.round(x - cx), Y = Math.round(y - cy);
       if (X < -10 || Y < -10 || X > view.width + 10 || Y > view.height + 10) continue;
-      vctx.globalAlpha = 0.55 + Math.sin(now / 300) * 0.15; vctx.drawImage(Art.trapIcon(type), X - 8, Y - 9); vctx.globalAlpha = 1;
+      vctx.globalAlpha = friendly ? .65 : type === 'trap_mine' ? .16 : .38; vctx.drawImage(Art.trapIcon(type), X - 8, Y - 9); vctx.globalAlpha = 1;
     }
   }
   function drawDigFx(cx, cy, now) {
@@ -919,6 +938,8 @@
   /** 탈락 팀 금고: 반짝이며 '털기' 표시, 털린 금고는 빈 표시 */
   function drawLoots(cx, cy, t, meD, isSpec) {
     for (const l of G.loots || []) {
+      const base = G.world.bases.find(b => b.id === l.id);
+      if (!base || !meD || !feetInHQ(base, meD.x, meD.y) || l.id === myBase()?.id) continue;
       const x = Math.round(l.x - cx), y = Math.round(l.y - cy);
       if (x < -30 || y < -40 || x > view.width + 30 || y > view.height + 30) continue;
       if (l.done) { vctx.globalAlpha = 0.8; vctx.fillStyle = '#1b1530'; vctx.fillRect(x - 6, y - 26, 12, 7); vctx.fillStyle = '#9aa4b8'; vctx.fillRect(x - 5, y - 25, 10, 5); vctx.globalAlpha = 1; continue; }
@@ -1078,6 +1099,13 @@
   function drawAim(cx, cy, t) {
     const a = currentAim(); if (!a) return;
     const c = G.world.combat || {}, ult = G.aimTouch ? G.aimTouch.ult : G.ultMode;
+    if (G.aimTouch) {
+      const { x, y } = worldOf(G.aimTouch.x, G.aimTouch.y), len = 13 + throwStrength(a) * 23;
+      const ox = x - cx, oy = y - cy, bend = 5 + throwStrength(a) * 6;
+      vctx.strokeStyle = ult ? '#e0afff' : '#273354'; vctx.lineWidth = 1.6;
+      vctx.beginPath(); vctx.moveTo(ox, oy); vctx.quadraticCurveTo(ox + a.dx * len * .55 - a.dy * bend, oy + a.dy * len * .55 + a.dx * bend, ox + a.dx * len, oy + a.dy * len); vctx.stroke();
+      return;
+    }
     const max = c.range || 220;
     const len = ult ? Math.min(c.ultRange || 200, a.dist || c.ultRange || 200) : WinterMotion.throwProfile(throwStrength(a), Math.min(max, c.minRange || 48), max, 1).range;
     const x0 = G.me.x - cx, y0 = G.me.y - 9 - cy;
@@ -1100,6 +1128,8 @@
   }
   function feel(f, meId, isNear, rt) {
     const col = Art.FX_COL[f.b] || '#ffffff';
+    if (f.k === 'launch' && isNear) burst(f.x, f.y, 7, col, .6, .5);
+    if (f.k === 'trap' && f.t === 'trap_mine' && isNear) { burst(f.x, f.y, 24, '#afd7f0', 1.5); if (f.v === meId) kick(2.4, 155); }
     if (f.k === 'hit') {
       burst(f.x, f.y + 10, f.b === 'ult' ? 22 : 12, col, f.b === 'ult' ? 1.5 : 1, 1);
       G.marks.push({ x: f.x, y: f.y + 11, r: f.b === 'ult' ? 9 : 5, c: col, t0: rt, s: Math.random() * 99 });

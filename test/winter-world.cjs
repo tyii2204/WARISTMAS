@@ -18,7 +18,7 @@ for (const scene of W.scenes) test(`${scene}: connected headquarters, visible te
       assert.ok(W.feetBlocked(w, (b.x + W.HQ.left) * 16 + 8, b.y * 16 + 10));
     }
     assert.equal(w.piles.length, 60);
-    for (const p of w.piles) assert.ok(seen.has(pt(p.x, p.y)));
+    for (const p of w.piles) { assert.ok(seen.has(pt(p.x, p.y))); assert.ok(!w.bases.some(b => W.inHQ(b, p.x, p.y))); }
     const tree = w.objects.find(o => o.t === 'tree' && !o.edge);
     assert.ok(W.solidAt(w, tree.x * 16 + 8, tree.y * 16 + 9));
     assert.ok(!W.solidAt(w, tree.x * 16 + 1, tree.y * 16 + 9));
@@ -31,7 +31,8 @@ for (const scene of W.scenes) test(`${scene}: connected headquarters, visible te
         assert.ok(seen.has(pt(b.x + dx, b.y)));
         assert.ok(W.feetBlocked(w, (b.x + dx) * 16 + 8, (b.y + 2) * 16 + 10));
       }
-      assert.ok(W.feetBlocked(w, ice % w.w * 16 + 8, Math.floor(ice / w.w) * 16 + 10));
+      assert.ok([...w.ground].some((tile, i) => tile === 'i' && seen.has(i) && W.inWater(w, i % w.w * 16 + 8, Math.floor(i / w.w) * 16 + 10)));
+      assert.ok(!W.inWater(w, b.x * 16 + 8, b.y * 16 + 10));
     } else {
       assert.ok([...w.ground].some((tile, i) => tile === 'i' && seen.has(i)));
     }

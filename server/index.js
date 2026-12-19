@@ -20,6 +20,7 @@ const auth = require('./auth');
 const config = require('./config');
 const rooms = require('./rooms');
 const admin = require('./admin');
+const { db } = require('./db');
 
 // .env 파일이 있으면 읽기 (외부 패키지 없이 간단히)
 try {
@@ -45,6 +46,17 @@ app.post('/api/logout', (req, res) => { auth.logout(req.body.token); res.json({ 
 app.get('/api/me', (req, res) => {
   const user = auth.userFromToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
   res.json(user ? { ok: true, user } : { ok: false });
+});
+app.post('/api/feedback', (req, res) => {
+  const user = auth.userFromToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+  if (!user) return res.status(401).json({ ok: false, error: '로그인한 뒤 다시 보내 주세요' });
+  const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+  if (!message || message.length > 1500) return res.status(400).json({ ok: false, error: '소감을 1~1,500자로 적어 주세요' });
+  const at = Date.now();
+  const count = db.prepare('SELECT COUNT(*) AS n FROM feedback WHERE user_id = ? AND created_at > ?').get(user.id, at - 60000).n;
+  if (count >= 3) return res.status(429).json({ ok: false, error: '잠시 뒤 다시 보내 주세요' });
+  db.prepare('INSERT INTO feedback (user_id, username, message, created_at) VALUES (?,?,?,?)').run(user.id, user.username, message, at);
+  res.json({ ok: true });
 });
 // 게임 화면이 쓸 공개 수치 (등급 색 등) - 2단계 이후 사용
 app.get('/api/public-config', (req, res) => {
@@ -110,6 +122,7 @@ io.on('connection', (socket) => {
   on('room:abandon', () => rooms.leave(user));
   on('room:ready', (p) => rooms.setReady(user, !!p.ready));
   on('room:switchTeam', (p) => rooms.switchTeam(user, String(p.team)));
+  on('room:color', (p) => rooms.setColor(user, p));
   on('room:shuffle', () => rooms.shuffleTeams(user));
   on('room:settings', (p) => rooms.updateSettings(user, p));
   on('room:kick', (p) => rooms.kick(user, Number(p.userId)));
@@ -119,6 +132,7 @@ io.on('connection', (socket) => {
     return r ? { ok: true, state: rooms.fullState(r), role: m.role } : { ok: false };
   });
   on('admin:skipPhase', () => rooms.adminSkipPhase(user));
+  on('admin:game', (p) => rooms.adminGame(auth.userFromToken(socket.handshake.auth.token), p));
   on('room:next', () => rooms.hostNext(user));
   on('chat', (p) => rooms.chat(user, p.text));
   // 3단계: 파기 / 상점 / 뽑기 / 금고 — { name, ...payload }

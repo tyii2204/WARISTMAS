@@ -36,6 +36,7 @@
       <button data-tab="log">변경 기록</button>
       <button data-tab="users">계정</button>
       <button data-tab="rooms">방</button>
+      <button data-tab="feedback">피드백</button>
       <button data-tab="sprites">스프라이트</button>
     </nav>
     <div class="spacer"></div>
@@ -51,6 +52,7 @@
   </div>
 
   <main class="admin-main">
+    <section data-page="feedback" class="page"><div class="glass panel"><h3>플레이어 피드백</h3><div id="feedback-list"></div><button id="feedback-more" type="button" class="btn btn-glass hidden">이전 소감 더 보기</button></div></section>
     <section data-page="settings" class="page active">
       <p class="muted small">저장하면 <b>다음에 만들어지는 방부터</b> 적용됩니다. 진행 중인 게임은 바뀌지 않아요.
         <button id="btn-reset" class="btn btn-danger" style="float:right">기본값으로 초기화</button></p>
@@ -146,6 +148,6 @@
 <script src="/js/art.js"></script>
 <script src="/js/art-world.js"></script>
 <script src="/js/scene.js"></script>
-<script src="/js/admin.js"></script>
+<script src="/js/admin.js?v=winter10"></script>
 </body>
 </html>

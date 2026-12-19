@@ -11,7 +11,7 @@
 <meta property="og:description" content="겨울 마을에서 친구들과 함께 즐기는 실시간 눈싸움 게임이에요.">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=winter9">
+<link rel="stylesheet" href="/css/style.css?v=winter10">
 </head>
 <body>
 <canvas id="bg" aria-hidden="true"></canvas>
@@ -50,7 +50,7 @@
       <header><h2 id="avatar-title">캐릭터 꾸미기</h2><button id="avatar-close" type="button" class="btn btn-icon" aria-label="닫기">×</button></header>
       <div class="avatar-editor">
         <div class="avatar-stage">
-          <canvas id="avatar-preview" width="64" height="64" role="img" aria-label="선택한 캐릭터 미리보기"></canvas>
+          <canvas id="avatar-preview" width="92" height="96" role="img" aria-label="선택한 캐릭터 미리보기"></canvas>
           <button id="avatar-turn" type="button" class="btn btn-glass">방향 돌리기</button>
         </div>
         <div class="avatar-fields">
@@ -73,6 +73,7 @@
       <h2>방 목록</h2>
       <div class="spacer"></div>
       <button id="btn-refresh" class="btn btn-glass">새로고침</button>
+      <button class="btn btn-glass" type="button" data-feedback>피드백/소감 보내기</button>
       <button id="btn-create" class="btn btn-primary">방 만들기</button>
     </header>
     <div id="room-list" class="room-list"></div>
@@ -90,6 +91,7 @@
       <span id="lobby-badges" class="badges"></span>
       <div class="spacer"></div>
       <span id="lobby-code" class="muted small"></span>
+      <button class="btn btn-glass" type="button" data-feedback>피드백/소감 보내기</button>
       <button class="sound-btn" type="button" aria-label="소리 설정" aria-haspopup="dialog" title="소리 (음소거·볼륨)"><span class="snd-ico" aria-hidden="true">♪</span></button>
     </header>
     <div class="lobby-body">
@@ -134,16 +136,20 @@
       <div class="hud-timer" id="hud-timer">03:00</div>
       <div class="hud-gold" id="hud-gold" title="내 골드 · 가방 물건을 팔면 약 얼마"><i class="coin-ico"></i><b>0</b>G<span class="hud-expect" id="hud-expect"></span></div>
       <button id="btn-game-admin" class="btn btn-glass hidden" type="button" aria-haspopup="dialog">관리 메뉴</button>
+      <button id="btn-fullscreen" class="btn btn-glass" type="button" aria-label="전체 화면" title="전체 화면">⛶</button>
       <button class="sound-btn" type="button" aria-label="소리 설정" aria-haspopup="dialog" title="소리 (음소거·볼륨)"><span class="snd-ico" aria-hidden="true">♪</span></button>
     </div>
     <div class="hud-team glass" id="hud-team"></div>
-    <div class="hud-snow glass hidden" id="hud-snow" aria-label="팀 눈사람 체력"></div>
+    <div id="end-warning" class="end-warning hidden" role="status"></div><div id="end-count" class="end-count hidden" aria-hidden="true"></div>
+    <div id="boss-hud" class="boss-hud glass hidden"><b id="boss-name"></b><span id="boss-hp"></span><progress id="boss-progress" aria-label="보스 체력"></progress></div>
+    <div id="cargo-hud" class="cargo-hud glass hidden" role="status"></div>
     <div class="kill-feed" id="kill-feed" aria-live="polite"></div>
     <div class="elim-banner hidden" id="elim-banner"></div>
     <div class="dead-overlay hidden" id="dead-overlay"><b id="dead-title">쓰러졌어요!</b><span id="dead-sub"></span></div>
     <div class="me-sta" id="me-sta" aria-label="태클 기력"><span class="me-sta-lbl">기력</span><div class="me-sta-bar"><i id="me-sta-fill"></i></div></div>
     <div class="me-hp hidden" id="me-hp"><span class="me-hp-lbl">체력</span><div class="me-hp-bar"><i id="me-hp-fill"></i></div><b id="me-hp-num">100</b></div>
-    <button type="button" class="hud-minimap glass" id="hud-minimap" aria-label="팀 상황판 열기"><canvas id="minimap-cv" aria-hidden="true"></canvas><span class="mm-label">상황판</span></button>
+    <div id="map-stack"><button type="button" class="hud-minimap glass" id="hud-minimap" aria-label="팀 상황판 열기"><canvas id="minimap-cv" aria-hidden="true"></canvas><span class="mm-label">상황판</span></button>
+    <div class="hud-snow glass hidden" id="hud-snow" aria-label="팀 눈사람 체력"></div></div>
     <div class="game-center glass" id="game-center">
       <div id="game-role" class="chip"></div>
       <h3 id="game-title">채집 단계</h3>
@@ -161,7 +167,7 @@
       <button id="btn-ult" class="act-btn ult-btn hidden" aria-label="궁극기" title="궁극기 큰 눈덩이 (Q · 오른쪽 클릭) — 우리 눈사람 회복, 적 피해+기절"><span class="bag-ring" id="ult-ring"></span><span class="ult-ico">❄</span><span class="ult-pct" id="ult-pct">0%</span><kbd>Q</kbd></button>
       <button id="btn-throw" class="act-btn act-main throw-btn hidden" aria-label="던지기"><span class="bag-ring" id="throw-ring"></span><span class="bag-ico" id="throw-ico"></span><span class="act-lbl">던지기</span><kbd>F</kbd></button>
       <button id="btn-act" class="act-btn act-main hidden"><span class="act-lbl" id="act-label">파기</span><kbd>E</kbd></button>
-      <button id="btn-tackle" class="act-btn tackle-btn hidden" aria-label="태클" title="슬라이딩 태클 (Shift + 스페이스)"><span class="act-ico" aria-hidden="true">💨</span><span class="act-lbl">태클</span><kbd>⇧␣</kbd></button>
+      <button id="btn-tackle" class="act-btn tackle-btn hidden" aria-label="태클" title="슬라이딩 태클 (스페이스)"><span class="act-ico" aria-hidden="true">💨</span><span class="act-lbl">태클</span><kbd>␣</kbd></button>
       <button id="btn-trap" class="act-btn trap-btn hidden" aria-label="덫 깔기" title="덫 깔기 (T)"><span class="trap-ico" id="trap-ico"></span><span class="act-cnt" id="trap-cnt">0</span><kbd>T</kbd></button>
     </div>
     <aside id="panel-bag" class="side-panel glass hidden" aria-label="가방">
@@ -177,6 +183,8 @@
     <dialog id="game-admin" class="avatar-dialog game-admin" aria-labelledby="game-admin-title">
       <header><h2 id="game-admin-title">경기 관리</h2><button id="btn-close-game-admin" class="btn btn-icon" type="button" aria-label="관리 메뉴 닫기">×</button></header>
       <button id="btn-admin-skip" type="button" class="btn btn-glass">다음 단계로 넘기기</button>
+      <button id="btn-admin-gold" type="button" class="btn btn-glass" aria-pressed="false">골드 무한 (상점)</button>
+      <div id="admin-boss-tools"><button type="button" class="btn btn-glass" data-boss="grinch">그린치 출현</button> <button type="button" class="btn btn-glass" data-boss="santa">산타 출현</button></div>
       <a href="/admin" target="_blank" rel="noopener" class="btn btn-glass">어드민 열기 (새 탭)</a>
       <p>경기는 계속 진행돼요. 전체 설정은 새 탭에서 열 수 있어요.</p>
     </dialog>
@@ -309,13 +317,15 @@
     <div class="shop-head">
       <h3>본부 상점</h3>
       <div class="shop-gold"><i class="coin-ico"></i><b id="shop-gold">0</b>G</div>
+      <button id="shop-sellall" type="button" class="btn btn-primary">전부 팔기 <kbd>␣</kbd></button>
     </div>
+    <p id="shop-auto-note" class="muted-note shop-auto-note">라운드가 끝나면 남은 골드는 금고에 자동 저금돼요.</p>
     <div class="tabs shop-tabs" id="shop-tabs">
       <button class="tab active" data-stab="sell">판매</button>
       <button class="tab" data-stab="upgrade">캐릭터 강화</button>
       <button class="tab" data-stab="ammo">눈덩이</button>
       <button class="tab" data-stab="shovel">삽 강화</button>
-      <button class="tab" data-stab="trap">덫</button>
+      <button class="tab" data-stab="trap">덫 · 지뢰</button>
       <button class="tab" data-stab="flip">동전 뽑기</button>
       <button class="tab" data-stab="vault">금고</button>
     </div>
@@ -324,21 +334,29 @@
   </div>
 </div>
 
-<div id="toast" class="toast"></div>
+<dialog id="feedback-dialog" class="avatar-dialog" aria-labelledby="feedback-title">
+  <form id="feedback-form"><header><h2 id="feedback-title">피드백/소감 보내기</h2><button id="feedback-close" type="button" class="btn btn-icon" aria-label="닫기">×</button></header>
+  <label for="feedback-message">소감 *</label>
+  <textarea id="feedback-message" name="message" rows="6" maxlength="1500" required placeholder="재미있었던 점이나 바라는 점을 적어 주세요."></textarea>
+  <p>작성자와 소감은 관리자만 볼 수 있어요.</p><p id="feedback-error" class="error" role="alert"></p>
+  <button class="btn btn-primary avatar-save" type="submit">보내기</button></form>
+</dialog>
+
+<div id="toast" class="toast" role="status"></div>
 <div id="conn-banner" class="conn-banner hidden">서버와 연결이 끊겼어요. 다시 연결하는 중...</div>
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/js/pixel.js"></script>
-<script src="/js/worldgen.js?v=winter9"></script>
+<script src="/js/worldgen.js?v=winter10"></script>
 <script src="/js/motion.js?v=winter9"></script>
 <script src="/js/art-core.js"></script>
-<script src="/js/avatar.js"></script>
-<script src="/js/art.js?v=winter9"></script>
+<script src="/js/avatar.js?v=winter10"></script>
+<script src="/js/art.js?v=winter10"></script>
 <script src="/js/art-world.js?v=winter9"></script>
-<script src="/js/winter-light.js?v=winter9"></script>
+<script src="/js/winter-light.js?v=winter10"></script>
 <script src="/js/scene.js?v=winter9"></script>
 <script src="/js/audio.js"></script>
-<script src="/js/game.js?v=winter9"></script>
-<script src="/js/app.js?v=winter9"></script>
+<script src="/js/game.js?v=winter10"></script>
+<script src="/js/app.js?v=winter10"></script>
 </body>
 </html>

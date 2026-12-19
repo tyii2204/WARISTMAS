@@ -52,8 +52,27 @@
   function openTab(tab) {
     $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     $$('.page').forEach(p => p.classList.toggle('active', p.dataset.page === tab));
-    ({ presets: loadPresets, log: loadLog, users: loadUsers, rooms: loadRooms, sprites: loadSprites }[tab] || (() => {}))();
+    ({ presets: loadPresets, log: loadLog, users: loadUsers, rooms: loadRooms, sprites: loadSprites, feedback: loadFeedback }[tab] || (() => {}))();
   }
+  let feedbackBefore = 0;
+  async function loadFeedback(more = false) {
+    const box = $('#feedback-list'), btn = $('#feedback-more');
+    btn.disabled = true;
+    const r = await api(`/admin/feedback${more ? `?before=${feedbackBefore}` : ''}`);
+    btn.disabled = false;
+    if (!r.ok) { if (!more) box.textContent = r.error; else toast(r.error, true); return; }
+    if (!more) box.replaceChildren();
+    if (!more && !r.rows.length) box.textContent = '아직 받은 소감이 없어요.';
+    for (const row of r.rows) {
+      const item = document.createElement('article'), heading = document.createElement('b'), text = document.createElement('p');
+      heading.textContent = `${row.username} · ${fmtDate(row.created_at)}`;
+      text.textContent = row.message; text.style.whiteSpace = 'pre-wrap'; text.style.overflowWrap = 'anywhere';
+      item.append(heading, text); box.append(item);
+    }
+    if (r.rows.length) feedbackBefore = r.rows.at(-1).id;
+    btn.classList.toggle('hidden', r.rows.length < 50);
+  }
+  $('#feedback-more').addEventListener('click', () => loadFeedback(true));
 
   // ---------------------------------------------------------- 수치
   async function loadConfig() {
@@ -67,16 +86,16 @@
       <div class="set-card glass"><h4>${esc(sec.label)}</h4>
         ${Object.entries(sec.items).map(([ik, it]) => `
           <div class="set-row">
-            <label for="s-${sk}-${ik}">${esc(it.label)} <span class="range">(${it.min}~${it.max}${it.unit ? ' ' + esc(it.unit) : ''})</span></label>
-            <input id="s-${sk}-${ik}" type="number" step="${it.step}" min="${it.min}" max="${it.max}" value="${it.value}" data-sk="${sk}" data-ik="${ik}">
+            <label for="s-${sk}-${ik}">${esc(it.label)} ${it.type === 'text' ? '' : `<span class="range">(${it.min}~${it.max}${it.unit ? ' ' + esc(it.unit) : ''})</span>`}</label>
+            <input id="s-${sk}-${ik}" ${it.type === 'text' ? 'type="text" maxlength="100"' : `type="number" step="${it.step}" min="${it.min}" max="${it.max}"`} value="${esc(it.value)}" data-sk="${sk}" data-ik="${ik}">
             ${it.desc ? `<div class="desc">${esc(it.desc)}</div>` : ''}
           </div>`).join('')}
       </div>`).join('');
     $$('#settings-grid input').forEach(inp => inp.addEventListener('input', () => {
       const it = draft.settings[inp.dataset.sk].items[inp.dataset.ik];
-      const v = Number(inp.value);
-      it.value = inp.value === '' ? NaN : v;
-      inp.classList.toggle('bad', !(v >= it.min && v <= it.max));
+      const v = it.type === 'text' ? inp.value : Number(inp.value);
+      it.value = it.type === 'text' || inp.value !== '' ? v : NaN;
+      inp.classList.toggle('bad', it.type !== 'text' && (inp.value === '' || !(v >= it.min && v <= it.max)));
       inp.classList.toggle('changed', v !== saved.settings[inp.dataset.sk].items[inp.dataset.ik].value);
       updateSavebar();
     }));
@@ -100,9 +119,9 @@
       grades: '가격 배율 × 채집물 기본가 = 판매가. 출현 확률은 합이 100이 되도록 맞추는 걸 권장합니다.',
       items: '판매가 = 기본가 × 등급 가격 배율. 출현 가중치가 클수록 자주 나옵니다. ID는 스프라이트 파일 이름과 같습니다.',
       junk: '종류: empty(꽝) / junk(쓰레기) / weird(이상한 아이템)',
-      shovels: '삽 강화 1~10단계. 가격 = 그 단계로 올릴 때 내는 골드. 실제 파는 시간 = 기본 파는 시간 × (1 - 속도 효과%)',
-      enchants: '삽을 강화할 때마다 행운이나 속도 중 하나가 1단계 오릅니다. 10단계 = 엔젤(효과를 크게 잡아 두세요). 행운은 꽝·쓰레기 확률을 줄이고 비싼 물건·높은 등급 가중치를 올립니다.',
-      upgrades: '캐릭터 강화 1~10단계. 위력 = 배율^(단계-1) (배율은 수치 > 전투). 10단계는 엔젤 링',
+      shovels: '행운·파는 속도·추가 드롭 각각의 단계별 가격입니다. 1단계의 파는 시간을 기본으로 써요.',
+      enchants: '행운과 파는 속도는 독립적으로 올려요. 표는 각 단계의 행운과 속도 효과를 정해요. 추가 드롭과 다른 성장 효과는 수치 탭에서 설정해요.',
+      upgrades: '캐릭터·가방·금고 각 분야의 단계별 가격입니다. 단계당 효과는 수치 > 독립 강화에서 바꿔요.',
       consumables: '지금은 trap_ 로 시작하는 줄(덫)만 상점에 나옵니다. 덫의 효과량 = 빈사·못 움직이는 시간(초)'
     };
     $('#table-note').textContent = notes[currentTable] || '';

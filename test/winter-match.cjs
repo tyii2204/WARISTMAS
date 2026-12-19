@@ -1,0 +1,98 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const definitions = require('../server/defaultConfig');
+const Game = require('../server/game');
+const Eco = require('../server/economy');
+const Combat = require('../server/combat');
+const World = require('../public/js/worldgen');
+
+function setup(phase = 'gather') {
+  const cfg = Object.fromEntries(Object.entries(definitions.settings).map(([k, s]) => [k, Object.fromEntries(Object.entries(s.items).map(([id, r]) => [id, r.value]))]));
+  cfg.tables = structuredClone(Object.fromEntries(Object.entries(definitions.tables).map(([k, s]) => [k, s.rows])));
+  cfg.snowman.meltTotalPct = 0; cfg.boss.chance = 0;
+  const players = new Map([1, 2].map(id => [id, { userId: id, username: `플레이어${id}`, connected: true }]));
+  const room = { cfg, players, settings: { mode: 'solo', battleSec: 150 }, timers: {}, id: 'test', game: { round: 1, phase } };
+  Game.create(room, null, [], []); Game.stop(room); Game.onPhase(room, phase);
+  return room;
+}
+function floor(room, predicate = () => true) {
+  const w = room.game.world;
+  for (let i = 0; i < w.ground.length; i++) {
+    const x = i % w.w * 16 + 8, y = Math.floor(i / w.w) * 16 + 10;
+    if (!World.feetBlocked(w, x, y) && predicate(x, y)) return { x, y };
+  }
+  throw new Error('no test position');
+}
+
+test('independent angel tracks, bag capacity, and affordable bulk purchases', () => {
+  const r = setup(), p = Eco.invOf(r, 1); p.gold = 1000000;
+  for (let n = 2; n <= 10; n++) assert.ok(Eco.buyUpgrade(r, 1, { stat: 'luck' }).ok);
+  assert.equal(Eco.level(p, 'luck'), 10);
+  assert.ok(Eco.buyUpgrade(r, 1, { stat: 'speed' }).ok);
+  assert.ok(Eco.buyUpgrade(r, 1, { stat: 'bag' }).ok);
+  assert.equal(Eco.bagCap(r.cfg, p), r.cfg.bag.capacity + r.cfg.growth.bag);
+  p.gold = 125;
+  assert.ok(Eco.buyAmmo(r, 1, { id: 'basic', n: 11 }).ok);
+  assert.equal(p.gold, 5); assert.equal(p.ammo.basic, 50);
+});
+
+test('trap owner can trigger after leaving, and a mine affects nearby opponents', () => {
+  const r = setup('battle'), g = r.game, a = g.pos.get(1), b = g.pos.get(2);
+  const q = floor(r, (x, y) => g.world.ground[Math.floor(y / 16) * g.world.w + Math.floor(x / 16)] === 's' && !g.world.bases.some(z => World.inHQ(z, Math.floor(x / 16), Math.floor(y / 16))));
+  Object.assign(a, q); Object.assign(b, { x: q.x + 20, y: q.y });
+  Eco.invOf(r, 1).traps.trap_mine = 1;
+  assert.ok(Game.action(r, 1, 'trap', { id: 'trap_mine' }).ok);
+  g.traps[0].armed = 0;
+  Game.tick(r); assert.equal(g.traps.length, 1);
+  a.x += 13; Game.tick(r); a.x -= 13; Game.tick(r);
+  assert.equal(g.traps.length, 0); assert.equal(a.hp, 68); assert.equal(b.hp, 68);
+});
+
+test('river stops tackles, uses 70% movement and drains health after stamina', () => {
+  const r = setup(), g = r.game, s = g.pos.get(1);
+  g.world = World.generate(73, [{ id: 'p1' }, { id: 'p2' }], { scene: 'creek' });
+  Object.assign(s, floor(r, (x, y) => World.inWater(g.world, x, y)), { st: .1, ix: 1 });
+  assert.equal(Game.action(r, 1, 'tackle', { dx: 1 }).ok, false);
+  Game.tick(r); assert.equal(s.mul, .7); assert.equal(s.st, 0); assert.ok(s.hp < 100);
+});
+
+test('basic ammo depletes and respawn restores 30', () => {
+  const r = setup('battle'), g = r.game, inv = Eco.invOf(r, 1);
+  inv.ammo.basic = 1;
+  assert.ok(Combat.throwBall(r, 1, { dx: 1 }).ok); assert.equal(inv.ammo.basic, 0);
+  g.pos.get(1).cdUntil = 0;
+  assert.equal(Combat.throwBall(r, 1, { dx: 1 }).empty, 'basic');
+  Combat.kill(r, 1, 2, 'basic'); g.pos.get(1).respawnAt = 0; Game.tick(r);
+  assert.equal(inv.ammo.basic, 30);
+});
+
+test('security stuns, notifies only the owner, and loot needs delivery', () => {
+  const r = setup('battle'), g = r.game, s = g.pos.get(1), target = g.lootable.p2;
+  const v = Eco.vaultOf(r, 'p2'); v.gold = 1000; v.growth = { security: 10 };
+  Object.assign(s, { x: target.x, y: target.y + 11 });
+  assert.match(Combat.lootStart(r, 1).error, /기절/);
+  Combat.flushFx(r);
+  assert.equal(Combat.snapExtra(r, 1).fx.length, 0);
+  assert.equal(Combat.snapExtra(r, 2).fx[0].k, 'intrusion');
+  s.stunUntil = 0;
+  const started = Combat.lootStart(r, 1); assert.ok(started.ok); assert.ok(started.sec > r.cfg.vault.lootSec);
+  s.loot.endsAt = 0; Combat.tick(r, 0);
+  assert.equal(s.cargo.amount, 500); assert.equal(Eco.invOf(r, 1).gold, 0);
+  Combat.returnCargo(r, s); assert.equal(v.gold, 1000);
+  assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
+  const own = g.world.bases.find(b => b.id === 'p1'); Object.assign(s, { x: own.x * 16 + 8, y: own.y * 16 + 12 });
+  Combat.tick(r, 0); assert.equal(Eco.invOf(r, 1).gold, 500); assert.equal(s.cargo, null); assert.equal(target.looted, 1);
+});
+
+for (const type of ['grinch', 'santa']) test(`${type}: only the winning side receives the boss reward`, () => {
+  const r = setup('battle'), g = r.game;
+  r.cfg.boss.hp = 8; g.snowmen.p1 = 30;
+  assert.ok(Combat.spawnBoss(r, type).ok); assert.equal(Combat.spawnBoss(r, type).ok, false);
+  const b = g.boss;
+  const s = g.pos.get(1); Object.assign(s, { x: b.x - 13, y: b.y - 2 });
+  assert.ok(Combat.throwBall(r, 1, { dx: 1 }).ok); Combat.tick(r, .033);
+  assert.equal(g.boss, null);
+  assert.equal(Eco.invOf(r, 2).gold, 0); assert.equal(Eco.vaultOf(r, 'p2').gold, 0);
+  if (type === 'grinch') { assert.equal(Eco.invOf(r, 1).gold, 2000); assert.equal(g.snowmen.p2, 80); }
+  else { assert.equal(Eco.vaultOf(r, 'p1').gold, 2000); assert.equal(g.snowmen.p1, 55); assert.equal(g.bossBuff.p1, 1.25); }
+});

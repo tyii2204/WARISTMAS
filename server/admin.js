@@ -12,7 +12,7 @@ const path = require('path');
 const auth = require('./auth');
 const config = require('./config');
 const rooms = require('./rooms');
-const { DATA_DIR } = require('./db');
+const { DATA_DIR, db } = require('./db');
 
 const SPRITE_DIR = path.join(DATA_DIR, 'sprites');
 fs.mkdirSync(SPRITE_DIR, { recursive: true });
@@ -29,6 +29,11 @@ router.use((req, res, next) => {
 });
 
 router.get('/me', (req, res) => res.json({ ok: true, user: req.user }));
+router.get('/feedback', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const before = Number(req.query.before) || Number.MAX_SAFE_INTEGER;
+  res.json({ ok: true, rows: db.prepare('SELECT id, username, message, created_at FROM feedback WHERE id < ? ORDER BY id DESC LIMIT 50').all(before) });
+});
 
 // ---- 수치 ----
 router.get('/config', (req, res) => res.json({ ok: true, config: config.getConfig() }));

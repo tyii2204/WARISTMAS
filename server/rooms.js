@@ -28,7 +28,8 @@ const TEAMS = [
   { id: 'brown', name: '브라운', color: '#9a6b4f' }
 ];
 // 개인전은 최대 8명이라 팀 색 5개 + 추가 3색으로 모자 색을 나눕니다.
-const SOLO_HATS = [...TEAMS, { id: 'white', name: '화이트', color: '#eef3f8' }, { id: 'purple', name: '퍼플', color: '#9b6be0' }, { id: 'pink', name: '핑크', color: '#f28cb8' }];
+const SOLO_HATS = [...TEAMS, { id: 'mint', name: '민트', color: '#36c7b5' }, { id: 'purple', name: '퍼플', color: '#9b6be0' }, { id: 'pink', name: '핑크', color: '#ed73a6' }, { id: 'orange', name: '주황', color: '#ef8137' }, { id: 'slate', name: '은청', color: '#6d94ad' }];
+const roomTeams = room => TEAMS.slice(0, room.settings.teamCount).map(t => ({ ...t, color: SOLO_HATS.find(h => h.id === room.teamColors?.[t.id])?.color || t.color }));
 
 const rooms = new Map();        // roomId -> room
 const membership = new Map();   // userId -> { roomId, role: 'player' | 'spectator' }
@@ -62,7 +63,7 @@ function fullState(room) {
     hostId: room.hostId,
     settings: room.settings,
     limits: settingLimits(room.cfg),
-    teams: room.settings.mode === 'team' ? TEAMS.slice(0, room.settings.teamCount) : [],
+    teams: room.settings.mode === 'team' ? roomTeams(room) : [],
     players: [...room.players.values()].map(p => ({
       userId: p.userId, username: p.username, team: p.team, hat: p.hat, ready: p.ready, outfit: p.outfit,
       connected: p.connected, isHost: p.userId === room.hostId,
@@ -366,6 +367,22 @@ function switchTeam(user, teamId) {
   return { ok: true };
 }
 
+function setColor(user, p) {
+  const room = roomOfPlayer(user), color = SOLO_HATS.find(h => h.id === p.color);
+  if (!room || room.status !== 'lobby' || !color) return { ok: false, error: '대기실에서 사용할 수 있는 색을 골라 주세요' };
+  if (room.settings.mode === 'team') {
+    if (room.hostId !== user.id || !roomTeams(room).some(t => t.id === p.team)) return { ok: false, error: '방장만 팀 색을 바꿀 수 있어요' };
+    const colors = (room.teamColors ||= {}), occupied = TEAMS.find(t => t.id !== p.team && (colors[t.id] || t.id) === color.id);
+    if (occupied && roomTeams(room).some(t => t.id === occupied.id)) return { ok: false, error: '다른 팀에 지정된 색이에요' };
+    if (occupied) colors[occupied.id] = colors[p.team] || p.team;
+    colors[p.team] = color.id;
+  } else {
+    if ([...room.players.values()].some(q => q.userId !== user.id && q.hat === color.id)) return { ok: false, error: '이미 다른 플레이어가 쓰는 색이에요' };
+    room.players.get(user.id).hat = color.id;
+  }
+  broadcastRoom(room); return { ok: true };
+}
+
 function hostOnly(user) {
   const room = roomOfPlayer(user);
   if (!room) return { error: '방에 없습니다' };
@@ -448,7 +465,7 @@ function cancelCountdown(room, msg) {
 function beginGame(room) {
   room.status = 'playing'; room.countdownEndsAt = null;
   room.game = { round: 0, phase: null, phaseEndsAt: null, prepareReady: new Set(), results: [] };
-  Game.create(room, io, TEAMS, SOLO_HATS);
+  Game.create(room, io, roomTeams(room), SOLO_HATS);
   // 눈사람이 한 팀만 남으면 시간 전에 전투 끝
   room.endBattle = () => { if (rooms.has(room.id) && room.game && room.game.phase === 'battle') { clearTimeout(room.timers.phase); onPhaseEnd(room); } };
   // 한 팀만 남았지만 털 금고가 있을 때: 남은 전투 시간을 줄임
@@ -565,6 +582,12 @@ function adminSkipPhase(user) {
   clearTimeout(room.timers.phase); onPhaseEnd(room);
   return { ok: true };
 }
+function adminGame(user, p) {
+  if (!user?.isAdmin) return { ok: false, error: '관리자만 사용할 수 있어요' };
+  const room = roomOfPlayer(user);
+  if (!room?.game?.world) return { ok: false, error: '경기에서만 사용할 수 있어요' };
+  return Game.adminAction(room, user.id, p);
+}
 
 /** 어드민 페이지: 방 강제 종료 */
 function adminCloseRoom(roomId) {
@@ -601,6 +624,6 @@ function chat(user, text) {
 
 module.exports = {
   init, TEAMS, SOLO_HATS, listRooms, createRoom, joinRoom, spectate, leave, rejoin,
-  onConnect, onDisconnect, setReady, switchTeam, shuffleTeams, updateSettings, kick, start,
-  adminSkipPhase, adminCloseRoom, hostNext, chat, gameInput, gameAction, membership, rooms, fullState, summary
+  onConnect, onDisconnect, setReady, switchTeam, setColor, shuffleTeams, updateSettings, kick, start,
+  adminSkipPhase, adminGame, adminCloseRoom, hostNext, chat, gameInput, gameAction, membership, rooms, fullState, summary
 };

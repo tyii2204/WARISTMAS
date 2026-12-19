@@ -39,6 +39,7 @@ module.exports = {
       items: {
         gatherSec: S('채집 단계 시간', 180, 30, 900, 10, '초'),
         battleSec: S('전투 단계 시간', 150, 30, 900, 10, '초'),
+        warning: { label: '종료 15초 전 안내', value: '시간이 얼마 남지 않았어요!', type: 'text' },
         resultAutoSec: S('결과 화면 자동 진행 시간', 60, 5, 600, 5, '초', '방장이 다음 라운드를 누르지 않으면 이 시간 뒤 자동으로 넘어감'),
         finalSec: S('최종 순위 화면 시간', 120, 10, 900, 10, '초', '이 시간이 지나면 모두 대기실로 (방장은 바로 돌아갈 수 있음)'),
         tiebreakSec: S('단판 승부전 시간', 60, 0, 300, 5, '초', '시간 종료 때 1등 눈사람 HP가 같으면 연장. 먼저 HP 차이가 나는 팀 승리. 0이면 바로 공동 승리')
@@ -139,17 +140,30 @@ module.exports = {
         prepareInHQ: S('준비 단계 시작 시 본부 안으로 이동 (1=예, 0=아니오)', 1, 0, 1, 1)
       }
     },
+    river: { label: '강 횡단', items: { stamina: S('초당 기력 소모', 14, 0, 100), hp: S('기력이 없을 때 초당 체력 소모', 8, 0, 100) } },
+    boss: { label: '전투 보스', items: {
+      chance: S('라운드당 출현 확률', 45, 0, 100, 1, '%'), grinchChance: S('출현 시 그린치 확률', 50, 0, 100, 1, '%'),
+      hp: S('체력', 320, 1, 100000), gold: S('보스당 골드 보상', 2000, 0, 100000, 10, 'G'),
+      melt: S('그린치 · 적 눈사람 피해', 20, 0, 100, 1, '%'), heal: S('산타 · 아군 눈사람 회복', 25, 0, 100, 1, '%'), buff: S('산타 · 남은 전투 투척 피해 증가', 25, 0, 500, 1, '%')
+    } },
+    growth: { label: '독립 강화 · 단계당 효과', items: {
+      move: S('이동 속도 증가', 4, 0, 30, 1, '%'), hp: S('최대 체력 증가', 10, 0, 100), carry: S('운반 힘 증가', 12, 0, 100, 1, '%'),
+      throw: S('투척 위력 증가', 10, 0, 100, 1, '%'), bag: S('가방 칸 증가', 3, 0, 100), drop: S('추가 드롭 확률 증가', 10, 0, 100, 1, '%'),
+      interest: S('이자 증가', 4, 0, 100, 1, '%p'), security: S('금고 열기 지연', 0.65, 0, 8, .05, '초'),
+      stunLevel: S('침입 기절 시작 단계', 7, 2, 10), stun: S('침입 기절 시간', 2, 0, 10, .1, '초'),
+      carrySlow: S('탈취 운반 감속', 25, 0, 90, 1, '%')
+    } },
     vault: {
       label: '팀 금고',
       items: {
         withdrawDelaySec: S('입출금 지연 시간', 0, 0, 60, 1, '초'),
-        lootPct: S('탈락 팀 금고에서 털 수 있는 비율', 50, 0, 100, 1, '%', '탈락시킨 팀이 기지로 직접 가서 가져감, 인원수대로 분배'),
+        lootPct: S('적 금고에서 털 수 있는 비율', 50, 0, 100, 1, '%', '자기 본부까지 가져오면 운반자끼리 나눠 받음'),
         lootSec: S('금고 털기 상호작용 시간', 5, 0, 60, 0.5, '초', '금고 옆에서 이 시간 동안 가만히 있어야 함. 움직이거나 맞으면 취소'),
-        lootMinGold: S('금고 털기 최소 보상', 100, 0, 100000, 10, 'G', '금고가 비어 있어도 이만큼은 받음'),
+        lootMinGold: S('금고 털기 최소 보상', 100, 0, 100000, 10, 'G', '금고가 비어 있어도 자기 본부까지 운반하면 이만큼은 받음'),
         lootRangePx: S('금고 털기 거리', 30, 8, 80, 1, 'px'),
         lootWindowSec: S('한 팀만 남았을 때 금고 털 시간', 40, 0, 300, 5, '초', '털 금고가 남아 있으면 전투를 바로 끝내지 않고 이만큼 기다림. 0이면 바로 끝'),
         autoDeposit: S('라운드 끝에 남은 골드 자동 저금 (1=예, 0=아니오)', 1, 0, 1, 1, '', '팀전은 팀 금고로'),
-        interestPct: S('다음 라운드 시작 때 금고 이자', 30, 0, 300, 1, '%')
+        interestPct: S('다음 라운드 시작 때 금고 이자', 30, 0, 300, 1, '%'), capacity: S('금고 채움 표시 기준', 5000, 1, 1000000, 100, 'G', '저금 한도가 아닌 채움 표시 기준')
       }
     },
     coinflip: {
@@ -335,16 +349,16 @@ module.exports = {
         { key: 'desc', label: '설명', type: 'text' }
       ],
       rows: [
-        { id: 'basic', name: '기본 눈덩이', damage: 10, speed: 260, cooldown: 0.45, price: 0, ammo: 999, effectValue: 0, effectSec: 0, sound: 'crunch', desc: '무한. 사각!' },
-        { id: 'stone', name: '돌멩이 눈덩이', damage: 18, speed: 240, cooldown: 0.7, price: 60, ammo: 10, effectValue: 0, effectSec: 0, sound: 'thud', desc: '단단하고 아프다.' },
-        { id: 'ice', name: '얼음 눈덩이', damage: 12, speed: 280, cooldown: 0.6, price: 80, ammo: 10, effectValue: 40, effectSec: 2, sound: 'ice', desc: '맞으면 효과량% 감속.' },
-        { id: 'firework', name: '폭죽 눈덩이', damage: 14, speed: 230, cooldown: 0.9, price: 120, ammo: 6, effectValue: 40, effectSec: 0, sound: 'pop', desc: '터지며 반경 효과량px 범위 피해.' },
-        { id: 'magma', name: '마그마 눈덩이', damage: 8, speed: 240, cooldown: 0.8, price: 150, ammo: 6, effectValue: 3, effectSec: 4, sound: 'fire', desc: '초당 효과량 지속 데미지.' },
-        { id: 'electric', name: '전기 눈덩이', damage: 8, speed: 300, cooldown: 1.0, price: 180, ammo: 5, effectValue: 0, effectSec: 0.8, sound: 'zap', desc: '짧은 시간 기절.' }
+        { id: 'basic', name: '기본 눈덩이', damage: 10, speed: 260, cooldown: 0.45, price: 60, ammo: 10, effectValue: 0, effectSec: 0, sound: 'crunch', desc: '시작과 부활 때 30개를 보급해요.' },
+        { id: 'stone', name: '돌멩이 눈덩이', damage: 18, speed: 240, cooldown: 0.7, price: 95, ammo: 10, effectValue: 0, effectSec: 0, sound: 'thud', desc: '단단하고 아프다.' },
+        { id: 'ice', name: '얼음 눈덩이', damage: 12, speed: 280, cooldown: 0.6, price: 120, ammo: 10, effectValue: 40, effectSec: 2, sound: 'ice', desc: '맞으면 효과량% 감속.' },
+        { id: 'firework', name: '폭죽 눈덩이', damage: 14, speed: 230, cooldown: 0.9, price: 180, ammo: 6, effectValue: 40, effectSec: 0, sound: 'pop', desc: '터지며 반경 효과량px 범위 피해.' },
+        { id: 'magma', name: '마그마 눈덩이', damage: 8, speed: 240, cooldown: 0.8, price: 220, ammo: 6, effectValue: 3, effectSec: 4, sound: 'fire', desc: '초당 효과량 지속 데미지.' },
+        { id: 'electric', name: '전기 눈덩이', damage: 8, speed: 300, cooldown: 1.0, price: 270, ammo: 5, effectValue: 0, effectSec: 0.8, sound: 'zap', desc: '짧은 시간 기절.' }
       ]
     },
     upgrades: {
-      label: '캐릭터 강화 (1~10단계, 눈덩이 위력)',
+      label: '캐릭터·가방·금고 강화 가격 (분야별 1~10단계)',
       columns: [
         { key: 'level', label: '단계', type: 'number' },
         { key: 'price', label: '이 단계로 올리는 가격(G)', type: 'number' },
@@ -382,7 +396,8 @@ module.exports = {
         { id: 'cocoa', name: '핫초코 (회복)', price: 60, value: 40, sec: 0, desc: '체력 +효과량' },
         { id: 'sled', name: '썰매 부스트', price: 80, value: 40, sec: 5, desc: '이동 속도 +효과량% (시간)' },
         { id: 'trap_ice', name: '얼음 덫', price: 50, value: 2, sec: 0, desc: '밟은 상대가 넘어져 빈사 (효과량 = 초)' },
-        { id: 'trap_hole', name: '눈 구덩이', price: 70, value: 3, sec: 0, desc: '빠진 상대가 못 움직임 (효과량 = 초)' }
+        { id: 'trap_hole', name: '눈 구덩이', price: 70, value: 3, sec: 0, desc: '빠진 상대가 못 움직임 (효과량 = 초)' },
+        { id: 'trap_mine', name: '눈 지뢰', price: 120, value: 32, sec: 1.1, desc: '밟으면 주변에 눈 폭발 (피해량 / 넘어지는 시간)' }
       ]
     }
   }

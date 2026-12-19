@@ -909,7 +909,7 @@
       const step = frame === 1 ? 1 : frame === 3 ? -1 : 0;
       const hatC = [shade(hat, 1.3), hat, shade(hat, 0.78), shade(hat, 0.58)];
       const sk = P.skin, hr = P.hair;
-      const ct = outfit?.coat === 1 ? ['#14282a','#263c37','#35534c','#597164','#829882'] : outfit?.coat === 2 ? ['#302437','#50394a','#684c5d','#986f73','#bc9292'] : P.coat;
+      const ct = [P.coat, ['#14282a','#263c37','#35534c','#597164','#829882'], ['#302437','#50394a','#684c5d','#986f73','#bc9292'], ['#21203e','#363759','#494c77','#636a99','#858fba'], ['#5f3c28','#896035','#ae783a','#ce974c','#e6bd78']][outfit?.coat || 0] || P.coat;
       const scarf = outfit ? hatC[2] : '#4a5a8c', scarfHi = outfit ? hatC[0] : '#5f72aa';
       const glove = outfit ? hatC[3] : P.red[2], gloveHi = outfit ? hatC[1] : P.red[3];
       // --- 다리/부츠
@@ -955,6 +955,8 @@
         rx(7 + sw, bY + 6, 3, 2, glove); px(7 + sw, bY + 6, gloveHi);
       }
       if (outfit) { rx(side ? 9 : (dir === 1 ? 7 : 5), bY + 5, 2, 2, hatC[1]); if (outfit.coat === 1 && dir === 0) rx(7, bY + 5, 2, 1, '#dfba80'); }
+      if (outfit?.scarf === 3) { const x = side ? 4 : dir === 1 ? 5 : 10; rx(x, bY + 1, 2, 7, scarf); rx(x, bY + 7, 2, 1, scarfHi); }
+      if (outfit?.scarf === 4) { rx(4, bY - 1, 8, 3, scarf); rx(4, bY - 1, 8, 1, scarfHi); }
       // --- 머리 (큰 머리 = 귀여운 비율)
       const hY = 2 + bob;
       if (dir === 0) {
@@ -981,8 +983,8 @@
         else { rx(2, hY + 7, 2, 8, hr[1]); rx(12, hY + 7, 2, 8, hr[0]); px(2, hY + 14, hatC[1]); px(13, hY + 14, hatC[1]); }
       }
       if (outfit?.hat === 2) {
-        rx(5, hY + 1, 6, 2, hr[1]); rx(4, hY + 2, 8, 2, hr[1]); rx(5, hY + 2, 3, 1, hr[2]);
-        if (outfit.style === 1 && dir !== 1) px(side ? 7 : 4, hY + 4, hatC[0]);
+        rx(3, hY + 1, 10, 3, hatC[1]); rx(5, hY - 1, 8, 2, hatC[2]); rx(8, hY - 2, 5, 2, hatC[1]);
+        rx(2, hY + 3, 12, 2, '#f4f8fd'); rx(11, hY - 2, 3, 2, '#ffffff');
         return;
       }
       // --- 비니 모자 (팀 색) + 방울
@@ -997,6 +999,7 @@
         }
       }
       rx(capX, hY + 3, capW, 2, '#f4f8fd'); rx(capX, hY + 4, capW, 1, '#c9d7ea');   // 하얀 접단
+      if (outfit?.hat === 3) { rx(7, hY, 1, 3, '#f4f8fd'); rx(6, hY + 1, 3, 1, '#f4f8fd'); return; }
       if (outfit?.hat === 1) {
         rx(capX, hY + 3, 3, 6, hatC[2]); rx(capX + 1, hY + 5, 1, 4, '#e9d9b7');
         if (!side) { rx(capX + capW - 3, hY + 3, 3, 6, hatC[2]); px(capX + capW - 2, hY + 8, '#e9d9b7'); }
@@ -1084,7 +1087,7 @@
     ctx.save();
     ctx.globalAlpha = 0.35; ctx.fillStyle = '#fff6d6'; ctx.fillRect(Math.round(x - 6), y - 1 + b, 12, 4);
     ctx.globalAlpha = 1; ctx.fillStyle = '#ffd36b';
-    ctx.fillRect(Math.round(x - 4), y + b, 8, 1); ctx.fillRect(Math.round(x - 4), y + 2 + b, 8, 1);
+    for (let i = 0; i < 8; i++) { ctx.fillStyle = `hsl(${(i * 43 + t * 95) % 360} 95% 72%)`; ctx.fillRect(Math.round(x - 4 + i), y + b, 1, 1); ctx.fillRect(Math.round(x - 4 + i), y + 2 + b, 1, 1); }
     ctx.fillRect(Math.round(x - 5), y + 1 + b, 1, 1); ctx.fillRect(Math.round(x + 4), y + 1 + b, 1, 1);
     ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(x - 3 + ((t * 6) | 0) % 6), y + b, 1, 1);
     ctx.restore();
@@ -1095,7 +1098,9 @@
   function trapIcon(type) {
     if (overrides[type]) return overrides[type];
     return cached('trap_' + type, 16, 16, (b) => {
-      if (type === 'trap_hole') {
+      if (type === 'trap_mine') {
+        b.r(3, 8, 10, 4, '#7895ac'); b.r(4, 6, 8, 4, '#bfd8e4'); b.r(5, 6, 6, 2, '#f4faff'); b.p(8, 8, '#ffb879');
+      } else if (type === 'trap_hole') {
         for (let y = -4; y <= 4; y++) for (let x = -7; x <= 7; x++) { const d = (x * x) / 49 + (y * y) / 16; if (d > 1) continue; b.p(8 + x, 9 + y, d > 0.6 ? P.snow[2] : d > 0.3 ? '#6d7fa8' : '#3a4566'); }
         b.r(3, 5, 3, 1, '#ffffff'); b.r(11, 13, 2, 1, P.snow[1]);
       } else {

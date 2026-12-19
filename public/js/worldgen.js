@@ -44,6 +44,9 @@
   function feetBlocked(w, x, y) {
     return solidAt(w, x - 5, y - 3) || solidAt(w, x + 5, y - 3) || solidAt(w, x, y - 3) || solidAt(w, x - 5, y) || solidAt(w, x + 5, y) || solidAt(w, x, y);
   }
+  function inWater(w, x, y) {
+    return w.scene === 'creek' && w.ground[Math.floor(y / TILE) * w.w + Math.floor(x / TILE)] === 'i';
+  }
 
   function rng(seed) {
     let s = (seed >>> 0) || 1;
@@ -195,7 +198,7 @@
         for (let x = Math.floor(channel - 5); x <= Math.ceil(channel + 5); x++) {
           if (!inb(x, y) || Math.abs(x - channel) > 2.8 + (noise(x, y, 4, seed) - .5)) continue;
           reserved[idx(x, y)] = keep[idx(x, y)] = 1;
-          setG(x, y, 'i'); addSolid(x, y);
+          setG(x, y, 'i');
         }
       }
       for (let y = my - 2; y <= my + 2; y++) for (let x = mx - 4; x <= mx + 4; x++) {
@@ -363,7 +366,7 @@
     for (let i = 0; i < queue.length; i++) for (const n of [queue[i] - 1, queue[i] + 1, queue[i] - W, queue[i] + W]) {
       if (solid[n] === 0 && !seen.has(n)) { seen.add(n); queue.push(n); }
     }
-    const spots = queue.filter(i => ground[i] === 's' && !keep[i] && !bush[i] && Math.min(i % W, i / W | 0, W - 1 - i % W, H - 1 - (i / W | 0)) >= 5);
+    const spots = queue.filter(i => ground[i] === 's' && !keep[i] && !bush[i] && !baseInfo.some(b => inHQ(b, i % W, i / W | 0)) && Math.min(i % W, i / W | 0, W - 1 - i % W, H - 1 - (i / W | 0)) >= 5);
     const addPile = i => { piles.push({ x: i % W, y: i / W | 0, v: Math.floor(R() * 3) }); reserved[i] = 1; };
     const clearAt = (i, gap) => !piles.some(p => Math.abs(p.x - i % W) + Math.abs(p.y - (i / W | 0)) < gap);
     if (wantPiles >= baseInfo.length) for (const b of baseInfo) {
@@ -398,5 +401,5 @@
     }
   }
 
-  return { generate, scenes, winterSize, solidAt, feetBlocked, TILE, hash, noise, HQ, inHQ };
+  return { generate, scenes, winterSize, solidAt, feetBlocked, inWater, TILE, hash, noise, HQ, inHQ };
 });

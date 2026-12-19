@@ -44,8 +44,12 @@ function rollDrop(cfg, luck = 0) {
 
 // ---------------------------------------------------------- 플레이어 지갑/가방
 const MAX_LV = 10;
+const GROWTH = { move: '이동 속도', hp: '최대 체력', carry: '운반 힘', throw: '투척 힘', bag: '가방 용량', luck: '행운', speed: '파는 속도', drop: '추가 드롭', interest: '이자', security: '보안' };
+const level = (inv, id) => inv?.growth?.[id] || 1;
+const bonus = (cfg, inv, id) => (level(inv, id) - 1) * (Number(cfg.growth?.[id]) || 0);
+const peak = inv => Math.max(1, ...Object.values(inv?.growth || {}));
 function newInv(cfg) {
-  return { gold: Math.round(cfg.reward.startGold || 0), bag: [], level: 1, shovelLv: 1, luck: 1, speed: 1, traps: {}, flip: null, earned: 0, ammo: {} };
+  return { gold: Math.round(cfg.reward.startGold || 0), bag: [], growth: {}, traps: {}, flip: null, earned: 0, ammo: { basic: 30 } };
 }
 function invOf(room, uid) {
   const g = room.game;
@@ -58,15 +62,15 @@ function invOf(room, uid) {
 }
 function lvRow(rows, lv) { return (rows || []).find(r => Number(r.level) === lv) || null; }
 function enchantRow(cfg, lv) { return lvRow(cfg.tables.enchants, lv) || { luck: 0, speed: 0 }; }
-function luckOf(cfg, inv) { return Number(enchantRow(cfg, inv.luck).luck) || 0; }
-function speedPctOf(cfg, inv) { return Math.min(90, Number(enchantRow(cfg, inv.speed).speed) || 0); }
+function luckOf(cfg, inv) { return Number(enchantRow(cfg, level(inv, 'luck')).luck) || 0; }
+function speedPctOf(cfg, inv) { return Math.min(90, Number(enchantRow(cfg, level(inv, 'speed')).speed) || 0); }
 function digSecOf(cfg, inv) {
-  const row = lvRow(cfg.tables.shovels, inv.shovelLv) || (cfg.tables.shovels || [])[0] || { digSec: 2 };
+  const row = lvRow(cfg.tables.shovels, 1) || { digSec: 2 };
   return Math.max(0.2, +((Number(row.digSec) || 2) * (1 - speedPctOf(cfg, inv) / 100)).toFixed(2));
 }
 
 function bagCount(inv) { return inv.bag.reduce((a, b) => a + b.n, 0); }
-function bagCap(cfg) { return Math.max(1, Number(cfg.bag && cfg.bag.capacity) || 20); }
+function bagCap(cfg, inv) { return Math.max(1, Math.floor((Number(cfg.bag?.capacity) || 20) + bonus(cfg, inv, 'bag'))); }
 function bagKey(e) { return e.kind === 'item' ? `${e.id}|${e.grade}` : e.id; }
 function itemWeight(cfg, e) {
   const t = e.kind === 'item' ? cfg.tables.items : cfg.tables.junk;
@@ -81,7 +85,8 @@ function weightTier(cfg, w) {
   const sp = [b.lightSpeed, b.normalSpeed, b.heavySpeed, b.overSpeed][i];
   return { id: TIERS[i][0], name: TIERS[i][1], speed: Math.max(10, Math.min(100, Number(sp) || 100)) / 100 };
 }
-function speedOfBag(cfg, inv) { return weightTier(cfg, bagWeight(cfg, inv)).speed; }
+function weightForTier(cfg, inv) { return bagWeight(cfg, inv) / (1 + bonus(cfg, inv, 'carry') / 100); }
+function speedOfBag(cfg, inv) { return weightTier(cfg, weightForTier(cfg, inv)).speed; }
 function addToBag(inv, drop) {
   if (drop.kind === 'empty') return false;
   const key = bagKey(drop);
@@ -137,17 +142,21 @@ function sell(room, uid, p) {
   return ok({ gold: total, count, msg: `${count}개를 팔아 ${total}G를 받았어요` });
 }
 
-function buyUpgrade(room, uid) {
-  const cfg = room.cfg, inv = invOf(room, uid);
-  if (inv.level >= MAX_LV) return no('이미 엔젤(10단계)이에요');
-  const next = lvRow(cfg.tables.upgrades, inv.level + 1);
+function buyUpgrade(room, uid, p) {
+  const cfg = room.cfg, inv = invOf(room, uid), id = p.stat;
+  if (!Object.hasOwn(GROWTH, id)) return no('강화할 분야를 골라 주세요');
+  const target = ['interest', 'security'].includes(id) ? vaultOf(room, vaultIdOf(room, uid)) : inv;
+  const lv = level(target, id);
+  if (lv >= MAX_LV) return no('이미 엔젤(10단계)이에요');
+  const next = lvRow(['luck', 'speed', 'drop'].includes(id) ? cfg.tables.shovels : cfg.tables.upgrades, lv + 1);
   if (!next) return no('다음 단계가 표에 없어요');
   const price = Number(next.price) || 0;
   if (inv.gold < price) return no(`골드가 부족해요 (${price}G 필요)`);
-  inv.gold -= price; inv.level += 1;
-  return ok({ msg: inv.level >= MAX_LV ? `엔젤 달성! 위력 ×${powerOf(cfg, inv.level).toFixed(2)}` : `캐릭터 강화 ${inv.level}단계! 위력 ×${powerOf(cfg, inv.level).toFixed(2)}` });
+  inv.gold -= price; (target.growth ||= {})[id] = lv + 1;
+  return ok({ msg: `${GROWTH[id]} ${lv + 1 === MAX_LV ? '엔젤 달성!' : `${lv + 1}단계`}` });
 }
-function powerOf(cfg, level) { return Math.pow(Number(cfg.combat.upgradeMultiplier) || 1.25, Math.max(0, level - 1)); }
+function powerOf(cfg, inv) { return 1 + bonus(cfg, inv, 'throw') / 100; }
+function buyCount(inv, p, price) { return Math.max(0, Math.min(1000, Math.floor(Number(p.n) || 1), price > 0 ? Math.floor(inv.gold / price) : 1000)); }
 
 /** 눈덩이 사기: 한 번에 표의 '개수'만큼 들어옴 */
 function buyAmmo(room, uid, p) {
@@ -155,28 +164,13 @@ function buyAmmo(room, uid, p) {
   const row = (cfg.tables.snowballs || []).find(r => r.id === String(p.id));
   if (!row) return no('없는 눈덩이예요');
   const price = Number(row.price) || 0;
-  if (!price) return no(`${josa(row.name, '은', '는')} 무한이에요`);
-  if (inv.gold < price) return no(`골드가 부족해요 (${price}G 필요)`);
-  const n = Math.max(1, Math.floor(Number(row.ammo) || 1));
-  inv.gold -= price; inv.ammo[row.id] = (inv.ammo[row.id] || 0) + n;
+  const packs = buyCount(inv, p, price);
+  if (!packs) return no(`골드가 부족해요 (${price}G 필요)`);
+  const n = packs * Math.max(1, Math.floor(Number(row.ammo) || 1));
+  inv.gold -= price * packs; inv.ammo[row.id] = (inv.ammo[row.id] || 0) + n;
   return ok({ msg: `${row.name} ${n}개를 샀어요` });
 }
 
-/** 삽 강화: 한 단계 올리면서 행운이나 속도 중 하나를 1단계 올림 */
-function buyShovel(room, uid, p) {
-  const cfg = room.cfg, inv = invOf(room, uid);
-  const stat = p.stat === 'speed' ? 'speed' : p.stat === 'luck' ? 'luck' : null;
-  if (!stat) return no('행운과 속도 중 하나를 골라 주세요');
-  if (inv.shovelLv >= MAX_LV) return no('삽이 이미 10단계예요');
-  if (inv[stat] >= MAX_LV) return no(`${stat === 'luck' ? '행운' : '속도'}은 이미 엔젤이에요. 다른 쪽을 골라 주세요`);
-  const next = lvRow(cfg.tables.shovels, inv.shovelLv + 1);
-  if (!next) return no('다음 단계가 표에 없어요');
-  const price = Number(next.price) || 0;
-  if (inv.gold < price) return no(`골드가 부족해요 (${price}G 필요)`);
-  inv.gold -= price; inv.shovelLv += 1; inv[stat] += 1;
-  const nm = stat === 'luck' ? '행운' : '속도';
-  return ok({ msg: inv[stat] >= MAX_LV ? `삽 ${inv.shovelLv}단계 · ${nm} 엔젤 달성!` : `삽 ${inv.shovelLv}단계 · ${nm} ${inv[stat]}단계` });
-}
 
 /** 덫 사기 (소모품 표의 trap_ 줄) */
 function trapRows(cfg) { return (cfg.tables.consumables || []).filter(r => String(r.id).startsWith('trap_')); }
@@ -185,9 +179,10 @@ function buyTrap(room, uid, p) {
   const row = trapRows(cfg).find(r => r.id === String(p.id));
   if (!row) return no('없는 덫이에요');
   const price = Number(row.price) || 0;
-  if (inv.gold < price) return no(`골드가 부족해요 (${price}G 필요)`);
-  inv.gold -= price; inv.traps[row.id] = (inv.traps[row.id] || 0) + 1;
-  return ok({ msg: `${josa(row.name, '을', '를')} 샀어요. 채집·전투 시간에 T 키로 깔 수 있어요` });
+  const n = buyCount(inv, p, price);
+  if (!n) return no(`골드가 부족해요 (${price}G 필요)`);
+  inv.gold -= price * n; inv.traps[row.id] = (inv.traps[row.id] || 0) + n;
+  return ok({ msg: `${row.name} ${n}개를 샀어요` });
 }
 
 // ---------------------------------------------------------- 동전 뒤집기
@@ -201,7 +196,7 @@ function flipStart(room, uid, p) {
     inv.flip = { stake: 0, pot: Math.round(cf.couponStake), streak: 0, coupon: true };
     return ok();
   }
-  const stake = Math.floor(Number(p.stake) || 0);
+  const stake = Math.min(inv.gold, Math.floor(Number(p.stake) || 0));
   if (stake < cf.minBet) return no(`판돈은 최소 ${cf.minBet}G예요`);
   if (stake > inv.gold) return no('가진 골드보다 많이 걸 수 없어요');
   inv.gold -= stake;
@@ -242,7 +237,7 @@ function vaultLog(v, text) { v.log.unshift({ at: Date.now(), text }); if (v.log.
 
 function deposit(room, uid, p) {
   const inv = invOf(room, uid), pl = room.players.get(uid);
-  const amt = p.all ? inv.gold : Math.floor(Number(p.amount) || 0);
+  const amt = p.all ? inv.gold : Math.min(inv.gold, Math.floor(Number(p.amount) || 0));
   if (amt <= 0) return no('넣을 금액을 적어 주세요');
   if (amt > inv.gold) return no('가진 골드보다 많이 넣을 수 없어요');
   const v = vaultOf(room, vaultIdOf(room, uid));
@@ -253,7 +248,7 @@ function deposit(room, uid, p) {
 function withdraw(room, uid, p, done) {
   const inv = invOf(room, uid), pl = room.players.get(uid);
   const v = vaultOf(room, vaultIdOf(room, uid));
-  const amt = p.all ? v.gold - v.pending : Math.floor(Number(p.amount) || 0);
+  const amt = p.all ? v.gold - v.pending : Math.min(v.gold - v.pending, Math.floor(Number(p.amount) || 0));
   if (amt <= 0) return no('꺼낼 금액을 적어 주세요');
   if (amt > v.gold - v.pending) return no('금고에 그만큼 없어요');
   const delay = Number(room.cfg.vault.withdrawDelaySec) || 0;
@@ -299,8 +294,8 @@ function carryOver(room) {
   for (const [uid, inv] of g.inv) {
     const fresh = newInv(cfg);
     if (!Number(c.gold)) { inv.gold = fresh.gold; }
-    if (!Number(c.upgrade)) inv.level = 1;
-    if (!Number(c.shovel)) { inv.shovelLv = 1; inv.luck = 1; inv.speed = 1; }
+    if (!Number(c.upgrade)) for (const id of ['move', 'hp', 'carry', 'throw', 'bag']) delete inv.growth[id];
+    if (!Number(c.shovel)) for (const id of ['luck', 'speed', 'drop']) delete inv.growth[id];
     if (!Number(c.bag)) inv.bag = [];
     if (!Number(c.ammo)) { inv.ammo = {}; inv.traps = {}; }
     inv.flip = null;
@@ -336,10 +331,13 @@ function autoDeposit(room) {
   }
 }
 /** 다음 라운드 시작 때: 금고에 이자. 팀 금고 이자는 기록상 팀원끼리 나눔 */
+const interestPct = (cfg, vault) => (Number(cfg.vault.interestPct) || 0) + bonus(cfg, vault, 'interest');
+function vaultView(cfg, v) { return { gold: v.gold, pending: v.pending, nextInterest: Math.floor(v.gold * interestPct(cfg, v) / 100), capacity: cfg.vault.capacity || 5000 }; }
 function applyInterest(room) {
-  const pct = Number(room.cfg.vault.interestPct) || 0, g = room.game, out = {};
-  if (pct <= 0 || !g.vaults) return out;
+  const g = room.game, out = {};
+  if (!g.vaults) return out;
   for (const [id, v] of Object.entries(g.vaults)) {
+    const pct = interestPct(room.cfg, v);
     const add = Math.floor(v.gold * pct / 100); if (add <= 0) continue;
     v.gold += add; vaultLog(v, `이자 ${pct}% +${add}G`); out[id] = add;
     const us = [...room.players.keys()].filter(u => vaultIdOf(room, u) === id);
@@ -356,20 +354,20 @@ function meView(room, uid) {
     ? [...room.players.values()].filter(p => p.team === vid).map(p => ({ name: p.username, gold: invOf(room, p.userId).gold, me: p.userId === uid }))
     : [];
   return {
-    gold: inv.gold, earned: inv.earned, bagCap: bagCap(cfg),
+    gold: inv.gold, earned: inv.earned, bagCap: bagCap(cfg, inv), unlimited: !!room.game.unlimited?.has(uid),
     bag: inv.bag.map(b => ({ ...b, price: unitPrice(cfg, b, false), w: itemWeight(cfg, b), coupon: junkEffect(cfg, b.id) === 'coupon' })),
-    weight: +bagWeight(cfg, inv).toFixed(1), tier: weightTier(cfg, bagWeight(cfg, inv)), bagValue: bagValue(cfg, inv),
-    shovelLv: inv.shovelLv, luck: inv.luck, speed: inv.speed, luckPct: luckOf(cfg, inv), speedPct: speedPctOf(cfg, inv), digSec: digSecOf(cfg, inv),
+    weight: +bagWeight(cfg, inv).toFixed(1), tier: weightTier(cfg, weightForTier(cfg, inv)), bagValue: bagValue(cfg, inv),
+    growth: { ...inv.growth, ...v.growth }, luckPct: luckOf(cfg, inv), speedPct: speedPctOf(cfg, inv), digSec: digSecOf(cfg, inv),
     traps: inv.traps, trapsPlaced: (room.game.traps || []).filter(t => t.owner === uid).length,
-    level: inv.level, power: +powerOf(cfg, inv.level).toFixed(3),
+    level: Math.max(peak(inv), peak(v)), power: +powerOf(cfg, inv).toFixed(3),
     flip: inv.flip, ammo: inv.ammo,
-    vault: { gold: v.gold, pending: v.pending, log: v.log, team: room.settings.mode === 'team' },
+    vault: { ...vaultView(cfg, v), log: v.log, team: room.settings.mode === 'team' },
     mates
   };
 }
 
 module.exports = {
   rollDrop, newInv, bagCount, bagCap, invOf, digSecOf, luckOf, addToBag, gradeOf, powerOf, unitPrice, bagWeight, weightTier, speedOfBag, bagValue, trapRows, vaultIdOf,
-  sell, buyUpgrade, buyShovel, buyAmmo, buyTrap, loseUnsold, autoDeposit, applyInterest, flipStart, flipGuess, flipCash, settleFlips, deposit, withdraw, meView,
+  sell, buyUpgrade, buyAmmo, buyTrap, loseUnsold, autoDeposit, applyInterest, flipStart, flipGuess, flipCash, settleFlips, deposit, withdraw, meView, GROWTH, level, bonus, peak, vaultView, interestPct,
   addStat, statOf, payShare, carryOver, vaultOf, vaultLog, blankStat
 };

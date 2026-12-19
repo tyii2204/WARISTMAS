@@ -51,6 +51,14 @@ CREATE TABLE IF NOT EXISTS presets (
   data TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  username TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS feedback_user_date ON feedback(user_id, created_at);
 `);
 
 module.exports = { db, DATA_DIR };

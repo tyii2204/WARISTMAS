@@ -5,19 +5,20 @@
     precision highp float;
     varying vec2 uv;
     uniform sampler2D ground, shadows, tiles;
-    uniform vec2 size, camera, mapSize, ray;
+    uniform vec2 size, camera, mapSize, ray, focal;
     uniform float time, dusk, daylight;
     float seed(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     void main(){
       vec2 px=uv*size, p=px+camera;
-      vec2 edge=abs(uv-.5)*2.;
       vec3 base=texture2D(ground,uv).rgb;
-      // Imperceptibly soften only the peripheral ground, never units or text.
-      float focus=smoothstep(.79,1.,max(edge.x,edge.y))*.13;
-      vec2 d=1./size;
+      vec2 delta=(uv-focal)*vec2(size.x/size.y,1.);
+      float focus=smoothstep(.23,.77,length(delta));
+      vec2 d=(1.+focus*2.1)/size;
       vec3 fringe=(texture2D(ground,uv+vec2(d.x,0.)).rgb+texture2D(ground,uv-vec2(d.x,0.)).rgb
-        +texture2D(ground,uv+vec2(0.,d.y)).rgb+texture2D(ground,uv-vec2(0.,d.y)).rgb)*.25;
-      base=mix(base,fringe,focus);
+        +texture2D(ground,uv+vec2(0.,d.y)).rgb+texture2D(ground,uv-vec2(0.,d.y)).rgb
+        +texture2D(ground,uv+d*.65).rgb+texture2D(ground,uv-d*.65).rgb
+        +texture2D(ground,uv+vec2(d.x,-d.y)*.65).rgb+texture2D(ground,uv+vec2(-d.x,d.y)*.65).rgb)*.125;
+      base=mix(base,fringe,focus*.8);
       vec2 material=texture2D(tiles,p/mapSize).rg;
       float shadow=texture2D(shadows,uv).a;
       float light=1.-shadow*.76;
@@ -31,11 +32,11 @@
       float shaft=smoothstep(.27,1.46,band)*light*(1.-blocked*.135);
       float radial=exp(-length(vec2(uv.x-.48+ray.x*.48,uv.y+.27))*1.55);
       vec3 glow=mix(vec3(1.,.78,.55),vec3(1.,.50,.25),dusk);
-      vec3 grade=mix(vec3(1.03,1.01,1.),vec3(1.05,.92,.88),dusk*.65);
+      vec3 grade=mix(vec3(1.03,1.01,1.),vec3(1.08,.92,.82),dusk*.77);
       float glitter=seed(floor(p));
       float wink=pow(max(0.,sin(time*2.1+glitter*800.)),12.);
       float spark=step(.990,glitter)*wink*material.g*light;
-      vec3 day=base*grade + glow*(1.-base)*(.20*radial+.28*shaft)+vec3(.25,.24,.22)*spark;
+      vec3 day=base*grade + glow*(1.-base)*(.26*radial+.42*shaft)+vec3(.25,.24,.22)*spark;
       day=mix(day,day+glow*(1.-day)*radial*.19,material.r);
       gl_FragColor=vec4(mix(base,day,daylight),1.);
     }`;
@@ -58,7 +59,7 @@
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-    const u = Object.fromEntries(['size', 'camera', 'mapSize', 'ray', 'time', 'dusk', 'daylight'].map(k => [k, gl.getUniformLocation(program, k)]));
+    const u = Object.fromEntries(['size', 'camera', 'mapSize', 'ray', 'focal', 'time', 'dusk', 'daylight'].map(k => [k, gl.getUniformLocation(program, k)]));
     for (const [i, name] of ['ground', 'shadows', 'tiles'].entries()) {
       gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -69,7 +70,7 @@
     }
     let tiles;
     function upload(i, pixels) { gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pixels); }
-    return function shade(ctx, image, shadow, map, cx, cy, sun, time) {
+    return function shade(ctx, image, shadow, map, cx, cy, sun, time, fx = .5, fy = .5) {
       if (gl.isContextLost()) return false;
       if (tiles !== map) { upload(2, map); tiles = map; }
       if (canvas.width !== image.width || canvas.height !== image.height) { canvas.width = image.width; canvas.height = image.height; gl.viewport(0, 0, canvas.width, canvas.height); }
@@ -77,6 +78,7 @@
       upload(0, image); upload(1, shadow);
       gl.uniform2f(u.size, canvas.width, canvas.height); gl.uniform2f(u.camera, cx, cy);
       gl.uniform2f(u.mapSize, map.width * 16, map.height * 16);
+      gl.uniform2f(u.focal, fx, fy);
       const l = Math.hypot(sun?.x || 0, sun?.y || 1);
       gl.uniform2f(u.ray, (sun?.x || 0) / l, (sun?.y || 1) / l);
       gl.uniform1f(u.time, time % 2048); gl.uniform1f(u.dusk, sun?.dusk || 0);
@@ -134,10 +136,31 @@
     if (!any) return;
     ctx.save(); ctx.clip(path); ctx.globalCompositeOperation = 'screen';
     for (const [x, y, color, r] of nearby) {
-      ctx.globalAlpha = (night ? .44 : .29) * (.91 + Math.sin(t * 3 + x) * .075);
+      ctx.globalAlpha = (night ? .59 : .40) * (.91 + Math.sin(t * 3 + x) * .075);
       ctx.drawImage(Art.lightSprite(color, r), x - r * .59, y - r * .07, r * 1.18, r * 1.55);
     }
     ctx.restore();
   }
-  window.WinterLight = { make, materials, scenery, reflections };
+  const softened = new WeakMap();
+  function softSprite(image, d) {
+    const tier = d > .66 ? 3 : d > .46 ? 2 : d >= .29 ? 1 : 0;
+    if (!tier) return null;
+    let variants = softened.get(image);
+    if (!variants) { variants = []; softened.set(image, variants); }
+    if (variants[tier]) return variants[tier];
+    const canvas = Art.mk(image.width + 8, image.height + 8), ctx = canvas.getContext('2d');
+    if (typeof ctx.filter === 'string') {
+      ctx.filter = `blur(${[0, .5, .95, 1.45][tier]}px)`;
+      ctx.drawImage(image, 4, 4);
+    } else {
+      ctx.globalAlpha = .34 + (3 - tier) * .12;
+      ctx.drawImage(image, 4, 4);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (1 - ctx.globalAlpha) / 4;
+      const step = tier === 3 ? 2 : 1;
+      for (const [dx, dy] of [[step, 0], [-step, 0], [0, step], [0, -step]]) ctx.drawImage(image, 4 + dx, 4 + dy);
+    }
+    return (variants[tier] = canvas);
+  }
+  window.WinterLight = { make, materials, scenery, reflections, softSprite };
 })();
