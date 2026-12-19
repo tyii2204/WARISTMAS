@@ -34,4 +34,9 @@ const award = db.transaction((matchId, players) => {
   for (const p of players) if (addMatch.run(matchId, p.uid).changes) addXp.run(p.uid, Math.max(0, Math.round(p.score) || 0));
 });
 
-module.exports = { get, save, award, removeAdminTitle };
+const MAX_LEVEL = 1000000;
+function setLevel(userId, level) {
+  db.prepare('INSERT INTO profiles (user_id, xp) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET xp = excluded.xp').run(userId, (level - 1) * 100);
+}
+
+module.exports = { get, save, award, removeAdminTitle, setLevel, MAX_LEVEL };

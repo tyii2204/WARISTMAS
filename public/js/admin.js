@@ -85,12 +85,12 @@
   function renderSettings() {
     $('#settings-grid').innerHTML = Object.entries(draft.settings).map(([sk, sec]) => `
       <div class="set-card glass"><h4>${esc(sec.label)}</h4>${sk === 'layout' ? '<div id="layout-editor"></div>' : ''}
-        ${Object.entries(sec.items).map(([ik, it]) => `
+        ${sk === 'layout' ? '<details><summary>숫자로 위치 조정</summary>' : ''}${Object.entries(sec.items).map(([ik, it]) => `
           <div class="set-row">
             <label for="s-${sk}-${ik}">${esc(it.label)} ${it.type === 'text' ? '' : `<span class="range">(${it.min}~${it.max}${it.unit ? ' ' + esc(it.unit) : ''})</span>`}</label>
             <input id="s-${sk}-${ik}" ${it.type === 'text' ? 'type="text" maxlength="100"' : `type="number" step="${it.step}" min="${it.min}" max="${it.max}"`} value="${esc(it.value)}" data-sk="${sk}" data-ik="${ik}">
             ${it.desc ? `<div class="desc">${esc(it.desc)}</div>` : ''}
-          </div>`).join('')}
+          </div>`).join('')}${sk === 'layout' ? '</details>' : ''}
       </div>`).join('');
     $$('#settings-grid input').forEach(inp => inp.addEventListener('input', () => {
       const it = draft.settings[inp.dataset.sk].items[inp.dataset.ik];
@@ -100,28 +100,7 @@
       inp.classList.toggle('changed', v !== saved.settings[inp.dataset.sk].items[inp.dataset.ik].value);
       updateSavebar();
     }));
-    renderLayoutEditor();
-  }
-
-  function renderLayoutEditor() {
-    const editor = $('#layout-editor'); if (!editor) return;
-    const pieces = { team: ['팀원', 2, 4], snow: ['눈사람', 50, 14], feed: ['킬로그', 98, 29], notice: ['전투 알림', 50, 35], damage: ['눈사람 피해', 50, 73], chat: ['채팅', 2, 95], toolbar: ['도구', 50, 98], action: ['행동', 98, 98] };
-    editor.innerHTML = `<div class="layout-controls"><label>화면 <select id="layout-device"><option value="desktop">데스크톱</option><option value="touch">터치</option></select></label><label>옮길 항목 <select id="layout-piece">${Object.entries(pieces).map(([k, [name]]) => `<option value="${k}">${name}</option>`).join('')}</select></label><button type="button" id="layout-reset">이 화면 기본값</button></div><p>항목을 고른 다음 그림에서 위치를 눌러요. 키보드로는 아래의 위치 숫자를 바꿀 수 있어요.</p><div class="layout-map" id="layout-map" aria-hidden="true"></div>`;
-    const mode = $('#layout-device'), selected = $('#layout-piece'), map = $('#layout-map');
-    const input = (key, axis) => $(`#s-layout-${mode.value}_${key}${axis}`);
-    const set = (key, axis, n) => { const el = input(key, axis); el.value = n; el.dispatchEvent(new Event('input')); };
-    const draw = () => { map.innerHTML = Object.entries(pieces).map(([key, [name, dx, dy]]) => {
-      if (mode.value === 'touch') { if (key === 'chat') [dx, dy] = [50, 77]; else if (key === 'team') dy = 14; }
-      let x = Number(input(key, 'X').value), y = Number(input(key, 'Y').value);
-      if (!Number.isFinite(x) || x < 0) x = dx; if (!Number.isFinite(y) || y < 0) y = dy;
-      x = Math.min(100, x); y = Math.min(100, y);
-      return `<span class="${selected.value === key ? 'selected' : ''}" style="left:${x}%;top:${y}%;translate:-${x}% -${y}%">${name}</span>`;
-    }).join(''); };
-    map.addEventListener('click', e => { const r = map.getBoundingClientRect(); set(selected.value, 'X', Math.round((e.clientX - r.left) / r.width * 100)); set(selected.value, 'Y', Math.round((e.clientY - r.top) / r.height * 100)); draw(); });
-    $('#layout-reset').addEventListener('click', () => { for (const key of Object.keys(pieces)) for (const axis of ['X', 'Y']) set(key, axis, -1); draw(); });
-    [mode, selected].forEach(el => el.addEventListener('change', draw));
-    $$('[data-sk="layout"]').forEach(el => el.addEventListener('input', draw));
-    draw();
+    LayoutEditor.mount($('#layout-editor'));
   }
 
   // ---------------------------------------------------------- 아이템 표
@@ -284,7 +263,7 @@
     $('#user-count').textContent = `${list.length}명${q ? ` / 전체 ${users.length}명` : ''}`;
     $('#user-list').innerHTML = '<tr><th>ID</th><th>이름</th><th>권한</th><th>가입</th><th></th></tr>' + (list.length ? list.map(u => `<tr>
       <td class="muted">${u.id}</td><td>${esc(u.displayName)}${u.displayName !== u.username ? ` <span class="muted small">(${esc(u.username)})</span>` : ''}${u.id === meId ? ' <span class="muted small">(나)</span>' : ''}</td>
-      <td>${u.isAdmin ? '<span class="chip team">어드민</span>' : '일반'}${u.env ? ' <span class="chip">환경 변수</span>' : ''}</td><td class="muted">${fmtDate(u.createdAt)}</td>
+      <td>${u.isAdmin ? '<span class="chip team">어드민</span>' : '일반'}${u.env ? ' <span class="chip">환경 변수</span>' : ''} <span class="chip">Lv. ${u.level}</span></td><td class="muted">${fmtDate(u.createdAt)}</td>
       <td style="text-align:right"><button class="btn btn-glass" data-edit="${u.id}">편집</button></td></tr>`).join('')
       : '<tr><td colspan="5" class="muted">찾는 계정이 없어요</td></tr>');
     $$('[data-edit]').forEach(b => b.addEventListener('click', () => openUser(users.find(u => u.id === Number(b.dataset.edit)))));
@@ -295,11 +274,12 @@
     $('#user-dlg-title').textContent = u ? `계정 편집 · ${u.username}` : '새 계정 만들기';
     $('#u-name').value = u ? u.username : ''; $('#u-pw').value = ''; $('#u-admin').checked = !!(u && u.isAdmin);
     $('#u-nickname').value = u?.displayName || '';
-    for (const el of [$('#u-nickname'), $('#u-nickname-label')]) el.classList.toggle('hidden', !u);
+    $('#u-level').value = u?.level || 1; $('#u-level').required = !!u;
+    for (const el of [$('#u-nickname'), $('#u-nickname-label'), $('#u-level'), $('#u-level-label')]) el.classList.toggle('hidden', !u);
     $('#u-pw-hint').textContent = u ? '(바꿀 때만 입력, 4~64자)' : '(4~64자)';
-    $('#u-name').disabled = !!u; $('#u-pw').disabled = lock; $('#u-admin').disabled = lock || (self && u.isAdmin);
+    $('#u-name').disabled = lock; $('#u-pw').disabled = lock; $('#u-admin').disabled = lock || (self && u.isAdmin);
     $('#u-del').classList.toggle('hidden', !u || lock || self);
-    $('#u-note').textContent = lock ? '표시 닉네임만 바꿀 수 있어요. 로그인 정보는 설정에서 바꿔 주세요.' : u ? '닉네임을 바꿔도 로그인 이름은 그대로예요. 비밀번호를 초기화하면 기존 로그인이 풀려요.' : '';
+    $('#u-note').textContent = lock ? '표시 닉네임과 레벨을 바꿀 수 있어요. 로그인 정보와 권한은 보호돼요.' : u ? '레벨을 바꾸면 외형 해금 조건이 다시 적용돼요. 비밀번호를 바꾸면 기존 로그인이 풀려요.' : '';
     $('#u-err').textContent = '';
     $('#user-dlg').showModal(); (u ? $('#u-nickname') : $('#u-name')).focus();
   }
@@ -314,7 +294,7 @@
       const x = await api('/admin/users', { username: name, password: pw, isAdmin: adm }); if (!x.ok) return fail(x);
       toast(`${name} 계정을 만들었어요`);
     } else {
-      const x = await api(`/admin/users/${u.id}/edit`, { displayName: $('#u-nickname').value, password: pw, isAdmin: adm }); if (!x.ok) return fail(x);
+      const x = await api(`/admin/users/${u.id}/edit`, { username: name, displayName: $('#u-nickname').value, level: Number($('#u-level').value), password: pw, isAdmin: adm }); if (!x.ok) return fail(x);
       toast('계정을 저장했어요');
     }
     $('#user-dlg').close(); loadUsers();

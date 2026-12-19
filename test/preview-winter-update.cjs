@@ -10,6 +10,7 @@ const defaults = structuredClone(conf.getConfig());
 defaults.settings.boss.items.chance.value = 0;
 defaults.settings.phase.items.tiebreakSec.value = 0;
 defaults.settings.gather.items.lossMaxPct.value = 0;
+defaults.settings.vault.items.alarmDelay.value = .5;
 conf.saveConfig(defaults, 'QA');
 let room;
 Game.create = (r, ...args) => { room = r; return create(r, ...args); };
@@ -46,7 +47,7 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     await Promise.all([a, b].map(async p => {
       p.setDefaultTimeout(10000); p.on('pageerror', e => errors.push(e.message));
       await p.goto(base); await p.locator('#btn-start').click(); await p.waitForFunction(() => WGame.G.socket?.connected);
-      await p.evaluate(() => { window.qaSounds = []; const play = Sfx.play; Sfx.play = (name, opt) => { window.qaSounds.push([name, opt]); play(name, opt); }; });
+      await p.evaluate(() => { window.qaSounds = []; const play = Sfx.play, siren = Sfx.setSiren; Sfx.play = (name, opt) => { window.qaSounds.push([name, opt]); play(name, opt); }; Sfx.setSiren = on => { window.qaSiren = on; siren(on); }; });
     }));
     const cr = await emit(a, 'room:create', { name: '겨울 전투 QA', mode: 'solo', rounds: 3, gatherSec: 90, battleSec: 75 });
     assert.ok(cr.ok && (await emit(b, 'room:join', { roomId: cr.roomId })).ok);
@@ -80,7 +81,15 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     await b.locator('#game-chat-input').fill('경기 채팅 확인'); await b.locator('#game-chat-form button').click();
     await a.locator('#game-chat-log').getByText('경기 채팅 확인', { exact: false }).waitFor();
     await b.locator('#game-emotes summary').click(); await b.locator('#emote-options button').first().click();
-    await a.waitForFunction(uid => WGame.G.emotes?.[uid]?.emoji === '😎', idb);
+    await a.waitForFunction(uid => WGame.G.emotes?.[uid]?.emoji === '❤️', idb);
+    assert.equal(await b.locator('#emote-options button').count(), 5);
+    await b.locator('#btn-prepare-shop').click(); await b.locator('[data-stab=trap]').click();
+    await b.locator('.trap-shop-row').first().waitFor();
+    assert.ok(await b.locator('.trap-shop-row').evaluateAll(rows => rows.every(r => {
+      const label = r.querySelector('.si'), buy = r.querySelector('.pack-buttons');
+      return label.clientWidth > 100 && buy.getBoundingClientRect().top >= label.getBoundingClientRect().bottom && buy.scrollWidth <= buy.clientWidth + 1;
+    })));
+    await b.keyboard.press('e'); await b.locator('#modal-shop').waitFor({ state: 'hidden' });
     await a.waitForFunction(() => WGame.insideHQ() && WGame.nearInfo()?.kind === 'shop');
     await a.locator('#btn-prepare-shop').click(); await a.locator('#modal-shop:not(.hidden)').waitFor(); await a.locator('#shop-sellall:enabled').waitFor(); await a.keyboard.press('Space');
     await a.getByText(/3개를 팔아 .*G를 받았어요/).waitFor(); assert.equal(Eco.bagCount(Eco.invOf(room, ida)), 0);
@@ -101,16 +110,21 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     await b.screenshot({ path: '/tmp/opencode/waristmas-battle-landscape.png' });
     await b.setViewportSize({ width: 559, height: 618 });
     const own = w.bases.find(c => c.id === 'p' + ida), targetVault = g.lootable['p' + idb];
-    Eco.vaultOf(room, 'p' + idb).gold = 400;
+    const rivalVault = Eco.vaultOf(room, 'p' + idb); rivalVault.gold = 400; rivalVault.growth = { security: 4 };
     Object.assign(sa(), { x: targetVault.x, y: targetVault.y + 16 });
+    await a.locator('#hud-snow').getByText('금고 400G', { exact: true }).waitFor();
     const tally = page => page.evaluate(id => WGame.G.scores.find(row => row[0] === id)?.[1], 'p' + ida);
     const seenScore = await tally(a);
     assert.ok((await emit(a, 'game:act', { name: 'loot' })).ok);
     sa().loot.endsAt = 0;
     await a.locator('#cargo-hud').waitFor();
     assert.equal(await tally(a), seenScore, 'picking up loot is not a scored delivery');
+    await b.locator('#vault-alert').getByText('금고 털림!', { exact: true }).waitFor();
+    assert.equal(await a.locator('#vault-alert').textContent(), '');
+    await a.waitForFunction(() => window.qaSiren === true);
     const delivery = sa().cargo.amount;
     Object.assign(sa(), { x: own.x * 16 + 8, y: own.y * 16 + 12 });
+    await a.waitForFunction(() => window.qaSiren === false);
     await a.waitForFunction(([id, score]) => WGame.G.scores.find(row => row[0] === id)?.[1] === score,
       ['p' + ida, seenScore + Math.round(room.cfg.score.loot + delivery * room.cfg.score.lootGold)]);
     Object.assign(sa(), spot); const ai = Eco.invOf(room, ida); ai.ammo.basic = 0;
@@ -132,16 +146,19 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     await b.locator('#snow-damage progress').waitFor();
     sb().respawnAt = Date.now(); await b.locator('#dead-overlay').waitFor({ state: 'hidden' });
     assert.ok((await emit(a, 'admin:skipPhase')).ok); await phase(a, 'result');
-    await a.locator('#round-income').waitFor();
-    const total = await a.locator('#round-income-total').textContent();
-    await a.waitForFunction(total => document.querySelector('#round-income-value').textContent === total, total);
-    const count = await a.evaluate(() => qaSounds.filter(([n]) => n === 'cashout').length);
-    assert.equal(count, Math.ceil(Number(total.replace(/\D/g, '')) / 50));
+    await a.locator('#result-team-section').waitFor();
+    assert.equal(await a.locator('#result-personal-section').isVisible(), false);
+    await a.waitForFunction(() => qaSounds.some(([name]) => name === 'goldCount'));
     await a.locator('.round-team:not(.hidden)').first().waitFor();
     assert.equal(await a.locator('.round-team:not(.hidden)').count(), 1);
     await a.locator('#btn-result-skip').click();
     assert.equal(await a.locator('.round-totals:not(.hidden)').count(), 2);
+    const shown = await a.locator('.round-gold strong').allTextContents();
+    assert.deepEqual(shown, g.results[0].ranking.map(t => `${t.earned.toLocaleString('ko-KR')}G`));
     await a.screenshot({ path: '/tmp/opencode/winter22-income.png' });
+    await a.locator('#btn-result-personal').click(); await b.locator('#btn-result-personal').click();
+    await a.locator('#result-personal-section .mvp-card.worst').waitFor();
+    assert.equal(await a.locator('#result-team-section').isVisible(), false);
     await a.locator('#btn-result-next').click(); assert.equal(g.phase, 'result');
     await b.locator('#btn-result-next').click(); await phase(a, 'gather'); assert.equal(g.round, 2);
     assert.equal(Eco.statOf(room, ida).support, g.results[0].ranking.find(t => t.id === 'p' + ida).support);
@@ -151,11 +168,12 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
         assert.ok((await emit(a, 'admin:skipPhase')).ok); await phase(a, name);
       }
       if (round === 2) {
+        await a.locator('#btn-result-personal').click(); await b.locator('#btn-result-personal').click();
         await a.locator('#btn-result-next').click(); await b.locator('#btn-result-next').click();
         await phase(a, 'gather'); assert.equal(g.round, 3);
       }
     }
-    assert.ok(await a.locator('#btn-result-next').isEnabled());
+    await a.locator('#btn-result-personal').click(); assert.ok(await a.locator('#btn-result-next').isEnabled());
     await a.locator('#btn-result-next').click();
     await a.locator('#result-title').getByText('겨울 원정대 시상식', { exact: true }).waitFor().catch(e => { throw new Error(`Final view: ${g.phase}, ${errors.join(', ')}`, { cause: e }); });
     assert.equal(await a.locator('.award-rounds span').count(), 6);
@@ -164,6 +182,6 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     await a.reload(); await a.locator('#main-xp').getByText(`Lv. ${Profile.get(ida).level}`, { exact: true }).waitFor();
     assert.equal(Profile.get(ida).xp, Math.round(xp));
     assert.deepEqual(errors, []);
-    console.log('admin settings persist; tackle, pickups, shop, refill, frost, respawn, 50G cashout and official-match XP verified');
+    console.log('admin settings persist; tackle, pickups, shop, refill, frost, respawn, team settlement, personal awards and official-match XP verified');
   } finally { await browser.close(); }
 })().then(() => process.exit(0), e => { console.error(e); process.exit(1); });

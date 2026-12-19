@@ -77,8 +77,10 @@
 
   // ---------------------------------------------------------- 효과음
   const SFX = {
+    goldCount: (t) => { tone('triangle', 460, t, .055, .15, null, 360); noise(t, .035, .1, 'bandpass', 880); },
+    vaultAlarm: (t) => arp(['G5', 'D5', 'G5'], t, .14, .22, .15),
     click: (t) => tone('square', 880, t, 0.05, 0.05),
-    settlement: (t) => { tone('triangle', 120, t, .19, .14, null, 57); noise(t, .075, .12, 'lowpass', 760); },
+    settlement: (t) => { bell(780, t, .11, .11); bell(1040, t + .044, .13, .06); },
     dig: (t) => { noise(t, 0.09, 0.35, 'lowpass', 900); noise(t + 0.12, 0.08, 0.25, 'lowpass', 700); },
     dug: (t, o) => { const lv = Math.max(0, Math.min(4, (o && o.level) || 0)); arp(['C6', 'E6', 'G6', 'C7', 'E7'].slice(0, 2 + lv), t, 0.07, 0.5, 0.18); jingle(t, 0.08); },
     empty: (t) => tone('triangle', 330, t, 0.18, 0.12, null, 220),
@@ -139,6 +141,23 @@
     if (nowMs - (lastPlay[name] ?? -Infinity) < (opt?.count ? 12 : 45)) return;
     lastPlay[name] = nowMs;
     fn(ac.currentTime + 0.01, opt || {});
+  }
+
+  let sirenWanted = false, siren = null;
+  function setSiren(on) {
+    sirenWanted = on;
+    const audible = on && (S.mode === 'battle' || S.mode === 'duel') && S.sfx && S.adminSfx && !S.muted && ac?.state === 'running';
+    if (!audible && siren) {
+      const t = ac.currentTime;
+      siren.g.gain.setTargetAtTime(0, t, .025);
+      siren.osc.stop(t + .1); siren.lfo.stop(t + .1); siren = null;
+    } else if (audible && !siren) {
+      const osc = ac.createOscillator(), lfo = ac.createOscillator(), sweep = ac.createGain(), g = ac.createGain();
+      osc.type = 'triangle'; osc.frequency.value = 410; lfo.frequency.value = .52; sweep.gain.value = 115;
+      lfo.connect(sweep).connect(osc.frequency); osc.connect(g).connect(sfxBus);
+      g.gain.value = 0; g.gain.setTargetAtTime(.11, ac.currentTime, .04); lfo.start(); osc.start();
+      siren = { osc, lfo, g };
+    }
   }
 
   // ---------------------------------------------------------- 배경음악: 징글벨 후렴
@@ -204,19 +223,21 @@
   function setMode(m) {
     if (S.mode === m) return;
     S.mode = m;
+    setSiren(m === 'battle' && sirenWanted);
     if (!musicOn()) return stopMusic();
     if (mTimer) stopMusic();
     startMusic();
   }
 
   function apply() {
+    setSiren(sirenWanted);
     if (master) master.gain.setTargetAtTime(vol(), ac.currentTime, 0.05);
     if (musicOn()) startMusic(); else stopMusic();
     save();
     if (window.Sfx.onChange) window.Sfx.onChange();
   }
   window.Sfx = {
-    S, play, setMode, unlock, SFX_NAMES: Object.keys(SFX), SONG_BEATS,
+    S, play, setMode, setSiren, unlock, SFX_NAMES: Object.keys(SFX), SONG_BEATS,
     setVolume(v) { S.volume = Math.max(0, Math.min(100, Math.round(v))); if (S.volume > 0) S.muted = false; apply(); },
     toggleMute() { S.muted = !S.muted; apply(); return S.muted; },
     setMusic(on) { S.music = !!on; apply(); },

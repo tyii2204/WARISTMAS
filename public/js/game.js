@@ -105,6 +105,7 @@
     G.balls = (s.b || []).map(([id, x, y, type, dx, dy, sp, left, owner, rage]) => ({ id, x, y, type, dx, dy, sp, left, owner, rage, t0: rt }));
     G.bm = s.me || null; G.boss = s.boss || null; G.dummies = s.dummies || []; G.dummyLocked = s.tb || s.lw;
     G.vaultLooks = s.vaultLooks;
+    G.keepers = s.keepers || []; G.alarms = s.alarms || []; G.alarmReceivedAt = rt;
     if ((G.charge || G.aimTouch || G.mouseDown) && (G.bm?.frozen || G.bm?.dead || G.bm?.elim)) { G.charge = G.aimTouch = null; G.mouseDown = false; aimShow(null); }
     G.loots = (s.lt || []).map(([id, x, y, done, amount]) => ({ id, x, y, done: !!done, amount }));
     if (G.bm?.ammo && !(G.bm.ammo[G.ballSel] > 0)) {
@@ -135,7 +136,7 @@
       if (f.k === 'kill' && f.by === meId && f.gold && G.me) G.pops.push({ x: G.me.x, y: G.me.y - 30, t0: performance.now(), gold: f.gold, coins: 6 });
       if (['loot', 'lootwin', 'lootstart', 'lootcancel', 'tiebreak', 'boss', 'bossrage', 'bosswin', 'intrusion', 'cargo'].includes(f.k) && G.hooks.onFeed) G.hooks.onFeed(f);
       if (f.k === 'loot' && f.v === meId && G.me) G.pops.push({ x: G.me.x, y: G.me.y - 30, t0: performance.now(), gold: f.amt, coins: 10 });
-      if (['hit', 'splat', 'boom', 'respawn', 'heal', 'launch', 'freeze'].includes(f.k)) G.fx.push(f);
+      if (['hit', 'splat', 'boom', 'respawn', 'heal', 'launch', 'freeze', 'shock'].includes(f.k)) G.fx.push(f);
       if (f.k === 'freeze' || f.k === 'smDamage' || (f.k === 'boom' && f.side && f.amt < 0)) G.hooks.onFeed?.(f);
       if (f.k === 'heal' && G.hooks.onFeed) G.hooks.onFeed(f);
       if (f.k === 'hit' && f.v === meId && G.hooks.onHurt) G.hooks.onHurt(f);
@@ -562,12 +563,18 @@
   function newFlake(any) { return { x: Math.random() * view.width, y: any ? Math.random() * view.height : -3, v: 10 + Math.random() * 18, s: Math.random() < 0.2 ? 2 : 1, ph: Math.random() * 6 }; }
 
   let last = performance.now();
+  const alarmBanner = document.getElementById('vault-alert');
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (!active() || !view.width || !view.height || !cv.width) return;
+    if (!active() || !view.width || !view.height || !cv.width) { if (alarmBanner.textContent) alarmBanner.textContent = ''; Sfx.setSiren(false); return; }
     const st = G.getState(), meId = st.user && st.user.id, isSpec = st.role === 'spectator';
     const phase = st.room && st.room.game && st.room.game.phase;
+    const alarms = phase === 'battle' && now - G.alarmReceivedAt < 1000 ? G.alarms : [];
+    const banner = alarms.some(a => a.notice) ? '금고 털림!' : '';
+    if (alarmBanner.textContent !== banner) { alarmBanner.textContent = banner; if (banner) Sfx.play('vaultAlarm'); }
+    const siren = G.me && alarms.find(a => a.siren && G.world.bases.some(b => b.id === a.side && feetInHQ(b, G.me.x, G.me.y)));
+    Sfx.setSiren(!!siren);
     const canMove = !isSpec && (phase === 'gather' || phase === 'prepare' || phase === 'battle');
     if (!isSpec) readInput();
 
@@ -628,6 +635,11 @@
     }
     const ppl = people.filter(p => p.x > cx - 20 && p.x < cx + VW + 20 && p.y > cy - 10 && p.y < cy + VH + 40);
     ppl.forEach(p => draw.push({ y: p.y, p }));
+    for (const k of phase === 'battle' ? G.keepers || [] : []) {
+      if (k.x > cx - 20 && k.x < cx + VW + 20 && k.y > cy - 10 && k.y < cy + VH + 40) {
+        draw.push({ y: k.y, p: { id: `keeper-${k.side}`, ...k, color: '#ff7e82', lv: 10, angels: 1, keeper: true } });
+      }
+    }
     draw.sort((a, b) => a.y - b.y);
     const night = G.forceNight != null ? !!G.forceNight : !!(st.room && st.room.game && st.room.game.night);
     G.night = night;
@@ -733,7 +745,7 @@
         if ((p.fl & FL.invuln) && Math.floor(t * 10) % 2) alpha *= 0.4;
         const hurtK = G.hurt[p.id] ? (now - G.hurt[p.id]) / 350 : 1;
         const shake = !reduceMotion.matches && (p.fl & FL.stun) ? Math.round(Math.sin(t * 43) * 2) : 0;
-        const enemy = !p.me && !allyOf(p.id) && !isSpec;
+        const enemy = !p.keeper && !p.me && !allyOf(p.id) && !isSpec;
         const dx0 = p.x - cx + shake, dy0 = p.y - cy;
         if (p.fl & FL.slide) { vctx.save(); vctx.translate(Math.round(dx0), Math.round(dy0)); if (p.dir >= 2) vctx.rotate((p.dir === 2 ? 1 : -1) * .82); else { vctx.scale(1, p.dir === 0 ? .65 : .8); vctx.translate(0, p.dir === 0 ? -4 : 3); } vctx.translate(-Math.round(dx0), -Math.round(dy0)); }
         const recoil = !reduceMotion.matches && hurtK < .52;
@@ -823,7 +835,7 @@
       if (['battle', 'gather'].includes(phase)) { playerHp(x + shake, y + 3, p.hp / 100, p.color); tags.push({ x: x + 14, y: y + 4, name: String(Math.max(0, p.hpValue ?? 100)), small: true }); }
       if (!p.me && !allyOf(p.id) && !isSpec && phase === 'gather') { playerHp(x, y - 16, Math.min(1, (p.bagValue || 0) / 500), '#ffd166'); tags.push({ x, y: y - 22, name: `약 ${(p.bagValue || 0).toLocaleString()}G`, color: '#ffd166', ink: '#ffe5a5' }); }
       if (p.cargo) { tags.push({ x, y: y - 28, name: `◆ 금고 운반 · ${p.cargo.toLocaleString()}G`, color: '#ffbd46', ink: '#ffe096' }); vctx.drawImage(Art.coin('front'), x + 9, y + 14, 9, 9); }
-      const em = G.emotes?.[p.id]; if (em?.until > now) tags.push({ x, y: y - 42, name: em.emoji, color: '#95d8ff', emote: true });
+      const em = G.emotes?.[p.id]; if (em?.until > now) tags.push({ x: x + 14, y: y + 1, name: em.emoji, emote: true });
       const title = titles[p.id]; if (title) tags.push({ x, y: y - 11, name: title.name, title: true, color: title.color === 'rainbow' ? '#f3aefc' : title.color, ink: title.color });
       if (p.fl & FL.loot && !p.me) { vctx.fillStyle = '#ffe37a'; for (let i = 0; i < 3; i++) if (Math.floor(t * 4) % 3 >= i) vctx.fillRect(x - 4 + i * 3, y - 14, 2, 2); }
       tags.push({ x, y, name: p.name || '?', me: !!p.me, color: p.color });
@@ -836,6 +848,12 @@
       (G.fxLights || []).forEach(L => lights.push([L[0] - cx, L[1] - cy, L[2], L[3]]));
       nightLight(lights, VW, VH, t);
     } else localDayLights(lights, VW, VH, sun.dusk);
+    if (siren) {
+      const b = w.bases.find(b => b.id === siren.side), h = WorldGen.HQ;
+      const blend = reduceMotion.matches ? .5 : (1 + Math.sin(t * 3)) / 2;
+      vctx.fillStyle = `rgba(${Math.round(69 + 186 * blend)},${Math.round(124 - 55 * blend)},${Math.round(254 - 167 * blend)},.21)`;
+      vctx.fillRect((b.x + h.inL) * T - cx, (b.y + h.inT) * T - cy, (h.inR - h.inL + 1) * T, (h.inB - h.inT + 1) * T);
+    }
     G.fxLights = [];
 
     // 눈 내림 + 은은한 겨울 색조
@@ -1035,7 +1053,7 @@
     if (!tags.length) return;
     const fs = Math.round(12 * G.dpr), pad = Math.round(4 * G.dpr), h = fs + Math.round(4 * G.dpr);
     ctx.font = `${fs}px "Galmuri11", "Galmuri9", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
+      ctx.lineJoin = 'round';
     for (const tg of tags) {
       if (tg.interest) {
         const x = Math.round(tg.x * Z), y = Math.round(tg.y * Z), w = Math.max(ctx.measureText(tg.interest).width + pad * 4, 112 * G.dpr), left = Math.round(x - w / 2);
@@ -1056,17 +1074,22 @@
         continue;
       }
       const x = Math.round(tg.x * Z), y = Math.round((tg.y - 2) * Z);
-      if (tg.emote) { const size = Math.round(32 * G.dpr); ctx.imageSmoothingEnabled = false; ctx.drawImage(Art.emoteSprite(tg.name), x - Math.floor(size / 2), y - size, size, size); continue; }
+      if (tg.emote) { const size = Math.round(48 * G.dpr); ctx.imageSmoothingEnabled = false; ctx.drawImage(Art.emoteSprite(tg.name), x - Math.floor(size / 2), y - size, size, size); continue; }
       const tw = Math.ceil(ctx.measureText(tg.name).width) + pad * 2;
-      ctx.fillStyle = 'rgba(16,12,36,.78)'; ctx.fillRect(Math.round(x - tw / 2), y - Math.round(h / 2), tw, h);
-      ctx.fillStyle = tg.color; ctx.fillRect(Math.round(x - tw / 2), y + Math.round(h / 2) - Math.max(2, G.dpr * 2), tw, Math.max(2, G.dpr * 2));
+      ctx.fillStyle = 'rgba(16,12,36,.88)';
+      if (tg.title) {
+        ctx.beginPath(); ctx.roundRect(x - tw / 2 - pad, y - h / 2, tw + 2 * pad, h, h / 2); ctx.fill();
+        ctx.strokeStyle = tg.color; ctx.lineWidth = G.dpr; ctx.stroke();
+      } else {
+        ctx.fillRect(Math.round(x - tw / 2), y - Math.round(h / 2), tw, h);
+        ctx.fillStyle = tg.color; ctx.fillRect(Math.round(x - tw / 2), y + Math.round(h / 2) - Math.max(2, G.dpr * 2), tw, Math.max(2, G.dpr * 2));
+      }
       ctx.lineWidth = Math.max(2, Math.round(2 * G.dpr)); ctx.strokeStyle = '#120c26'; ctx.strokeText(tg.name, x, y);
       if (tg.ink === 'rainbow') {
         const rainbow = ctx.createLinearGradient(x - tw / 2, y, x + tw / 2, y);
         ['#ff94a2', '#ffe781', '#90ffbb', '#9dd8ff', '#e8a9ff'].forEach((col, i) => rainbow.addColorStop(i / 4, col)); ctx.fillStyle = rainbow;
       } else ctx.fillStyle = tg.ink || (tg.me ? '#ffe37a' : '#ffffff');
       ctx.fillText(tg.name, x, y);
-      if (tg.title) for (const side of [-1, 1]) { const sx = Math.round(x + side * (tw / 2 + pad)); ctx.fillStyle = tg.color; ctx.fillRect(sx - 1, y - 3, 3, 7); ctx.fillRect(sx - 3, y - 1, 7, 3); }
     }
     ctx.textBaseline = 'alphabetic';
   }
@@ -1298,7 +1321,10 @@
       const k = (now - f.t0) / (f.k === 'boom' ? (f.b === 'ult' ? 700 : 450) : 500), col = Art.FX_COL[f.b] || '#ffffff';
       const x = Math.round(f.x - cx), y = Math.round(f.y - cy);
       vctx.globalAlpha = 1 - k;
-      if (f.k === 'launch' || f.k === 'freeze') {
+      if (f.k === 'shock') {
+        vctx.strokeStyle = '#fff2a2'; vctx.lineWidth = 2;
+        for (const side of [-1, 1]) { vctx.beginPath(); vctx.moveTo(x + side * 11, y - 12); vctx.lineTo(x + side * 4, y - 2); vctx.lineTo(x + side * 10, y - 1); vctx.lineTo(x + side * 5, y + 12); vctx.stroke(); }
+      } else if (f.k === 'launch' || f.k === 'freeze') {
         const big = f.b === 'ult', cold = ['ice', 'frost', 'santa', 'ult'].includes(f.b), size = big ? 27 : f.k === 'freeze' ? 20 : 10;
         vctx.strokeStyle = col; vctx.lineWidth = big ? 2 : 1;
         vctx.beginPath(); vctx.ellipse(x, y, 3 + size * k, 2 + size * .7 * k, 0, 0, 7); vctx.stroke();
