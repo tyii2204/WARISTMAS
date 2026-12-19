@@ -143,10 +143,11 @@
     fn(ac.currentTime + 0.01, opt || {});
   }
 
-  let sirenWanted = false, siren = null;
-  function setSiren(on) {
+  let sirenWanted = false, siren = null, sirenVolume = 100;
+  function setSiren(on, volume = sirenVolume) {
     sirenWanted = on;
-    const audible = on && ['battle', 'duel', 'game'].includes(S.mode) && S.sfx && S.adminSfx && !S.muted && ac?.state === 'running';
+    sirenVolume = Math.min(150, Math.max(0, Number(volume) || 0));
+    const audible = on && sirenVolume > 0 && ['battle', 'duel', 'game'].includes(S.mode) && S.sfx && S.adminSfx && !S.muted && ac?.state === 'running';
     if (!audible && siren) {
       const t = ac.currentTime;
       siren.g.gain.setTargetAtTime(0, t, .025);
@@ -155,8 +156,11 @@
       const osc = ac.createOscillator(), lfo = ac.createOscillator(), sweep = ac.createGain(), g = ac.createGain();
       osc.type = 'triangle'; osc.frequency.value = 410; lfo.frequency.value = .52; sweep.gain.value = 115;
       lfo.connect(sweep).connect(osc.frequency); osc.connect(g).connect(sfxBus);
-      g.gain.value = 0; g.gain.setTargetAtTime(.11, ac.currentTime, .04); lfo.start(); osc.start();
-      siren = { osc, lfo, g };
+      g.gain.value = 0; g.gain.setTargetAtTime(.11 * sirenVolume / 100, ac.currentTime, .04); lfo.start(); osc.start();
+      siren = { osc, lfo, g, volume: sirenVolume };
+    } else if (audible && siren.volume !== sirenVolume) {
+      siren.volume = sirenVolume;
+      siren.g.gain.setTargetAtTime(.11 * sirenVolume / 100, ac.currentTime, .04);
     }
   }
 
