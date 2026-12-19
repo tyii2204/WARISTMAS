@@ -15,7 +15,8 @@
     const cv = mk(W, Hh), ctx = cv.getContext('2d');
     const img = ctx.createImageData(W, Hh), d = img.data;
     const field = (fn) => { const f = new Float32Array(gw * gh); for (let i = 0; i < gw * gh; i++) f[i] = fn(i) ? 1 : 0; return f; };
-    const fI = field(i => g[i] === 'i'), fD = field(i => g[i] === 'd'), fB = field(i => g[i] === 'b'), fG = field(i => g[i] === 'g');
+    const blur = (f) => { for (let pass = 0; pass < 2; pass++) { const o = new Float32Array(f.length); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { let sum = 0, n = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const xx = x + i, yy = y + j; if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue; const wt = (i || j) ? 1 : 2; sum += f[yy * gw + xx] * wt; n += wt; } o[y * gw + x] = sum / n; } f = o; } return f; };
+    const fI = blur(field(i => g[i] === 'i')), fD = blur(field(i => g[i] === 'd')), fB = field(i => g[i] === 'b'), fG = field(i => g[i] === 'g');
     const sol = world.solid || '';
     // 그늘: 나무·바위·벽 근처 (맵 가장자리 숲은 조금만)
     const fO = field(i => sol[i] === '1' && g[i] !== 'i');
@@ -53,7 +54,7 @@
         const n1 = vnoise(x, y, 9, seed), n2 = vnoise(x, y, 4, seed + 3);
         const vi = samp(fI, x, y) + (n1 - 0.5) * 0.4;
         const vb = samp(fB, x, y) + (n1 - 0.5) * 0.3 + (n2 - 0.5) * 0.12;
-        const vd = samp(fD, x, y) + (n1 - 0.5) * 0.22 + (n2 - 0.5) * 0.1;
+        const vd = samp(fD, x, y) + (n1 - 0.5) * 0.1 + (n2 - 0.5) * 0.05;
         if (vi > 0.5) {
           if (vi < 0.56) c = ramp(SNOW, 0.95 - (vi - 0.5) * 3, x, y);          // 호숫가 눈 둔덕
           else if (vi < 0.6) c = P.ice[5];
@@ -71,19 +72,20 @@
           const snowy = vnoise(x, y, 10, seed + 6) + (0.56 - vb) * 2 > 0.62;
           if (lx === 0 || ly === 0) c = snowy ? SNOW[3] : P.snow[1];
           else c = snowy && dith(x, y) < 0.7 ? ramp(SNOW, 0.75, x, y) : ramp(PAVE, v, x, y);
-        } else if (vd > 0.5) {
-          let v = 0.45 + (vnoise(x, y, 7, seed + 12) - 0.5) * 0.35 + (H(x, y, seed) - 0.5) * 0.12;
-          if (vd < 0.57) { c = dith(x, y) < (vd - 0.5) / 0.07 ? ramp(DIRT, v + 0.15, x, y) : SNOW[1]; }
+        } else if (vd > 0.52) {
+          let v = 0.5 + (vnoise(x, y, 7, seed + 12) - 0.5) * 0.3 + (H(x, y, seed) - 0.5) * 0.1;
+          if (vd < 0.56) c = ramp(DIRT, 0.25, x, y);                                   // 길 가장자리 어두운 테
+          else if (vd < 0.6) { v -= 0.12; c = ramp(DIRT, v, x, y); }
           else {
             if (H(x, y, seed + 2) > 0.985) v += 0.4;
             c = H(x >> 1, y >> 1, seed + 7) > 0.985 ? SNOW[1] : ramp(DIRT, v, x, y);
           }
         } else {
           // 눈밭: 큰 물결 + 바람에 쌓인 둔덕 (왼쪽 위 빛으로 볼록하게)
-          const hA = vnoise(x - 1.5, y - 1.5, 20, seed + 2), hB = vnoise(x + 1.5, y + 1.5, 20, seed + 2);
-          let v = 0.74 + (vnoise(x, y, 46, seed) - 0.5) * 0.2 + (hA - hB) * 1.3 + (n2 - 0.5) * 0.05;
+          const hA = vnoise(x - 2, y - 2, 26, seed + 2), hB = vnoise(x + 2, y + 2, 26, seed + 2);
+          let v = 0.7 + (vnoise(x, y, 40, seed) - 0.5) * 0.3 + (hA - hB) * 0.7 + (n2 - 0.5) * 0.03;
           v -= Math.min(0.32, samp(fO, x, y) * 0.34);
-          if (vd > 0.3) v -= (vd - 0.3) * 0.5;
+          if (vd > 0.36) v += (vd - 0.36) * 1.4;   // 길가에 쌓인 밝은 눈 둑
           if (vi > 0.36) v -= (vi - 0.36) * 0.6;
           if (samp(fG, x, y) > 0.5) v -= 0.06;
           c = H(x, y, seed + 9) > 0.9975 ? '#ffffff' : ramp(SNOW, v, x, y);
@@ -98,7 +100,7 @@
     for (let ty = 0; ty < gh; ty++) for (let tx = 0; tx < gw; tx++) {
       const t0 = g[ty * gw + tx], bx = tx * T, by = ty * T;
       if (sol[ty * gw + tx] === '1') continue;
-      if ((t0 === 'g' && R() < 0.45) || (t0 === 's' && R() < 0.025)) {
+      if ((t0 === 'g' && R() < 0.45) || (t0 === 's' && R() < 0.006)) {
         const n = t0 === 'g' ? 1 + ((R() * 2) | 0) : 1;
         for (let k = 0; k < n; k++) {
           const x = bx + 2 + ((R() * 12) | 0), y = by + 4 + ((R() * 10) | 0), hgt = 2 + ((R() * 3) | 0);
@@ -140,13 +142,15 @@
           let half = w * Math.pow(Math.min(1, k), 0.8) + 0.5;
           if (y > y1) { if (y > y1 + 1 || ((x + i * 2 + 40) % 5) >= 2) continue; half = w - 1 - (y - y1); }
           if (Math.abs(dx) > half) continue;
-          const sb = y0 + hgt * (0.46 + 0.14 * Math.sin(dx * 0.85 + i * 1.7)) + (i === 3 ? 2 : 0);
+          const sb = y0 + hgt * (0.6 + 0.16 * Math.sin(dx * 0.85 + i * 1.7)) + (i === 3 ? 2 : 0);
           const ex = dx / Math.max(1, half);
           if (y < sb) {
             b.p(x, y, ramp(SNOWT, 0.86 - ex * 0.3 - (y - y0) / hgt * 0.15 + (H(x, y, 3) - 0.5) * 0.1, x, y));
           } else {
             let lv = 0.66 - ex * 0.3 - k * 0.22 + (H(x, y, 5 + v) - 0.5) * 0.16;
             if (y < sb + 1.6) lv -= 0.3;
+            // 가지 끝에 얹힌 눈 뭉치
+            if (y > sb + 2 && y < y1 - 1 && Math.abs(ex) > 0.45 && H(x >> 1, y >> 1, 11 + v) > 0.8) { b.p(x, y, ramp(SNOWT, 0.75 - ex * 0.2, x, y)); continue; }
             if (y >= y1) lv -= 0.15;
             b.p(x, y, ramp(P.pine, lv, x, y));
             if (deco && y > sb + 2 && Math.abs(ex) > 0.55 && H(x, y, 9) > 0.86) lights.push([x, y]);
@@ -162,11 +166,13 @@
 
   // ----------------------------------------------------------- 풀숲 · 바위 · 눈더미 · 구덩이
   function bush(v = 0) {
-    return cached(`bush7_${v}`, 22, 19, (b) => {
-      const lumps = [[[6, 11, 6, 5], [15, 11, 6, 5], [11, 8, 7, 6]], [[7, 10, 7, 6], [15, 12, 5, 4], [12, 7, 5, 4]], [[11, 10, 9, 6], [6, 12, 4, 3], [16, 12, 4, 3]]][v % 3];
+    return cached(`bush8_${v}`, 28, 24, (b, cx) => {
+      const lumps = [[[8, 15, 7, 6], [19, 15, 7, 6], [14, 10, 8, 7]], [[9, 14, 8, 7], [20, 16, 6, 5], [15, 9, 6, 5]], [[14, 13, 11, 7], [7, 16, 5, 4], [21, 16, 5, 4]]][v % 3];
       lumps.forEach(([x, y, rx, ry], i) => ballFill(b, x, y + 2, rx, ry, P.pine.slice(1), { l: 0.02 * i }));
-      lumps.forEach(([x, y, rx, ry]) => ballFill(b, x - 1, y - 1, rx - 1, Math.max(1, ry - 2), SNOWT, { clip: (px, py) => py < -ry * 0.15 + Math.sin(px * 1.3) * 0.8, l: 0.05 }));
-      if (v === 1) { b.p(5, 13, P.red[4]); b.p(14, 15, P.red[4]); b.p(17, 11, P.red[5]); }
+      // 잎 결
+      for (let y = 4; y < 23; y++) for (let x = 1; x < 27; x++) if (H(x, y, 40 + v) > 0.86 && cx.getImageData(x, y, 1, 1).data[3]) b.p(x, y, P.pine[1]);
+      lumps.forEach(([x, y, rx, ry]) => ballFill(b, x - 1, y - 1, rx - 1, Math.max(1, ry - 2), SNOWT, { clip: (px, py) => py < -ry * 0.2 + Math.sin(px * 1.1 + v) * 1.2, l: 0.05 }));
+      if (v === 1) { b.p(6, 17, P.red[4]); b.p(17, 19, P.red[4]); b.p(22, 14, P.red[5]); b.p(12, 18, P.red[4]); }
     });
   }
   function rock(v = 0) {
@@ -364,13 +370,78 @@
     }, false);
   }
 
+  // ----------------------------------------------------------- 8단계: 광장 큰 트리 · 세로 울타리 · 눈 둔덕 · 큰 바위
+  function bigTree(frame = 0) {
+    return cached(`bigtree8_${frame}`, 64, 100, (b) => {
+      const cx = 32;
+      for (let y = 86; y < 98; y++) for (let x = cx - 4; x <= cx + 4; x++) b.p(x, y, ramp(P.bark, 0.8 - (x - cx + 4) * 0.1 + (y > 95 ? -0.3 : 0), x, y));
+      const tiers = [[14, 30, 9], [24, 44, 15], [36, 60, 21], [50, 76, 26], [64, 90, 30]];
+      const bulbs = [];
+      tiers.forEach(([y0, y1, w], i) => {
+        const hgt = y1 - y0;
+        for (let y = y0; y <= y1 + 1; y++) for (let x = cx - w - 1; x <= cx + w + 1; x++) {
+          const dx = x - cx, k = (y - y0) / hgt;
+          let half = w * Math.pow(Math.min(1, Math.max(0, k)), 0.75) + 0.5;
+          if (y > y1) { if (((x + i * 3 + 64) % 6) >= 3) continue; half = w - 1; }
+          if (Math.abs(dx) > half) continue;
+          const ex = dx / Math.max(1, half);
+          const sb = y0 + hgt * (0.42 + 0.12 * Math.sin(dx * 0.7 + i * 1.3));
+          if (y < sb) { b.p(x, y, ramp(SNOWT, 0.9 - ex * 0.28 - k * 0.2 + (H(x, y, 4) - 0.5) * 0.1, x, y)); continue; }
+          let lv = 0.68 - ex * 0.3 - k * 0.24 + (H(x, y, 7) - 0.5) * 0.14;
+          if (y < sb + 1.5) lv -= 0.3;
+          if (y > sb + 2 && Math.abs(ex) > 0.55 && H(x >> 1, y >> 1, 13) > 0.82) { b.p(x, y, ramp(SNOWT, 0.7, x, y)); continue; }
+          b.p(x, y, ramp(P.pine, lv, x, y));
+          // 금빛 줄 장식 (비스듬히 감김)
+          const g = (y - y0) - dx * 0.45 - hgt * 0.55;
+          if (Math.abs(g) < 0.7 && y > sb + 1) b.p(x, y, (x + y) % 3 ? P.gold[4] : P.gold[3]);
+          else if (y > sb + 2 && H(x, y, 21 + i) > 0.93) bulbs.push([x, y]);
+        }
+      });
+      const BUL = ['#ff5b5b', '#ffd95c', '#7ad8ff', '#ff9cf2', '#9dff8a', '#ffffff'];
+      bulbs.forEach(([x, y], k) => { const on = (k + frame) % 5 !== 0; b.p(x, y, on ? BUL[k % BUL.length] : shade(BUL[k % BUL.length], 0.55)); if (on && k % 4 === 0) b.p(x, y - 1, '#ffffff'); });
+      // 빨간·금색 방울
+      [[cx - 12, 52], [cx + 9, 46], [cx - 4, 64], [cx + 16, 70], [cx - 19, 78], [cx + 4, 82], [cx - 7, 36], [cx + 2, 26]].forEach(([x, y], k) => { const c = k % 2 ? P.gold : P.red; b.r(x, y, 3, 3, c[3]); b.p(x, y, c[5]); b.p(x + 2, y + 2, c[1]); });
+      // 별
+      const sy = 6, glow = frame % 2;
+      for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
+        const a = Math.atan2(j, i), r = Math.hypot(i, j), lim = 2.2 + 2.8 * Math.pow(Math.abs(Math.cos(a * 2.5 + 1.57)), 3);
+        if (r <= lim) b.p(cx + i, sy + j, r < 1.5 ? '#fffbe0' : ramp(P.gold, 0.85 - (i + j) * 0.05, i, j));
+      }
+      if (glow) { b.p(cx, sy - 7, '#fff6c8'); b.p(cx - 7, sy, '#fff6c8'); b.p(cx + 7, sy, '#fff6c8'); }
+    });
+  }
+  function fenceV() {
+    return cached('fenceV8', 16, 20, (b) => {
+      for (let y = 0; y < 20; y++) for (let x = 6; x < 10; x++) { if (y < 4 || y > 15) { if (x < 7 || x > 8) continue; } b.p(x, y, ramp(WOODR, 0.72 - (x - 6) * 0.17 + (y === 15 ? -0.3 : 0), x, y)); }
+      for (let x = 6; x < 10; x++) { b.p(x, 3, SNOWT[4]); b.p(x, 2, SNOWT[3]); } b.p(7, 1, '#ffffff'); b.p(8, 1, SNOWT[4]);
+      for (let y = 0; y < 20; y += 2) b.p(8, y, WOODR[1]);
+    });
+  }
+  function mound(v = 0) {
+    return cached(`mound8_${v}`, 18, 10, (b) => {
+      const [rx, ry, ox] = [[6, 3, 9], [4, 2.5, 8], [7, 3.5, 9], [3, 2, 7]][v % 4];
+      ballFill(b, ox, 6, rx, ry * 0.7, SNOWT, { l: 0.12 });
+      if (v % 2 === 0) ballFill(b, ox - rx * 0.4, 5, rx * 0.45, ry * 0.7, SNOWT, { l: 0.15 });
+    }, false);
+  }
+  function boulder(v = 0) {
+    return cached(`boulder8_${v}`, 26, 22, (b) => {
+      ballFill(b, 13, 13, 11, 8, P.stone.slice(0, 5));
+      ballFill(b, 8, 15, 5, 4, P.stone.slice(0, 5), { l: -0.05 });
+      ballFill(b, 12, 10, 10, 6, SNOWT, { clip: (x, y) => y < -1 + Math.sin(x * 0.8 + v) * 1.4, l: 0.1 });
+      ballFill(b, 7, 13, 4, 3, SNOWT, { clip: (x, y) => y < 0, l: 0.12 });
+    });
+  }
+
   // ----------------------------------------------------------- 오브젝트 → 그림 + 그림자 + 불빛
   const WARM = '#ffc27a';
   function objectSprite(o, t = 0) {
     switch (o.t) {
       case 'tree': return { img: tree(o.v, o.deco), dx: -11, dy: -39, cast: 53, lights: o.deco ? [[19, 26, '#ffb36b', 26]] : null };
-      case 'bush': return { img: bush(o.v), dx: -3, dy: -5, cast: 17 };
-      case 'rock': return { img: rock(o.v), dx: -1, dy: -2, cast: 14 };
+      case 'bush': return { img: bush(o.v), dx: -6, dy: -9, cast: 22 };
+      case 'rock': return o.big ? { img: boulder(o.v), dx: -5, dy: -7, cast: 20 } : { img: rock(o.v), dx: -1, dy: -2, cast: 14 };
+      case 'tuft': return { img: mound(o.v), dx: -1, dy: 4 };
+      case 'fenceV': return { img: fenceV(), dx: 0, dy: -4, cast: 18 };
       case 'pile': return { img: o.full === false ? hole(o.v) : pile(o.v), dx: -2, dy: 2 };
       case 'snowman': return { img: snowman(o.color, o.melt || 0), dx: -6, dy: -39, cast: 52, bar: [22, -2] };
       case 'lamp': return { img: lamp(), dx: 0, dy: -24, cast: 36, lights: [[8, 8, WARM, 56]] };
@@ -380,7 +451,7 @@
       case 'hqroof': return { img: hqRoof(o.color), dx: -4, dy: -30, foot: 145, roof: true, lights: [[92, 72, WARM, 34], [40, 116, '#ff9c7a', 22], [92, 117, '#ffe08a', 22], [144, 116, '#8fd3ff', 22]] };
       case 'hqback': return { img: hqBack(o.color), dx: 0, dy: -26, foot: 16 };
       case 'hqside': return { img: hqSide(o.v || 0), dx: 0, dy: 0, foot: 0 };
-      case 'bigtree': { const s = oldSprite(o, t); return s && { ...s, lights: [[s.img.width / 2, s.img.height * 0.45, '#ffcf7a', 70]], cast: s.img.height - 2 }; }
+      case 'bigtree': return { img: bigTree(Math.floor(t * 3) % 5), dx: -8, dy: -66, foot: 32, cast: 96, lights: [[32, 6, '#ffe08a', 44], [32, 60, '#ffcf7a', 90]] };
       case 'vault': case 'counter': return { ...oldSprite(o, t), lights: o.t === 'counter' ? [[24, 10, WARM, 40]] : null };
       default: return oldSprite(o, t);
     }
@@ -388,5 +459,5 @@
 
   const oldOverride = Old.override;
   function override(name, img) { oldOverride(name, img); A.override(name, img); }
-  Object.assign(Old, { override, renderGround, tree, bush, rock, pile, hole, snowman, lamp, gift, fence, hqFront, hqRoof, hqBack, hqSide, objectSprite, castShadow: A.castShadow, lightSprite: A.lightSprite, silhouetteOf: A.silhouetteOf });
+  Object.assign(Old, { override, bigTree, renderGround, tree, bush, rock, pile, hole, snowman, lamp, gift, fence, hqFront, hqRoof, hqBack, hqSide, objectSprite, castShadow: A.castShadow, lightSprite: A.lightSprite, silhouetteOf: A.silhouetteOf });
 })();

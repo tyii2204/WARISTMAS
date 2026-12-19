@@ -116,7 +116,7 @@
   /** 캐시된 그림. ol: true = 자동 외곽선, 문자열 = 그 색, false = 없음 */
   function cached(key, w, h, fn, ol = true) {
     if (overrides[key]) return overrides[key];
-    const pre = key.split('_')[0].replace(/7$/, '');
+    const pre = key.split('_')[0].replace(/[78]$/, '');
     if (overrides[pre]) return overrides[pre];
     if (cache.has(key)) return cache.get(key);
     const cv = mk(w, h), x = cv.getContext('2d'); x.imageSmoothingEnabled = false;

@@ -6,7 +6,7 @@
  *  ground 문자열 (W*H)
  *    s 눈밭   g 눈 덮인 풀밭   d 오솔길   i 얼어붙은 호수   b 본부 앞마당   h 본부 나무 바닥   k 본부 벽 자리   r 본부 양탄자
  *  objects 배열  { t, x, y, v }  (x, y 는 타일 좌표)
- *    tree 소나무(줄기 칸이 벽) / bush 풀숲(들어가면 안 보임) / rock 바위(벽) / tuft 작은 풀
+ *    tree 소나무(줄기 칸이 벽) / bush 풀숲(들어가면 안 보임) / rock 바위(벽) / tuft 작은 눈 둔덕 / fenceH·fenceV 울타리(벽) / gift 선물
  *    deco 장식 / bigtree 호수 섬 트리(벽) / snowman 팀 눈사람(벽) / flag 팀 깃발
  *    hqroof·hqfront·hqback·hqside 본부 건물 조각 / vault 금고 / counter 상점 계산대 / maptable·crate 실내 가구
  *  piles 배열 { x, y, v }  눈더미 자리 (서버가 상태를 관리)
@@ -74,8 +74,7 @@
     const free = (x, y) => inb(x, y) && !solid[idx(x, y)] && !bush[idx(x, y)];
     const addSolid = (x, y, w = 1, h = 1) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (inb(x + i, y + j)) solid[idx(x + i, y + j)] = 1; };
 
-    // 1) 눈 덮인 풀밭 얼룩
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (fbm(x, y, seed + 101) > 0.62) ground[idx(x, y)] = 'g';
+    const keep = new Uint8Array(W * H);       // 본부 마당·광장·호수 (울타리·풀숲 금지)
 
     const cx = Math.floor(W / 2), cy = Math.floor(H / 2);
 
@@ -88,43 +87,75 @@
       return { id: b.id, color: b.color, x: bx, y: by, snowman: { x: bx + 3, y: by + 5 }, spawn: { x: bx, y: by + 4 }, door: { x: bx, y: by + 2 } };
     });
 
-    // 3) 가운데: 얼어붙은 호수와 바위 언덕 (마을 광장 대신 자연 지형)
-    for (let y = -6; y <= 6; y++) for (let x = -9; x <= 9; x++) {
-      const d = (x * x) / 81 + (y * y) / 36 + (noise(cx + x, cy + y, 3, seed + 5) - 0.5) * 0.45;
-      if (d < 1) { setG(cx + x, cy + y, 'i'); reserved[idx(cx + x, cy + y)] = 1; }
-    }
-    reserve(cx, cy, 9);
-    const ponds = [[cx - Math.round(W * 0.22), cy - Math.round(H * 0.24), 4, 3], [cx + Math.round(W * 0.22), cy + Math.round(H * 0.25), 5, 3]];
-    for (const [px, py, rx, ry] of ponds) {
-      for (let y = -ry - 1; y <= ry + 1; y++) for (let x = -rx - 1; x <= rx + 1; x++) {
-        const d = (x * x) / (rx * rx) + (y * y) / (ry * ry) + (noise(px + x, py + y, 3, seed + 5) - 0.5) * 0.5;
-        if (d < 1 && inb(px + x, py + y)) { setG(px + x, py + y, 'i'); reserved[idx(px + x, py + y)] = 1; }
-      }
-    }
-    // 호숫가 큰 바위들
-    for (let k = 0; k < 9; k++) {
-      const a = (k / 9) * Math.PI * 2 + R() * 0.4, rr = 1.12 + R() * 0.15;
-      const x = Math.round(cx + Math.cos(a) * 9 * rr), y = Math.round(cy + Math.sin(a) * 6 * rr);
-      if (inb(x, y) && ground[idx(x, y)] !== 'i' && !solid[idx(x, y)]) { objects.push({ t: 'rock', x, y, v: Math.floor(R() * 3) }); addSolid(x, y); }
+    // 3) 가운데 광장: 큰 트리 둘레 원형 길 (8단계 — 참고 그림처럼 길이 트리로 모임)
+    const plazaRx = 6.2, plazaRy = 4.6;
+    reserve(cx, cy, 4);
+    for (let y = -6; y <= 6; y++) for (let x = -8; x <= 8; x++) {
+      const q = Math.sqrt((x * x) / (plazaRx * plazaRx) + (y * y) / (plazaRy * plazaRy));
+      if (q <= 1.25 && inb(cx + x, cy + y)) { keep[idx(cx + x, cy + y)] = 1; reserved[idx(cx + x, cy + y)] = 1; }
+      if (q > 0.8 && q < 1.24) setG(cx + x, cy + y, 'd');
     }
 
-    // 4) 본부 → 호수 오솔길 (구불구불, 폭 1~2)
-    const carvePath = (x0, y0, x1, y1) => {
-      let x = x0, y = y0, guard = 0;
-      while ((Math.abs(x - x1) > 1 || Math.abs(y - y1) > 1) && guard++ < 600) {
-        for (let j = 0; j <= 1; j++) for (let i = 0; i <= 1; i++) {
-          if (!inb(x + i, y + j)) continue;
-          const g = ground[idx(x + i, y + j)];
-          if (g !== 'i' && g !== 'b' && (i + j === 0 || hash(x + i, y + j, seed + 3) > 0.55)) setG(x + i, y + j, 'd');
-          reserved[idx(x + i, y + j)] = 1;
-        }
-        const dx = x1 - x, dy = y1 - y;
-        if (R() < 0.3) { if (R() < 0.5) y += R() < 0.5 ? 1 : -1; else x += R() < 0.5 ? 1 : -1; }
-        else if (Math.abs(dx) * (0.6 + R() * 0.8) > Math.abs(dy)) x += Math.sign(dx); else y += Math.sign(dy);
-        x = Math.max(4, Math.min(W - 5, x)); y = Math.max(4, Math.min(H - 5, y));
+    // 4) 본부 → 광장: 부드럽게 휘는 넓은 흙길 (폭 약 2.5칸)
+    const paintPath = (fx, fy, r) => {
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+        const x = Math.round(fx) + i, y = Math.round(fy) + j; if (!inb(x, y)) continue;
+        const d = Math.hypot(x - fx, y - fy);
+        if (d <= r) { const g = ground[idx(x, y)]; if (g !== 'b' && g !== 'h' && g !== 'k' && g !== 'r') setG(x, y, 'd'); }
+        if (d <= r + 1.2) reserved[idx(x, y)] = 1;
       }
     };
-    baseInfo.forEach(b => carvePath(b.x, b.y + 6, cx, cy));
+    const bez = (p0, p1, p2, p3, t) => { const u = 1 - t; return [u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0], u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]]; };
+    baseInfo.forEach((b, k) => {
+      const side = Math.abs(cx - b.x) > 6 ? Math.sign(cx - b.x) : (k % 2 ? -1 : 1);
+      let s0, c1;
+      if (b.y < cy - 6 && Math.abs(cx - b.x) <= 6) { s0 = [b.x, b.y + 7]; c1 = [b.x, b.y + 7 + Math.abs(cy - b.y) * 0.45]; }
+      else if (b.y > cy + 6 && Math.abs(cx - b.x) <= 6) { s0 = [b.x + side * 8.5, b.y + 3]; c1 = [s0[0] + side * 1.5, s0[1] - Math.abs(b.y - cy) * 0.5]; }
+      else { s0 = [b.x + side * 8.5, b.y + 4]; c1 = [s0[0] + side * Math.max(4, Math.abs(cx - s0[0]) * 0.55), s0[1] + (Math.abs(b.y - cy) < 6 ? (hash(k, 5, seed) < 0.5 ? -7 : 7) : (b.y < cy ? 4 : -4))]; }
+      const ang = Math.atan2((s0[1] - cy) / plazaRy, (s0[0] - cx) / plazaRx);
+      const e = [cx + Math.cos(ang) * plazaRx, cy + Math.sin(ang) * plazaRy];
+      const wig = (hash(k, 3, seed) < 0.5 ? -1 : 1) * 4;
+      const c2 = [e[0] + Math.cos(ang) * 7 - Math.sin(ang) * wig, e[1] + Math.sin(ang) * 6 + Math.cos(ang) * wig];
+      const len = Math.hypot(e[0] - s0[0], e[1] - s0[1]) * 1.4;
+      for (let t = 0; t <= 1; t += 0.25 / len) { const [x, y] = bez(s0, c1, c2, e, t); paintPath(x, y, 1.15); }
+    });
+
+    // 얼어붙은 호수: 본부·광장·길에서 가장 먼 빈 자리 하나 (+ 큰 맵이면 작은 것 하나 더)
+    const pondCand = [[0.5, 0.2], [0.5, 0.8], [0.3, 0.5], [0.7, 0.5], [0.32, 0.3], [0.68, 0.7], [0.32, 0.7], [0.68, 0.3], [0.5, 0.28], [0.5, 0.72]];
+    const ponds = [];
+    const tryPond = (rx, ry) => {
+      let best = null, bs = -1;
+      for (const [fx, fy] of pondCand) {
+        const px = Math.round(fx * W), py = Math.round(fy * H);
+        if (px - rx < 6 || px + rx > W - 7 || py - ry < 6 || py + ry > H - 7) continue;
+        if (baseInfo.some(b => Math.abs(b.x - px) < rx + 12 && Math.abs(b.y - py) < ry + 11) || (Math.abs(cx - px) < rx + 9 && Math.abs(cy - py) < ry + 7)) continue;
+        let bad = 0;
+        for (let y = -ry - 2; y <= ry + 2; y++) for (let x = -rx - 2; x <= rx + 2; x++) {
+          if ((x * x) / ((rx + 2) ** 2) + (y * y) / ((ry + 2) ** 2) > 1) continue;
+          const g = ground[idx(px + x, py + y)]; if (g !== 's' || keep[idx(px + x, py + y)]) bad++;
+        }
+        if (bad) continue;
+        const dB = Math.min(...baseInfo.map(b => Math.hypot((b.x - px) / rx, (b.y - py) / ry)), Math.hypot((cx - px) / rx, (cy - py) / ry));
+        if (ponds.some(q => Math.hypot(q[0] - px, q[1] - py) < 16)) continue;
+        if (dB > bs) { bs = dB; best = [px, py, rx, ry]; }
+      }
+      return best;
+    };
+    for (const [rx, ry] of [[Math.round(W * 0.09), Math.round(H * 0.09)], [Math.round(W * 0.07), Math.round(H * 0.07)], [5, 4]]) { const p = tryPond(rx, ry); if (p) { ponds.push(p); break; } }
+    if (W >= 96) { const p = tryPond(4, 3); if (p) ponds.push(p); }
+    for (const [px, py, rx, ry] of ponds) {
+      for (let y = -ry - 1; y <= ry + 1; y++) for (let x = -rx - 1; x <= rx + 1; x++) {
+        const d = (x * x) / (rx * rx) + (y * y) / (ry * ry) + (noise(px + x, py + y, 3, seed + 5) - 0.5) * 0.35;
+        if (d < 1) setG(px + x, py + y, 'i');
+        if (d < 1.9) { reserved[idx(px + x, py + y)] = 1; keep[idx(px + x, py + y)] = 1; }
+      }
+      // 호숫가: 눈 모자 쓴 바위 무리 (두 군데)
+      const a0 = R() * 6.28;
+      for (const arc of [a0, a0 + 2.6 + R()]) for (let k = 0; k < 4; k++) {
+        const a = arc + k * 0.32, x = Math.round(px + Math.cos(a) * (rx + 1.2)), y = Math.round(py + Math.sin(a) * (ry + 1.1));
+        if (inb(x, y) && ground[idx(x, y)] === 's' && !solid[idx(x, y)]) { objects.push({ t: 'rock', x, y, v: k % 3, big: k === 1 ? 1 : 0 }); addSolid(x, y); }
+      }
+    }
 
     // 5) 본부 (크고 안에 들어갈 수 있는 건물) + 앞마당 + 눈사람 + 깃발
     baseInfo.forEach(b => {
@@ -135,6 +166,7 @@
         if (d < 1) setG(b.x + x, b.y + 2 + y - 2, 'b');
       }
       reserve(b.x, b.y - 2, 9); reserve(b.x, b.y + 4, 6);
+      for (let y = -9; y <= 9; y++) for (let x = -10; x <= 10; x++) if (inb(b.x + x, b.y + y)) keep[idx(b.x + x, b.y + y)] = 1;
       // 바닥: 벽 자리는 돌, 실내는 나무 바닥, 가운데 양탄자
       for (let y = HQ.top; y <= HQ.bottom; y++) for (let x = HQ.left; x <= HQ.right; x++) setG(b.x + x, b.y + y, 'k');
       for (let y = HQ.inT; y <= HQ.inB; y++) for (let x = HQ.inL; x <= HQ.inR; x++) setG(b.x + x, b.y + y, 'h');
@@ -172,10 +204,12 @@
       objects.push({ t: 'deco', v: 'logs', x: b.x + 6, y: b.y + 1 }); addSolid(b.x + 6, b.y + 1);
     });
 
-    // 6) 호수 한가운데 섬의 큰 트리
-    for (let y = -1; y <= 1; y++) for (let x = -2; x <= 2; x++) setG(cx + x, cy + y, 's');
+    // 6) 광장 한가운데 큰 크리스마스트리 + 둘레 울타리 + 선물
     objects.push({ t: 'bigtree', x: cx - 1, y: cy - 1 });
     addSolid(cx - 1, cy - 1, 3, 2);
+    for (let x = -3; x <= 3; x++) { objects.push({ t: 'fenceH', x: cx + x, y: cy - 3, ring: 1 }); objects.push({ t: 'fenceH', x: cx + x, y: cy + 2, ring: 1 }); addSolid(cx + x, cy - 3); addSolid(cx + x, cy + 2); }
+    for (let y = -2; y <= 1; y++) { objects.push({ t: 'fenceV', x: cx - 3, y: cy + y }); objects.push({ t: 'fenceV', x: cx + 3, y: cy + y }); addSolid(cx - 3, cy + y); addSolid(cx + 3, cy + y); }
+    [[-2, 1, 0], [2, 1, 1], [-2, 0, 2], [2, 0, 0], [-1, 1, 1], [1, 1, 2]].forEach(([x, y, v]) => { objects.push({ t: 'gift', x: cx + x, y: cy + y, v, color: ['#e5483f', '#3f88c4', '#e9b949'][v] }); addSolid(cx + x, cy + y); });
 
     // 7) 테두리 숲 (밖으로 못 나가게)
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -186,37 +220,61 @@
       const edge = Math.min(x, y, W - 1 - x, H - 1 - y);
       if (edge < 4) objects.push({ t: 'tree', x: x + (y % 4 === 1 ? 1 : 0), y, v: Math.floor(hash(x, y, seed) * 4), edge: 1 });
     }
+    // 숲 가장자리를 들쭉날쭉하게 (안쪽으로 한두 줄 더)
+    for (let y = 3; y < H - 3; y++) for (let x = 3; x < W - 3; x++) {
+      const edge = Math.min(x, y, W - 1 - x, H - 1 - y);
+      if (edge < 4 || edge > 6 || reserved[idx(x, y)] || keep[idx(x, y)] || solid[idx(x, y)] || ground[idx(x, y)] !== 's') continue;
+      const lim = 4 + noise(x, y, 5, seed + 61) * 3.2;
+      if (edge < lim && x % 2 === (y % 4 === 1 ? 1 : 0) && y % 2 === 1) { objects.push({ t: 'tree', x, y, v: Math.floor(hash(x, y, seed + 2) * 4), edge: 1 }); addSolid(x, y); }
+    }
 
-    // 8) 작은 숲 군락 (예전보다 적게) + 풀숲
+    // 8) 몇 그루 작은 숲 + 풀숲 무리 (2~4개씩 모여 있음) + 길가 울타리
     const treeAt = new Uint8Array(W * H);
-    for (let y = 5; y < H - 5; y++) for (let x = 5; x < W - 5; x++) {
-      if (reserved[idx(x, y)] || ground[idx(x, y)] === 'd') continue;
+    for (let y = 6; y < H - 6; y++) for (let x = 6; x < W - 6; x++) {
+      if (reserved[idx(x, y)] || keep[idx(x, y)] || ground[idx(x, y)] !== 's') continue;
       const f = fbm(x, y, seed + 11);
-      if (f > 0.6 && hash(x, y, seed + 21) < 0.3) {
+      if (f > 0.64 && hash(x, y, seed + 21) < 0.3) {
         let near = false;
         for (let j = -2; j <= 2 && !near; j++) for (let i = -1; i <= 1; i++) if (treeAt[idx(x + i, y + j)]) { near = true; break; }
         if (near) continue;
         treeAt[idx(x, y)] = 1;
-        const deco = hash(x, y, seed + 31) < 0.08 ? 1 : 0;
-        objects.push({ t: 'tree', x, y, v: Math.floor(hash(x, y, seed + 41) * 4), deco });
+        objects.push({ t: 'tree', x, y, v: Math.floor(hash(x, y, seed + 41) * 4), deco: hash(x, y, seed + 31) < 0.12 ? 1 : 0 });
         addSolid(x, y);
       }
     }
-    for (let y = 5; y < H - 5; y++) for (let x = 5; x < W - 5; x++) {
-      if (reserved[idx(x, y)] || solid[idx(x, y)] || ground[idx(x, y)] === 'd') continue;
-      if (fbm(x, y, seed + 57) > 0.68) { bush[idx(x, y)] = 1; objects.push({ t: 'bush', x, y, v: Math.floor(hash(x, y, seed + 9) * 3) }); }
+    const okField = (x, y) => inb(x, y) && free(x, y) && !reserved[idx(x, y)] && !keep[idx(x, y)] && ground[idx(x, y)] === 's' && Math.min(x, y, W - 1 - x, H - 1 - y) > 5;
+    for (let k = 0; k < Math.round(W * H / 190); k++) {
+      const x = 6 + Math.floor(R() * (W - 12)), y = 6 + Math.floor(R() * (H - 12));
+      if (!okField(x, y)) continue;
+      const n = 2 + Math.floor(R() * 3), cells = [[x, y]];
+      for (let t = 0; t < 8 && cells.length < n; t++) { const [bx, by] = cells[Math.floor(R() * cells.length)]; const d = [[1, 0], [-1, 0], [1, 0], [0, 1]][Math.floor(R() * 4)]; const nx = bx + d[0], ny = by + d[1]; if (okField(nx, ny) && !cells.some(c => c[0] === nx && c[1] === ny)) cells.push([nx, ny]); }
+      cells.forEach(([bx, by]) => { bush[idx(bx, by)] = 1; objects.push({ t: 'bush', x: bx, y: by, v: Math.floor(hash(bx, by, seed + 9) * 3) }); });
+    }
+    // 길가와 들판의 짧은 나무 울타리 (3~4칸)
+    let fences = 0;
+    for (let k = 0; k < 400 && fences < 4 + baseInfo.length * 2; k++) {
+      const x = 6 + Math.floor(R() * (W - 12)), y = 6 + Math.floor(R() * (H - 12));
+      if (ground[idx(x, y)] !== 'd' || keep[idx(x, y)]) continue;
+      const vert = R() < 0.35, len = vert ? 3 : 3 + Math.floor(R() * 2), off = R() < 0.5 ? -2 : 2;
+      const cellsF = [];
+      for (let q = 0; q < len; q++) cellsF.push(vert ? [x + off, y - 1 + q] : [x - 1 + q, y + off]);
+      const ok = cellsF.every(([fx, fy]) => inb(fx, fy) && !solid[idx(fx, fy)] && !bush[idx(fx, fy)] && !keep[idx(fx, fy)] && ground[idx(fx, fy)] === 's') &&
+        cellsF.every(([fx, fy]) => { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (inb(fx + i, fy + j) && solid[idx(fx + i, fy + j)]) return false; return true; });
+      if (!ok) continue;
+      cellsF.forEach(([fx, fy]) => { objects.push({ t: vert ? 'fenceV' : 'fenceH', x: fx, y: fy }); addSolid(fx, fy); reserved[idx(fx, fy)] = 1; });
+      fences++;
     }
     // 외딴 나무 몇 그루
-    for (let k = 0; k < W * H / 450; k++) {
-      const x = 5 + Math.floor(R() * (W - 10)), y = 5 + Math.floor(R() * (H - 10));
-      if (reserved[idx(x, y)] || !free(x, y) || ground[idx(x, y)] === 'd' || treeAt[idx(x, y - 1)] || treeAt[idx(x, y + 1)]) continue;
-      treeAt[idx(x, y)] = 1; objects.push({ t: 'tree', x, y, v: Math.floor(R() * 4), deco: 0 }); addSolid(x, y);
+    for (let k = 0; k < W * H / 700; k++) {
+      const x = 6 + Math.floor(R() * (W - 12)), y = 6 + Math.floor(R() * (H - 12));
+      if (!okField(x, y) || treeAt[idx(x, y - 1)] || treeAt[idx(x, y + 1)]) continue;
+      treeAt[idx(x, y)] = 1; objects.push({ t: 'tree', x, y, v: Math.floor(R() * 4), deco: R() < 0.15 ? 1 : 0 }); addSolid(x, y);
     }
 
     // 9) 바위, 눈더미 자리(채집), 작은 풀
-    for (let k = 0; k < W * H / 200; k++) {
+    for (let k = 0; k < W * H / 420; k++) {
       const x = 5 + Math.floor(R() * (W - 10)), y = 5 + Math.floor(R() * (H - 10));
-      if (!free(x, y) || reserved[idx(x, y)] || ground[idx(x, y)] === 'i') continue;
+      if (!free(x, y) || reserved[idx(x, y)] || keep[idx(x, y)] || ground[idx(x, y)] !== 's') continue;
       objects.push({ t: 'rock', x, y, v: Math.floor(R() * 3) }); addSolid(x, y);
     }
     // 눈더미는 서버가 파고/다시 쌓으므로 objects 가 아니라 piles 로 따로 돌려줍니다
@@ -227,15 +285,16 @@
       const x = 5 + Math.floor(R() * (W - 10)), y = 5 + Math.floor(R() * (H - 10));
       const g = ground[idx(x, y)];
       if (!free(x, y) || g === 'i' || g === 'b' || g === 'h' || g === 'k' || g === 'r' || g === 'd' || near(x, y)) continue;
+      if (Math.min(x, y, W - 1 - x, H - 1 - y) < 7 || keep[idx(x, y)]) continue;
       if (baseInfo.some(b => Math.abs(b.x - x) < 8 && y > b.y - 8 && y < b.y + 8)) continue;
       piles.push({ x, y, v: Math.floor(R() * 3) });
       reserved[idx(x, y)] = 1;
     }
-    for (let k = 0; k < W * H / 90; k++) {
+    for (let k = 0; k < W * H / 70; k++) {
       const x = 4 + Math.floor(R() * (W - 8)), y = 4 + Math.floor(R() * (H - 8));
       const g = ground[idx(x, y)];
-      if (!free(x, y) || g === 'i' || g === 'h' || g === 'k' || g === 'r' || reserved[idx(x, y)]) continue;
-      objects.push({ t: 'tuft', x, y, v: Math.floor(R() * 4) });   // 밟고 지나갈 수 있는 작은 풀/돌
+      if (!free(x, y) || g !== 's' || reserved[idx(x, y)]) continue;
+      objects.push({ t: 'tuft', x, y, v: Math.floor(R() * 4) });   // 밟고 지나갈 수 있는 작은 눈 둔덕
     }
 
     // y 순서로 정렬 (그리기 편하게)
