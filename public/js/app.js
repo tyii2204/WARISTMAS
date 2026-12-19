@@ -523,7 +523,7 @@
       ? (readyN < others.length ? `준비완료 ${readyN}/${others.length} · 모두 준비하면 전투를 시작할 수 있어요` : '모두 준비됐어요! 전투를 시작하세요')
       : `준비완료 ${readyN}/${others.length} · 방장이 전투를 시작해요`;
     $('#btn-game-admin').classList.toggle('hidden', !state.user.isAdmin);
-    renderDummyShortcut();
+    if ($('#game-admin').open) renderDummyTools(WGame.G.dummies || []);
     $('#btn-admin-skip').classList.toggle('hidden', !state.user.isAdmin || state.role !== 'player');
     $('#btn-admin-gold').classList.toggle('hidden', state.role !== 'player');
     $('#admin-boss-tools').classList.toggle('hidden', g.phase !== 'battle' || state.role !== 'player');
@@ -1031,7 +1031,6 @@
   }
   let lastSnowDraw = 0, lastHp = null;
   function onBattle(s) {
-    renderDummyShortcut();
     if ($('#game-admin').open) renderDummyTools(s.dummies || []);
     if (s.my) {
       const btn = $('#btn-tackle'), time = $('#tackle-time'), sec = Math.ceil(s.my.cd / 1000);
@@ -1198,12 +1197,20 @@
   setInterval(() => { if (state.screen === 'game' && !$('#panel-board').classList.contains('hidden')) renderBoard(); }, 2000);
 
   // 기력 막대
+  const staHud = $('#me-sta'), staFill = $('#me-sta-fill'), staNum = $('#me-sta-num'), staIce = $('#me-sta-ice');
+  const staMeter = staFill.parentElement;
   (function staLoop() {
     requestAnimationFrame(staLoop);
     const my = WGame.G.my, w = WGame.G.world; if (!my || !w || state.screen !== 'game') return;
-    const max = (w.stamina && w.stamina.max) || 100, f = Math.max(0, Math.min(1, my.st / max));
-    const el = $('#me-sta-fill'); el.style.width = (f * 100).toFixed(1) + '%';
-    $('#me-sta').classList.toggle('low', f < 0.25);
+    const max = w.stamina?.max || 100, remaining = Math.max(0, Math.min(max, my.st)), f = remaining / max;
+    staFill.style.width = (f * 100).toFixed(1) + '%';
+    staHud.classList.toggle('low', f < 0.25);
+    const value = `${remaining}`;
+    if (staNum.textContent !== value) { staNum.textContent = value; staMeter.setAttribute('aria-valuenow', value); }
+    if (staMeter.getAttribute('aria-valuemax') !== `${max}`) staMeter.setAttribute('aria-valuemax', max);
+    const sec = document.body.dataset.phase === 'gather' ? Math.ceil((my.waterIceMs || 0) / 1000) : 0;
+    const status = sec ? `동결 ${sec}초` : '';
+    if (staIce.textContent !== status) { staIce.textContent = status; staIce.hidden = !sec; }
     const cd = $('#btn-tackle'); cd.classList.toggle('cool', my.cd > 0 || my.st < ((w.stamina && w.stamina.tackleCost) || 0));
   })();
 
@@ -1230,16 +1237,17 @@
     const r = await emit('room:ready', { ready: !readyMe }); if (!r.ok) toast(r.error, true);
   });
   const dummyForm = $('#dummy-tools'), dummySelect = $('#dummy-select'), dummyInput = $('#dummy-hp'), dummyStatus = $('#dummy-status');
-  const dummyShortcut = $('#btn-dummy-tools');
+  const dummyFields = $('#dummy-fields'), dummyAvailability = $('#dummy-availability');
   let dummyKey = '', wantedDummy = '', dummyBusy = false;
   function canManageDummies() {
     return !!state.user?.isAdmin && state.role === 'player' && state.room?.game?.phase === 'battle' && !WGame.G.dummyLocked;
   }
-  function renderDummyShortcut() {
-    dummyShortcut.classList.toggle('hidden', !canManageDummies());
-  }
   function renderDummyTools(list) {
-    dummyForm.classList.toggle('hidden', !canManageDummies());
+    const available = canManageDummies();
+    dummyFields.disabled = !available;
+    const hint = available ? '' : state.role !== 'player' ? '관전 중에는 더미를 설치할 수 없어요.'
+      : state.room?.game?.phase === 'battle' ? '연장전에는 더미를 설치할 수 없어요.' : '일반 전투가 시작되면 설치할 수 있어요.';
+    if (dummyAvailability.textContent !== hint) dummyAvailability.textContent = hint;
     const key = list.map(d => d.id).join(',');
     if (key !== dummyKey || wantedDummy && list.some(d => String(d.id) === wantedDummy)) {
       const previous = wantedDummy || dummySelect.value;
@@ -1256,7 +1264,7 @@
     renderDummyTools(WGame.G.dummies || []);
   });
   async function manageDummy(action) {
-    if (dummyBusy || (action !== 'dummyRemove' && !dummyInput.reportValidity())) return;
+    if (!canManageDummies() || dummyBusy || (action !== 'dummyRemove' && !dummyInput.reportValidity())) return;
     dummyBusy = true; const submit = dummyForm.querySelector('[type=submit]'); submit.disabled = true;
     renderDummyTools(WGame.G.dummies || []);
     const r = await emit('admin:game', { action, hp: dummyInput.valueAsNumber, id: Number(dummySelect.value) });
@@ -1269,16 +1277,12 @@
   dummyForm.addEventListener('submit', e => { e.preventDefault(); manageDummy('dummySpawn'); });
   $('#dummy-update').addEventListener('click', () => manageDummy('dummyHp'));
   $('#dummy-remove').addEventListener('click', () => manageDummy('dummyRemove'));
-  function openGameAdmin(toDummy = false) {
+  $('#btn-game-admin').addEventListener('click', () => {
     if (!state.user?.isAdmin || state.screen !== 'game') return;
-    if (toDummy && !canManageDummies()) return;
     WGame.G.keys.clear(); WGame.G.shift = false; WGame.G.stopTouch?.();
     renderDummyTools(WGame.G.dummies || []);
     $('#game-admin').showModal();
-    if (toDummy) dummyInput.focus();
-  }
-  $('#btn-game-admin').addEventListener('click', () => openGameAdmin());
-  dummyShortcut.addEventListener('click', () => openGameAdmin(true));
+  });
   $('#btn-close-game-admin').addEventListener('click', () => $('#game-admin').close());
   const fsButton = $('#btn-fullscreen');
   fsButton.classList.toggle('hidden', !document.fullscreenEnabled);

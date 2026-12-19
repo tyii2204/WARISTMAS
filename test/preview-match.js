@@ -22,7 +22,7 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       if (u) await p.addInitScript(t => localStorage.setItem('waristmas_token', t), u.token);
       await p.goto(base);
       const credits = p.locator('#btn-feedback + .main-credits');
-      await credits.waitFor(); assert.match(await credits.textContent(), /정현준, 이성민, 김하진/);
+      await credits.waitFor(); assert.match(await credits.textContent(), /^제작자\s+정현준, 이성민, 김하진$/);
     }));
     const visible = (page, text) => page.getByText(text, { exact: true }).waitFor({ timeout: 6000 });
     await mobile.getByRole('button', { name: '피드백/소감 보내기' }).click();
@@ -61,9 +61,11 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await mobile.locator('#btn-ready').click(); await main.waitForFunction(() => document.querySelector('#lobby-hint').textContent.includes('1/1'));
       await main.locator('#btn-gamestart').click();
       await Promise.all([main, mobile].map(p => p.locator('#screen-game.active').waitFor({ timeout: 20000 })));
-      assert.equal(await main.locator('#btn-dummy-tools').isVisible(), false, 'no dummy shortcut during gathering');
       assert.equal((await emit(mobile, 'admin:game', { action: 'gold' })).ok, false);
-      await main.locator('#btn-game-admin').click(); await main.locator('#btn-admin-skip').click();
+      await main.locator('#btn-game-admin').click();
+      const installDummy = main.getByRole('button', { name: '내 위치에 더미 설치' });
+      await installDummy.waitFor(); assert.ok(await installDummy.isDisabled());
+      await main.locator('#btn-admin-skip').click();
       await main.waitForFunction(() => document.body.dataset.phase === 'prepare' && WGame.G.me, null, { polling: 100 });
       await main.keyboard.press('e'); await main.locator('#modal-shop:not(.hidden)').waitFor({ timeout: 6000 });
       await main.getByRole('button', { name: '캐릭터 강화', exact: true }).click(); await visible(main, '가방 용량 · 1단계');
@@ -106,16 +108,12 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await main.waitForFunction(() => WGame.G.bm?.ammo.basic >= 40);
       await main.keyboard.press('e');
       assert.equal((await emit(mobile, 'admin:game', { action: 'dummySpawn', hp: 200 })).ok, false);
-      assert.equal(await mobile.getByRole('button', { name: '더미 설치', exact: true }).isVisible(), false, 'only admins see the shortcut');
+      assert.equal(await mobile.locator('#btn-game-admin').isVisible(), false, 'only admins see the management menu');
       await main.setViewportSize({ width: 559, height: 618 });
-      const shortcut = main.getByRole('button', { name: '더미 설치', exact: true });
-      await shortcut.waitFor();
-      await main.screenshot({ path: '/tmp/opencode/winter14-dummy-shortcut.png' });
-      await shortcut.click();
-      assert.equal(await main.locator('#dummy-hp').evaluate(el => el === document.activeElement), true);
+      await main.locator('#btn-game-admin').click();
       await main.locator('#dummy-hp').waitFor(); assert.equal(await main.locator('#dummy-hp').inputValue(), '100');
       await main.locator('#dummy-hp').fill('175');
-      await main.getByRole('button', { name: '내 위치에 더미봇 설치' }).click();
+      await installDummy.click();
       await Promise.all([main, mobile].map(p => p.waitForFunction(() => WGame.G.dummies?.[0]?.max === 175)));
       assert.ok(await main.evaluate(() => Math.hypot(WGame.G.dummies[0].x - WGame.G.me.x, WGame.G.dummies[0].y - WGame.G.me.y) < 3));
       await main.locator('#btn-game-admin').click();
@@ -157,17 +155,32 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
         const canvas = CanvasRenderingContext2D.prototype, fillRect = canvas.fillRect;
         window.qaAimDots = [];
         canvas.fillRect = function (x, y, w, h) {
-          if (WGame.G.aimTouch && this.fillStyle === '#14141a' && w === 2 && h === 2) window.qaAimDots.push([x, y]);
+          const { aimTouch, me, cam, zoom } = WGame.G;
+          if (aimTouch && this.fillStyle === '#14141a' && w === 2 && h === 2) {
+            window.qaAimOrigin ??= { body: [Math.round(me.x - Math.round(cam.x) + 6), Math.round(me.y - Math.round(cam.y) - 9)], finger: [aimTouch.x / zoom, aimTouch.y / zoom] };
+            window.qaAimDots.push([x, y]);
+          }
           return fillRect.call(this, x, y, w, h);
         };
         window.qaRestoreFillRect = () => { canvas.fillRect = fillRect; };
       });
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 725, y: 400 }] });
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 803, y: 400 }] });
-      await mobile.waitForFunction(() => window.qaAimDots.length >= 4, null, { timeout: 3000 });
-      const dots = await mobile.evaluate(() => { window.qaRestoreFillRect(); return window.qaAimDots.slice(0, 4); });
-      assert.deepEqual(dots.map(([x, y]) => [x - dots[0][0], y - dots[0][1]]), [[0, 0], [8, 0], [16, 0], [24, 0]]);
-      await mobile.screenshot({ path: '/tmp/opencode/winter13-touch-aim.png' });
+      const aimY = await mobile.evaluate(() => {
+        const { me, cam, zoom } = WGame.G;
+        const playerY = (me.y - Math.round(cam.y) - 9) * zoom;
+        return [220, 550, 290, 470].find(y => Math.abs(y - playerY) > 95 && document.elementFromPoint(725, y)?.id === 'world');
+      });
+      assert.ok(aimY, 'test drag starts on open canvas away from the character');
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 725, y: aimY }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 803, y: aimY }] });
+      await mobile.waitForFunction(() => window.qaAimDots.length > 0, null, { timeout: 3000 });
+      const { dots, origin } = await mobile.evaluate(() => { window.qaRestoreFillRect(); return { dots: window.qaAimDots.slice(0, 4), origin: window.qaAimOrigin }; });
+      const gap = ([x, y]) => Math.hypot(x - dots[0][0], y - dots[0][1]);
+      assert.ok(gap(origin.body) <= 2, 'the line starts at the character’s throw position');
+      assert.ok(gap(origin.finger) > 15, 'the line does not start at the touching finger');
+      const nextFrame = dots.findIndex((dot, i) => i > 0 && gap(dot) === 0);
+      const row = nextFrame < 0 ? dots : dots.slice(0, nextFrame);
+      assert.deepEqual(row.map(([x, y]) => [x - dots[0][0], y - dots[0][1]]), row.map((_, i) => [8 * i, 0]));
+      await mobile.screenshot({ path: '/tmp/opencode/winter16-touch-aim.png' });
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await mobile.waitForFunction(() => WGame.G.bm?.ammo.basic === 29, null, { timeout: 6000 });
       const leave = await mobile.locator('#btn-game-leave').boundingBox(), ult = await mobile.locator('#btn-ult').boundingBox();

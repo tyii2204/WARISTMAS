@@ -49,11 +49,60 @@ test('trap owner can trigger after leaving, and a mine affects nearby opponents'
 });
 
 test('river stops tackles, uses 70% movement and drains health after stamina', () => {
-  const r = setup(), g = r.game, s = g.pos.get(1);
+  const r = setup('battle'), g = r.game, s = g.pos.get(1);
   g.world = World.generate(73, [{ id: 'p1' }, { id: 'p2' }], { scene: 'creek' });
   Object.assign(s, floor(r, (x, y) => World.inWater(g.world, x, y)), { st: .1, ix: 1 });
   assert.equal(Game.action(r, 1, 'tackle', { dx: 1 }).ok, false);
   Game.tick(r); assert.equal(s.mul, .7); assert.equal(s.st, 0); assert.ok(s.hp < 100);
+  const { x, y } = g.world.bridge;
+  assert.equal(World.inWater(g.world, x * 16 + 8, y * 16 + 10), false, 'the bridge deck is dry');
+});
+
+for (const scene of ['plaza', 'grove']) {
+  test(`${scene} pond drains stamina before health in battle and dry ground restores stamina`, () => {
+    const r = setup('battle'), g = r.game, s = g.pos.get(1);
+    const w = g.world = World.generate(73, [{ id: 'p1' }, { id: 'p2' }], { scene });
+    const tile = (x, y) => w.ground[Math.floor(y / 16) * w.w + Math.floor(x / 16)];
+    const water = floor(r, (x, y) => tile(x, y) === 'i' && tile(x + 8, y) === 'i');
+    Object.assign(s, water, { st: 1, stAt: 0, hp: 100, ix: 1, iy: 0, invulnUntil: 0 });
+
+    Game.tick(r);
+    assert.ok(s.x > water.x, 'the player walked over the water');
+    assert.ok(s.st < 1 && s.st > 0, 'water drains stamina instead of restoring it');
+    assert.equal(s.hp, 100, 'no health loss while stamina remains');
+    Game.tick(r); Game.tick(r); Game.tick(r);
+    assert.equal(s.st, 0);
+    assert.ok(s.hp < 100, 'water drains health once stamina is exhausted');
+
+    const hp = s.hp;
+    Object.assign(s, floor(r, (x, y) => tile(x, y) === 's'), { stAt: 0, ix: 0 });
+    Game.tick(r);
+    assert.ok(s.st > 0, 'stamina recovers on dry ground');
+    assert.equal(s.hp, hp);
+  });
+}
+
+test('gathering: water freezes movement for five seconds instead of draining HP', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10000 });
+  const r = setup(), g = r.game, s = g.pos.get(1);
+  g.world = World.generate(73, [{ id: 'p1' }, { id: 'p2' }], { scene: 'grove' });
+  const water = floor(r, (x, y) => World.inWater(g.world, x, y) && World.inWater(g.world, x + 8, y));
+  Object.assign(s, water, { st: .1, hp: 100, ix: 1 });
+  Game.tick(r);
+  assert.equal(s.st, 0); assert.equal(s.x, water.x); assert.equal(s.hp, 100);
+  assert.equal(Game.snapshotFor(r, 1).my.waterIceMs, 5000);
+  assert.match(Game.action(r, 1, 'dig', {}).error, /얼어서/);
+  t.mock.timers.tick(4999); Game.tick(r);
+  assert.equal(s.x, water.x); assert.equal(s.hp, 100);
+  t.mock.timers.tick(1); Game.tick(r);
+  assert.ok(s.x > water.x); assert.equal(s.hp, 100);
+  assert.equal(Game.snapshotFor(r, 1).my.waterIceMs, 0);
+  assert.equal(s.waterFreezeUntil, 15000, 'no repeat freeze while still in the same crossing');
+  Object.assign(s, floor(r, (x, y) => !World.inWater(g.world, x, y)), { ix: 0 });
+  Game.tick(r);
+  assert.equal(s.waterFreezeUntil, 0);
+  Object.assign(s, water, { st: 0 }); Game.tick(r);
+  assert.equal(Game.snapshotFor(r, 1).my.waterIceMs, 5000);
 });
 
 test('basic ammo depletes and respawn restores 30', () => {
@@ -141,7 +190,9 @@ for (const type of ['santa', 'grinch']) test(`${type}: telegraphed snowball can 
   Object.assign(target, { x: q.x + 40, y: q.y, invulnUntil: 0 });
   const hp = target.hp;
   Combat.tick(r, 0); assert.ok(g.boss.aim); assert.equal(g.balls.length, 0);
-  g.boss.aim.at = 0; Combat.tick(r, .25);
+  g.boss.aim.at = 0; Combat.tick(r, 0);
+  assert.equal(g.balls[0].v0, r.cfg.boss.shotSpeed * (type === 'santa' ? .85 : 1.08));
+  Combat.tick(r, .25);
   assert.equal(target.hp, hp - r.cfg.boss.attackDamage);
   assert.equal(Eco.statOf(r, 1).hits, 0);
 });

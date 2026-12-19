@@ -499,11 +499,6 @@ body[data-phase=battle] .me-sta { bottom: calc(max(12px, env(safe-area-inset-bot
 #screen-game .hud-minimap.big { width: min(86vw, 92vh); height: auto; aspect-ratio: var(--map-ratio, 4 / 3); }
 #screen-game .hud-minimap:focus-visible, #btn-game-admin:focus-visible, #btn-bag:focus-visible { outline: 2px solid #ffe09c; outline-offset: 3px; }
 #screen-game #btn-game-admin { padding: 5px 8px; min-height: 32px; white-space: nowrap; font-size: 12px; }
-#screen-game #btn-dummy-tools { padding: 5px 8px; min-height: 36px; white-space: nowrap; font-size: 12px; color: #fff2ce; background: #523b28; border-color: #ca9957; }
-#btn-dummy-tools:focus-visible { outline: 2px solid #ffe09c; outline-offset: 2px; }
-@media (max-width: 520px) {
-  #screen-game .hud-top:has(#btn-dummy-tools:not(.hidden)) { gap: 4px; padding-inline: 7px; max-width: calc(100% - 16px); flex-wrap: wrap; }
-}
 .game-admin a { display: inline-flex; align-items: center; margin: 4px 0; text-decoration: none; }
 .game-admin p { margin-top: 10px; word-break: keep-all; line-height: 1.7; }
 #screen-game .bag-slot { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; align-self: stretch; }
@@ -633,7 +628,9 @@ body[data-phase=battle] .me-sta { bottom: calc(max(12px, env(safe-area-inset-bot
 
 #screen-game { --hud-clearance: 76px; }
 #screen-game .me-hp, #screen-game .me-sta { left: 50%; transform: translateX(-50%); bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--hud-clearance)); }
-body[data-phase=battle] #screen-game .me-sta { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--hud-clearance) + 28px); }
+body:is([data-phase=gather], [data-phase=battle]) #screen-game .me-sta { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--hud-clearance) + 28px); }
+#me-sta-ice { color: #c5f2ff; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#me-sta-num { min-width: 3ch; text-align: center; color: #ffe38a; background: #18233b; border-radius: 4px; padding: 0 4px; font-size: 14px; line-height: 16px; font-variant-numeric: tabular-nums; }
 @media (min-width: 641px) and (min-height: 501px) { #screen-game .kill-feed { top: 186px; } }
 @media (max-width: 640px), (max-height: 500px) { #screen-game { --hud-clearance: 56px; } }
 #streak-banner[data-lv="3"], #streak-banner[data-lv="4"], #streak-banner[data-lv="5"] { color: #ffd166; font-size: 36px; }
@@ -715,6 +712,8 @@ body[data-phase=battle] #screen-game .me-sta { bottom: calc(max(12px, env(safe-a
 .dummy-tools input, .dummy-tools select { min-width: 0; color: #fff; background: #223454; border: 1px solid #8799ba; border-radius: 6px; padding: 7px; font: inherit; }
 .dummy-tools :is([type=submit], .dummy-actions, p) { grid-column: 1 / -1; }
 .dummy-tools p { margin: 0; min-height: 1.6em; }
+.dummy-tools #dummy-availability:empty, .dummy-tools #dummy-status:empty { display: none; }
+.dummy-tools #dummy-availability { color: #ffdc9e; }
 .dummy-tools :focus-visible { outline: 2px solid #ffe0a0; outline-offset: 2px; }
 #boss-hud.enraged { border-color: #ff906e; background: #601f30ed; }
 #modal-shop button:focus-visible, #btn-feedback:focus-visible { outline: 2px solid #ffe0a0; outline-offset: 2px; }
