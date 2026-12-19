@@ -12,7 +12,7 @@ const DEFAULTS = require('./defaultConfig');
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // 저장된 설정의 버전. 규칙이 크게 바뀌면 올리고, 아래 migrate 에서 한 번만 고칩니다.
-const VERSION = 10;
+const VERSION = 11;
 
 /** 6: 강화·삽 1~10단계, 삽 인챈트(행운·속도), 전투 2분 30초, 눈더미 표시 없앰 */
 function migrate(saved) {
@@ -55,6 +55,11 @@ function migrate(saved) {
     if (Array.isArray(rows)) saved.tables.snowballs.rows = rows.flatMap(r => r.id === 'electric'
       ? (rows.some(x => x.id === 'frost') ? [] : [{ ...frost, damage: r.damage, speed: r.speed, cooldown: r.cooldown, price: r.price, ammo: r.ammo }])
       : [r.id === 'ice' && r.name === '얼음 눈덩이' ? { ...r, name: '서리 눈덩이' } : r]);
+  }
+  if ((saved.version || 0) < 11) {
+    const guide = saved.settings?.tutorial?.items;
+    if (guide?.dig?.value === '눈더미 옆에서 E 키 또는 파기 버튼으로 선물을 캐요.') guide.dig.value = DEFAULTS.settings.tutorial.items.dig.value;
+    if (guide?.attack?.value === '연습 눈사람을 겨냥해 눈덩이를 던져요. 터치는 오른쪽 조준 막대를 밀었다 떼요.') guide.attack.value = DEFAULTS.settings.tutorial.items.attack.value;
   }
   saved.version = VERSION;
   return saved;
@@ -175,6 +180,11 @@ function validate(incoming) {
   const b = next.settings.bag.items;
   if (!(b.lightMax.value <= b.normalMax.value && b.normalMax.value <= b.heavyMax.value)) errors.push('가방 무게 기준은 가벼움 ≤ 보통 ≤ 무거움 순이어야 합니다');
   const c = next.settings.combat.items;
+  const scoreBands = next.settings.ranking.items;
+  if (Object.values(scoreBands).some(x => !Number.isInteger(x.value)) || scoreBands.firstMax.value >= scoreBands.secondMax.value) errors.push('승점 구간은 정수로 입력하고, 둘째 상한을 첫 상한보다 높게 정해 주세요.');
+  if (Object.entries(next.settings.cosmetics.items).some(([k, v]) => k.endsWith('Admin') && ![0, 1].includes(v.value))) errors.push('관리자 전용 칭호는 0 또는 1로 입력해 주세요.');
+  const support = Array.from({ length: 8 }, (_, i) => next.settings.reward.items[`support${i + 1}`].value);
+  if (support.some((gold, i) => !Number.isInteger(gold) || (i > 0 && gold < support[i - 1]))) errors.push('지원금은 정수로 입력하고, 순위가 내려갈수록 같거나 높게 지정해 주세요.');
   if (c.throwMinRangePx.value > c.throwRangePx.value) errors.push('눈덩이 최소 사거리가 최대 사거리보다 큽니다');
   if (c.nearDamagePx.value >= c.farDamagePx.value) errors.push('최대 피해 거리는 최소 피해 거리보다 작아야 합니다');
 

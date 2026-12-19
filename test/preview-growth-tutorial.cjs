@@ -11,12 +11,13 @@ const emit = (p, event, data = {}) => p.evaluate(([ev, payload]) => new Promise(
 
 // Find a dry walking route through the generated map, including both HQ doors.
 function route(world, from, to) {
+  const reached = typeof to === 'function' ? to : (x, y) => x === to.x && y === to.y;
   const key = (x, y) => x + y * world.w * 16;
   const nodes = [[Math.round(from.x / 8) * 8, Math.round(from.y / 8) * 8, -1]];
   const seen = new Set([key(...nodes[0])]);
   for (let i = 0; i < nodes.length; i++) {
     const [x, y] = nodes[i];
-    if (x === to.x && y === to.y) {
+    if (reached(x, y)) {
       const path = []; for (let j = i; j >= 0; j = nodes[j][2]) path.push(nodes[j].slice(0, 2));
       return path.reverse().filter(([x, y], j, p) => !j || j === p.length - 1 || (p[j - 1][0] !== p[j + 1][0] && p[j - 1][1] !== p[j + 1][1]));
     }
@@ -29,12 +30,12 @@ function route(world, from, to) {
   assert.fail('No dry route between headquarters');
 }
 
-async function walk(page, player, points) {
+async function walk(page, player, points, stop = () => false) {
   const input = (x, y) => page.evaluate(p => WGame.G.socket.emit('game:input', p) && undefined, { x, y });
   try {
     for (const [x, y] of points) {
       const deadline = Date.now() + 20000;
-      while (player.cargo && Math.hypot(x - player.x, y - player.y) > 1.25) {
+      while (!stop() && Math.hypot(x - player.x, y - player.y) > 1.6) {
         assert.ok(Date.now() < deadline, `walking stalled at ${player.x},${player.y} toward ${x},${y}`);
         await input((x - player.x) / 6, (y - player.y) / 6);
         await delay(35);
@@ -57,17 +58,28 @@ async function walk(page, player, points) {
     await p.addInitScript(t => localStorage.setItem('waristmas_token', t), account.token);
     await p.goto(base); await p.locator('#main-xp').getByText('Lv. 15').waitFor();
     await p.locator('#btn-avatar').click();
-    await p.locator('[name=hat]').selectOption('9'); await p.locator('[name=title]').selectOption('9');
+    await p.locator('[data-group=hat]').click(); await p.locator('[data-look="10"]').click();
+    assert.ok(await p.locator('#avatar-dialog .avatar-save').isDisabled()); assert.equal(Profile.get(uid).outfit, null);
+    await p.locator('[data-look="9"]').click(); await p.locator('[data-group=title]').click(); await p.locator('[data-look="9"]').click();
     await p.locator('#avatar-dialog').screenshot({ path:'/tmp/opencode/waristmas-wardrobe.png' });
     await p.locator('#avatar-dialog .avatar-save').click(); await p.locator('#avatar-dialog').waitFor({ state: 'hidden' });
     await p.reload(); await p.locator('#main-xp').getByText('Lv. 15').waitFor(); await p.locator('#btn-avatar').click();
-    assert.equal(await p.locator('[name=title]').inputValue(), '9'); await p.locator('#avatar-close').click();
+    await p.locator('[data-group=title]').click();
+    assert.equal(await p.locator('[data-look="9"]').getAttribute('aria-pressed'), 'true'); await p.locator('#avatar-close').click();
     await p.locator('#btn-tutorial').click();
     const step = n => p.locator('#tutorial-guide').getByText(`눈싸움 훈련소 · ${n}/11`, { exact: true }).waitFor();
     await step(1); assert.equal(Rooms.listRooms().length, 0);
     const room = Rooms.rooms.get(Rooms.membership.get(uid).roomId), g = room.game, inv = Eco.invOf(room, uid);
     room.cfg.gather.extraChance = 95; room.cfg.gather.extraCount = 2; inv.growth.drop = 2;
-    assert.equal(g.night, false); await p.locator('#btn-act').getByText('파기', { exact: true }).click(); await step(2);
+    assert.equal(g.night, false);
+    const own = g.world.bases.find(b => b.id === 'p' + uid);
+    const start = g.pos.get(uid);
+    assert.ok(World.inHQ(own, Math.floor(start.x / 16), Math.floor(start.y / 16)));
+    const pile = [...g.piles].sort((a, b) => Math.hypot(a.x * 16 + 8 - start.x, a.y * 16 + 10 - start.y) - Math.hypot(b.x * 16 + 8 - start.x, b.y * 16 + 10 - start.y))[0];
+    await walk(p, start, route(g.world, start, { x: pile.x * 16 + 8, y: pile.y * 16 + 24 }));
+    await p.locator('#btn-act').getByText('파기', { exact: true }).click(); await step(2);
+    const itemName = room.cfg.tables.items[0].name;
+    await p.getByText(`${room.cfg.tables.grades[0].name} ${itemName} ×3`, { exact: true }).waitFor();
     assert.equal(Eco.bagCount(inv), 3);
     await p.locator('#btn-bag').click(); await step(3); await p.locator('#bag-list .bp').first().waitFor();
     await p.locator('#panel-bag [data-closepanel]').click();
@@ -85,16 +97,26 @@ async function walk(page, player, points) {
     await p.waitForFunction(n => document.querySelector('#shop-body').textContent.includes(`${n}개 있음`), ammo + 10);
     assert.equal(inv.gold, gold); assert.equal(Eco.vaultOf(room, 'p' + uid).gold, 70);
     await p.keyboard.press('e'); await p.locator('#btn-prepare-ready').click(); await step(9);
-    const s = g.pos.get(uid), practice = g.world.bases.find(x => x.id === 'practice').snowman;
-    const dx = practice.x * 16 + 8 - s.x, dy = practice.y * 16 + 5 - s.y;
-    assert.ok((await emit(p, 'game:act', { name: 'throw', ball: 'basic', dx, dy, strength: 1 })).ok);
+    const s = g.pos.get(uid), bot = [...g.dummies.values()].find(d => d.tutorial);
+    assert.ok(bot && g.combatH.insideHQ(uid, own));
+    const spots = [[-24, 0], [24, 0], [0, 24], [0, -24]].map(([x, y]) => ({ x: Math.round((bot.x + x) / 8) * 8, y: Math.round((bot.y + y) / 8) * 8 }));
+    const firing = spots.find(q => !World.inWater(g.world, q.x, q.y) && [0, .25, .5, .75, 1].every(f => !World.feetBlocked(g.world, q.x + (bot.x - q.x) * f, q.y + (bot.y - q.y) * f)));
+    assert.ok(firing);
+    await walk(p, s, route(g.world, s, firing));
+    for (let i = 0; i < 5 && !g.tutorialBotDown; i++) {
+      assert.ok((await emit(p, 'game:act', { name: 'throw', ball: 'basic', dx: bot.x - s.x, dy: bot.y - s.y, strength: 1 })).ok);
+      await delay(510);
+    }
     await step(10);
+    assert.equal(g.snowmen.practice, room.cfg.snowman.hp);
+    const l = g.lootable.practice;
+    await walk(p, s, route(g.world, s, (x, y) => Math.hypot(l.x - x, l.y - y) <= 25 && World.inHQ(l.base, Math.floor(x / 16), Math.floor((y - 2) / 16))));
     const atVault = [s.x, s.y], beforeLoot = inv.gold;
     await p.locator('#btn-act').getByText('금고 털기').click(); await step(11); await p.locator('#cargo-hud').waitFor();
     assert.deepEqual([s.x, s.y], atVault, 'picking up gold must not move the player');
     assert.equal(inv.gold, beforeLoot);
-    const own = g.world.bases.find(b => b.id === 'p' + uid), amount = s.cargo.amount;
-    await walk(p, s, route(g.world, s, { x: own.x * 16 + 8, y: own.y * 16 + 8 }));
+    const amount = s.cargo.amount;
+    await walk(p, s, route(g.world, s, { x: own.x * 16 + 8, y: own.y * 16 + 8 }), () => !s.cargo);
     await p.getByText('훈련 완료', { exact: true }).waitFor();
     assert.equal(inv.gold, beforeLoot + amount);
     assert.equal(Profile.get(uid).xp, 1400);

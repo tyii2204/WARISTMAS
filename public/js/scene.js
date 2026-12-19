@@ -61,14 +61,12 @@
     for (let r = r0; r <= r1; r++) for (const o of rows[r]) if (o.wx > cx - 80 && o.wx < cx + VW + 40) list.push({ y: o.wy + ((o.t === 'cabin' || o.t === 'bigtree') ? 32 : 16) - (o.t === 'tuft' ? 16 : 0), o });
     walkers.forEach(w => list.push({ y: w.y, w }));
     list.sort((a, b) => a.y - b.y);
-    const glows = [];
     for (const d of list) {
       if (d.o) {
         const sp = Art.objectSprite(d.o, t); if (!sp) continue;
         const x = d.o.wx + sp.dx - cx, y = d.o.wy + sp.dy - cy;
         if (sp.shadow) Art.shadowBlob(v, x + sp.shadow[0], y + sp.shadow[1], sp.shadow[2], sp.shadow[3]);
         v.drawImage(sp.img, x, y);
-        if (sp.lights) for (const [lx, ly, color, r] of sp.lights) glows.push([x + lx, y + ly, color, r]);
       } else Art.drawCharacter(v, d.w.x - cx, d.w.y - cy, d.w.color, d.w.dir, d.w.f);
     }
     v.fillStyle = '#fff';
@@ -78,11 +76,7 @@
       v.fillRect(Math.round(f.x), Math.round(f.y), f.s, f.s);
     });
     v.globalAlpha = 1;
-    // 메뉴 글씨가 잘 보이도록 살짝 어둡게
-    v.fillStyle = 'rgba(14,20,52,.30)'; v.fillRect(0, 0, VW, VH);
-    v.globalCompositeOperation = 'screen'; v.globalAlpha = .54;
-    for (const [x, y, color, r] of glows) v.drawImage(Art.lightSprite(color, r), x - r, y - r, r * 2, r * 2);
-    v.globalCompositeOperation = 'source-over'; v.globalAlpha = 1;
+    v.fillStyle = 'rgba(255,239,200,.12)'; v.fillRect(0, 0, VW, VH);
     if (!view.width || !view.height || !cv.width || !cv.height) return;   // 창 크기가 0일 때
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(view, 0, 0, VW * zoom, VH * zoom);

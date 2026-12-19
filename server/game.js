@@ -12,6 +12,7 @@
 const WorldGen = require('../public/js/worldgen');
 const Eco = require('./economy');
 const Combat = require('./combat');
+const Scoring = require('./scoring');
 const Motion = require('../public/js/motion');
 
 const TICK_MS = 33;        // ~30Hz physics and position delivery
@@ -76,7 +77,7 @@ function worldPayload(room) {
     audio: { sfx: Number(room.cfg.audio && room.cfg.audio.sfxEnabled) !== 0, bgm: Number(room.cfg.audio && room.cfg.audio.bgmEnabled) !== 0, volume: Number(room.cfg.audio && room.cfg.audio.defaultVolume) || 60 },
     // 이 방에서 쓰는 아이템 표 (상점·가방 화면용, 방이 만들어질 때의 어드민 수치)
     tables: { grades: room.cfg.tables.grades, items: room.cfg.tables.items, junk: room.cfg.tables.junk, shovels: room.cfg.tables.shovels, upgrades: room.cfg.tables.upgrades, enchants: room.cfg.tables.enchants, traps: Eco.trapRows(room.cfg) },
-    snowballs: (room.cfg.tables.snowballs || []).map(r => ({ ...r, speed: Math.round((Number(r.speed) || 260) * ballSpeedPct(room)) })), snowmanMax: Math.max(1, Number(room.cfg.snowman.hp) || 100),
+    snowballs: (room.cfg.tables.snowballs || []).map(r => ({ ...r, ammo: r.id === 'basic' ? 10 : 6, speed: Math.round((Number(r.speed) || 260) * ballSpeedPct(room)) })), snowmanMax: Math.max(1, Number(room.cfg.snowman.hp) || 100),
     combat: { range: room.cfg.combat.throwRangePx, minRange: room.cfg.combat.throwMinRangePx, chargeSec: room.cfg.combat.chargeSec, ultRange: room.cfg.combat.ultRangePx, ultHit: room.cfg.combat.ultHitRadiusPx, hp: Math.max(1, Number(room.cfg.player.hp) || 100) },
     stamina: { max: staMax(room), runMult: room.cfg.stamina.runMult, runCost: room.cfg.stamina.runCost, tackleCost: room.cfg.stamina.tackleCost, tackleCooldownSec: room.cfg.gather.tackleCooldownSec, slideSec: room.cfg.gather.tackleSlideSec, slideDist: room.cfg.gather.tackleDistPx }, trapMax: room.cfg.gather.trapMaxPerPlayer, bag: room.cfg.bag,
     coinflip: room.cfg.coinflip, growth: room.cfg.growth, growthLabels: Eco.GROWTH, warning: room.cfg.phase.warning, battleIntro: room.cfg.phase.battleIntro, depth: room.cfg.visuals?.depth ?? 10, visuals: room.cfg.visuals, notices: room.cfg.notices, autoDeposit: room.cfg.vault.autoDeposit, openInGather: room.cfg.shop.openInGather
@@ -139,13 +140,15 @@ function onPhase(room, phase) {
   g.drops = [];
   if (phase === 'gather') {
     g.night = !room.tutorial && Math.random() < 0.5;
+    g.elim = {};
     g.rstats = new Map();
     if (g.round > 1) {
       Eco.carryOver(room);
       const got = Eco.applyInterest(room);
+      Scoring.giveSupport(room);
       g.fx = g.fx || []; for (const [side, amt] of Object.entries(got)) g.fx.push({ k: 'interest', side, amt, pct: Eco.interestPct(room.cfg, Eco.vaultOf(room, side)) });
     }
-    spawnAll(room, false);
+    spawnAll(room, !!room.tutorial);
     resetPiles(room); broadcastPiles(room);
     if (room.cfg.snowman.resetEachRound || g.round === 1) Object.keys(g.snowmen).forEach(k => { g.snowmen[k] = Math.max(1, Number(room.cfg.snowman.hp) || 100); });
   }
@@ -156,7 +159,7 @@ function onPhase(room, phase) {
     for (const [uid, lost] of Eco.loseUnsold(room)) { const sk = socketOf(room, uid); if (sk) sk.emit('game:lost', lost); }
   }
   if (phase === 'result') Eco.autoDeposit(room);
-  if (phase === 'battle') { Eco.settleFlips(room); g.battleStartHp = { ...g.snowmen }; Combat.start(room, combatHelpers(room)); }
+  if (phase === 'battle') { if (room.tutorial) spawnAll(room, true); Eco.settleFlips(room); g.battleStartHp = { ...g.snowmen }; Combat.start(room, combatHelpers(room)); }
   sendMeAll(room);
 }
 
@@ -250,7 +253,8 @@ function finishDig(room, uid) {
   g.fx = g.fx || []; g.fx.push({ k: 'dig', x: pile.x * 16 + 8, y: pile.y * 16 + 10, v: uid });
   broadcastPiles(room);
   const sk = socketOf(room, uid);
-  if (sk) sk.emit('game:dug', { pileId: pile.id, drop, count: got.length });
+  const row = (drop.kind === 'item' ? room.cfg.tables.items : room.cfg.tables.junk).find(r => r.id === drop.id);
+  if (sk) sk.emit('game:dug', { pileId: pile.id, drop: { ...drop, name: row?.name || drop.name }, count: got.length });
   sendMe(room, uid);
 }
 
@@ -616,9 +620,14 @@ function snapshotFor(room, viewerId, spectator) {
     if (t < (s.waterFreezeUntil || 0)) f |= GFLAG.waterIce;
     list.push([uid, Math.round(s.x * 10) / 10, Math.round(s.y * 10) / 10, s.dir, s.moving ? 1 : 0, bush ? 1 : 0, s.dig ? 1 : 0, Math.max(Eco.peak(inv), Eco.peak(g.vaults[baseIdOf(room, room.players.get(uid))])), sh,
       f, Math.round(hp / max * 100), Math.round(s.vx || 0), Math.round(s.vy || 0), Math.round(hp), g.phase === 'gather' ? s.bagValue || 0 : 0, Math.round(max), s.cargo?.amount || 0,
-      ['move', 'hp', 'carry', 'throw', 'bag'].filter(id => Eco.level(inv, id) >= 10).length]);
+      ['move', 'hp', 'carry', 'throw', 'bag', 'luck', 'speed', 'drop'].filter(id => Eco.level(inv, id) >= 10).length]);
   }
   const snap = { t, p: list, sm: g.snowmen };
+  if (!g.scoreFrame || t - g.scoreFrame.at >= 350 || g.scoreFrame.phase !== g.phase) {
+    const frozen = ['result', 'final'].includes(g.phase) && g.results?.at(-1)?.ranking;
+    g.scoreFrame = { at: t, phase: g.phase, rows: (frozen || Scoring.sides(room)).map(r => [r.id, r.score, r.vaultStatus]) };
+  }
+  snap.scores = g.scoreFrame.rows;
   const me = g.pos.get(viewerId);
   if (g.drops?.length) snap.dr = g.drops.filter(d => spectator || !me || Math.hypot(d.x - me.x, d.y - me.y) < 420).map(d => [d.id, d.x, d.y, d.items.length]);
   snap.vaultLooks = Object.fromEntries(Object.entries(g.vaults).map(([side, v]) => [side, Math.max(Eco.level(v, 'interest'), Eco.level(v, 'security'))]));

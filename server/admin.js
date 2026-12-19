@@ -56,11 +56,16 @@ router.post('/presets/delete', (req, res) => { config.deletePreset(String(req.bo
 router.get('/users', (req, res) => res.json({ ok: true, users: auth.listUsers() }));
 const ENV_MSG = '환경 변수로 정한 어드민 계정이라 여기서는 바꿀 수 없어요 (서버가 다시 켜지면 되살아나요)';
 router.post('/users', (req, res) => res.json(auth.createUser(req.body.username, req.body.password, !!req.body.isAdmin)));
+router.post('/users/:id/edit', (req, res) => {
+  const id = Number(req.params.id), edited = auth.editUser(id, req.user.id, req.body);
+  if (edited.ok) rooms.accountChanged(id, edited);
+  res.json(edited);
+});
 router.post('/users/:id/admin', (req, res) => {
   const id = Number(req.params.id);
   if (id === req.user.id && !req.body.isAdmin) return res.json({ ok: false, error: '자기 자신의 어드민 권한은 해제할 수 없습니다' });
   if (!req.body.isAdmin && auth.isEnvAdmin(id)) return res.json({ ok: false, error: ENV_MSG });
-  auth.setAdmin(id, !!req.body.isAdmin); res.json({ ok: true });
+  auth.setAdmin(id, !!req.body.isAdmin); rooms.accountChanged(id, { isAdmin: !!req.body.isAdmin }); res.json({ ok: true });
 });
 router.post('/users/:id/rename', (req, res) => {
   const id = Number(req.params.id);
@@ -70,7 +75,9 @@ router.post('/users/:id/rename', (req, res) => {
 router.post('/users/:id/password', (req, res) => {
   const id = Number(req.params.id);
   if (auth.isEnvAdmin(id)) return res.json({ ok: false, error: ENV_MSG });
-  res.json(auth.resetPassword(id, req.body.password));
+  const result = auth.resetPassword(id, req.body.password);
+  if (result.ok) rooms.accountChanged(id, { reset: true });
+  res.json(result);
 });
 router.post('/users/:id/delete', (req, res) => {
   const id = Number(req.params.id);

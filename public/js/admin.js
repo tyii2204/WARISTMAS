@@ -280,10 +280,10 @@
   }
   function renderUsers() {
     const q = ($('#user-search').value || '').trim().toLowerCase();
-    const list = users.filter(u => !q || u.username.toLowerCase().includes(q));
+    const list = users.filter(u => !q || [u.username, u.displayName].some(name => name?.toLowerCase().includes(q)));
     $('#user-count').textContent = `${list.length}명${q ? ` / 전체 ${users.length}명` : ''}`;
     $('#user-list').innerHTML = '<tr><th>ID</th><th>이름</th><th>권한</th><th>가입</th><th></th></tr>' + (list.length ? list.map(u => `<tr>
-      <td class="muted">${u.id}</td><td>${esc(u.username)}${u.id === meId ? ' <span class="muted small">(나)</span>' : ''}</td>
+      <td class="muted">${u.id}</td><td>${esc(u.displayName)}${u.displayName !== u.username ? ` <span class="muted small">(${esc(u.username)})</span>` : ''}${u.id === meId ? ' <span class="muted small">(나)</span>' : ''}</td>
       <td>${u.isAdmin ? '<span class="chip team">어드민</span>' : '일반'}${u.env ? ' <span class="chip">환경 변수</span>' : ''}</td><td class="muted">${fmtDate(u.createdAt)}</td>
       <td style="text-align:right"><button class="btn btn-glass" data-edit="${u.id}">편집</button></td></tr>`).join('')
       : '<tr><td colspan="5" class="muted">찾는 계정이 없어요</td></tr>');
@@ -294,12 +294,14 @@
     const lock = !!(u && u.env), self = !!(u && u.id === meId);
     $('#user-dlg-title').textContent = u ? `계정 편집 · ${u.username}` : '새 계정 만들기';
     $('#u-name').value = u ? u.username : ''; $('#u-pw').value = ''; $('#u-admin').checked = !!(u && u.isAdmin);
+    $('#u-nickname').value = u?.displayName || '';
+    for (const el of [$('#u-nickname'), $('#u-nickname-label')]) el.classList.toggle('hidden', !u);
     $('#u-pw-hint').textContent = u ? '(바꿀 때만 입력, 4~64자)' : '(4~64자)';
-    $('#u-name').disabled = lock; $('#u-pw').disabled = lock; $('#u-admin').disabled = lock || (self && u.isAdmin);
+    $('#u-name').disabled = !!u; $('#u-pw').disabled = lock; $('#u-admin').disabled = lock || (self && u.isAdmin);
     $('#u-del').classList.toggle('hidden', !u || lock || self);
-    $('#u-note').textContent = lock ? '환경 변수로 정한 어드민 계정이에요. 이름·비밀번호·권한은 설정의 환경 변수에서 바꿔 주세요.' : self ? '내 계정의 어드민 권한은 뺄 수 없어요. 비밀번호를 바꾸면 다시 로그인해야 해요.' : u ? '비밀번호를 바꾸면 그 계정은 다시 로그인해야 해요.' : '';
+    $('#u-note').textContent = lock ? '표시 닉네임만 바꿀 수 있어요. 로그인 정보는 설정에서 바꿔 주세요.' : u ? '닉네임을 바꿔도 로그인 이름은 그대로예요. 비밀번호를 초기화하면 기존 로그인이 풀려요.' : '';
     $('#u-err').textContent = '';
-    $('#user-dlg').showModal(); $('#u-name').focus();
+    $('#user-dlg').showModal(); (u ? $('#u-nickname') : $('#u-name')).focus();
   }
   $('#user-search').addEventListener('input', renderUsers);
   $('#btn-user-new').addEventListener('click', () => openUser(null));
@@ -312,10 +314,7 @@
       const x = await api('/admin/users', { username: name, password: pw, isAdmin: adm }); if (!x.ok) return fail(x);
       toast(`${name} 계정을 만들었어요`);
     } else {
-      if (u.env) return $('#user-dlg').close();
-      if (name !== u.username) { const x = await api(`/admin/users/${u.id}/rename`, { username: name }); if (!x.ok) return fail(x); }
-      if (pw) { const x = await api(`/admin/users/${u.id}/password`, { password: pw }); if (!x.ok) return fail(x); }
-      if (adm !== u.isAdmin) { const x = await api(`/admin/users/${u.id}/admin`, { isAdmin: adm }); if (!x.ok) return fail(x); }
+      const x = await api(`/admin/users/${u.id}/edit`, { displayName: $('#u-nickname').value, password: pw, isAdmin: adm }); if (!x.ok) return fail(x);
       toast('계정을 저장했어요');
     }
     $('#user-dlg').close(); loadUsers();

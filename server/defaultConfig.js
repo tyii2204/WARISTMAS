@@ -16,11 +16,11 @@ const S = (label, value, min, max, step = 1, unit = '', desc = '') => ({ label, 
 const Avatar = require('../public/js/avatar');
 const text = (label, value) => ({ label, value, type: 'text' });
 const guide = [
-  ['dig', '눈더미 옆에서 E 키 또는 파기 버튼으로 선물을 캐요.'], ['bag', '도구 막대 오른쪽의 가방을 열어 선물 가격을 확인해요.'],
+  ['dig', '우리 본부 문을 나가 눈더미를 찾아요. 옆에서 E 키 또는 파기 버튼으로 선물을 캐요.'], ['bag', '도구 막대 오른쪽의 가방을 열어 선물 가격을 확인해요.'],
   ['board', '왼쪽 위 팀원 상태바를 눌러 상황판을 열어요.'], ['sell', '노란 상점 버튼을 눌러 방금 캔 선물을 팔아요.'],
   ['buy', '상점의 눈덩이 탭에서 눈덩이를 구매해요.'], ['upgrade', '상점의 강화 탭에서 원하는 능력치를 한 번 강화해요.'],
   ['deposit', '금고 탭에서 골드를 넣어 봐요. 다음 라운드에 받을 이자도 확인할 수 있어요.'], ['interest', '금고에 이자가 붙었어요! 상점을 닫고 전투 시작을 눌러요.'],
-  ['attack', '연습 눈사람을 겨냥해 눈덩이를 던져요. 터치는 오른쪽 조준 막대를 밀었다 떼요.'],
+  ['attack', '우리 본부 문을 나가 눈사람 봇을 쓰러뜨려요. 터치는 오른쪽 조준 막대를 밀었다 떼요.'],
   ['loot', '연습 본부의 금고에서 금액을 보고 금고 털기를 눌러요.'], ['carry', '오른쪽 미니맵으로 내 본부를 찾아요. 본부 문을 지나 안으로 들어가면 골드를 받아요.'],
   ['done', '연습을 마쳤어요! 실제 경기에서 친구들과 만나 보세요.']
 ];
@@ -30,6 +30,7 @@ for (const [i, [name, color, level]] of Avatar.titles.entries()) if (i) {
   looks[`title${i}Name`] = text(`칭호 ${i} · 이름`, name);
   looks[`title${i}Color`] = text(`칭호 ${i} · 색 (#RRGGBB 또는 rainbow)`, color);
   looks[`title${i}Level`] = S(`칭호 ${i} · 해금 레벨`, level, 1, 100);
+  looks[`title${i}Admin`] = S(`칭호 ${i} · 관리자 전용 (0 아니요 · 1 예)`, i === 10 ? 1 : 0, 0, 1);
 }
 
 module.exports = {
@@ -228,8 +229,7 @@ module.exports = {
       label: '보상 (자동 입금)',
       items: {
         startGold: S('시작 골드', 0, 0, 100000, 10, 'G'),
-        winRewardPerPlayer: S('승리 보상 (1인당)', 300, 0, 100000, 10, 'G'),
-        loseRewardPerPlayer: S('패배 보상 (1인당)', 100, 0, 100000, 10, 'G'),
+        ...Object.fromEntries([50, 120, 180, 240, 300, 360, 420, 480].map((gold, i) => [`support${i + 1}`, S(`${i + 1}위 다음 라운드 지원금 (1인당)`, gold, 0, 100000, 10, 'G')])),
         eliminateRewardTotal: S('팀 탈락시킨 보상 (팀 전체, 인원수 분배)', 200, 0, 100000, 10, 'G', '마지막으로 눈사람을 녹인 팀(사람)이 받음'),
         killReward: S('상대 처치 보상', 50, 0, 100000, 10, 'G', '쓰러뜨린 사람이 받음')
       }
@@ -251,17 +251,21 @@ module.exports = {
         damage: S('준 피해 1당', 1, 0, 100, 0.1, '점'),
         kill: S('처치 1번', 30, 0, 1000, 1, '점'),
         snowman: S('눈사람 피해·회복 1당', 3, 0, 100, 0.5, '점'),
-        gold: S('번 골드 1G당', 0.1, 0, 10, 0.05, '점'),
-        loot: S('금고 털기 1번', 40, 0, 1000, 1, '점'),
+        gold: S('채집품 판매 1G당', 0.1, 0, 10, 0.05, '점'),
+        loot: S('약탈 골드를 배달할 때마다', 40, 0, 1000, 1, '점'),
+        lootGold: S('배달한 약탈 골드 1G당', 0.3, 0, 10, 0.05, '점'),
+        vaultGold: S('팀 금고 잔액 1G당 (팀 점수만)', 0.05, 0, 10, 0.05, '점'),
         death: S('사망 1번 (감점)', 20, 0, 1000, 1, '점')
       }
     },
     ranking: {
-      label: '최종 순위 (승점)',
+      label: '라운드 점수 구간과 승점',
       items: {
-        winPoints: S('라운드 승리 승점', 3, 0, 100, 1, '점'),
-        drawPoints: S('공동 승리(무승부) 승점', 1, 0, 100, 1, '점'),
-        losePoints: S('패배 승점', 0, 0, 100, 1, '점')
+        firstMax: S('첫 구간 상한 (시작은 항상 0점)', 100, 0, 10000000, 1, '점'),
+        firstPoints: S('첫 구간 승점', 0, 0, 100, 1, '점'),
+        secondMax: S('둘째 구간 상한 (첫 상한 다음 점수부터)', 1000, 1, 10000001, 1, '점'),
+        secondPoints: S('둘째 구간 승점', 1, 0, 100, 1, '점'),
+        lastPoints: S('둘째 구간 상한 초과 시 승점', 2, 0, 100, 1, '점')
       }
     },
     audio: {
@@ -390,7 +394,6 @@ module.exports = {
         { key: 'speed', label: '속도(px/초)', type: 'number' },
         { key: 'cooldown', label: '연사 간격(초)', type: 'number' },
         { key: 'price', label: '가격(G, 묶음)', type: 'number' },
-        { key: 'ammo', label: '묶음 개수', type: 'number' },
         { key: 'effectValue', label: '효과량', type: 'number' },
         { key: 'effectSec', label: '효과 시간(초)', type: 'number' },
         { key: 'sound', label: '효과음', type: 'text' },
