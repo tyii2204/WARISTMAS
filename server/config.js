@@ -80,6 +80,8 @@ function mergeWithDefaults(saved) {
       tbl.rows = saved.tables[tk].rows;
     }
   }
+  const basic = merged.tables.snowballs.rows.find(r => r.id === 'basic');
+  if (basic?.desc === '시작과 부활 때 30개를 보급해요.') basic.desc = DEFAULTS.tables.snowballs.rows[0].desc;
   return merged;
 }
 
@@ -183,10 +185,12 @@ function saveConfig(incoming, username, summary = '수치 수정') {
   const { errors, next } = validate(incoming);
   if (errors.length) return { ok: false, errors };
   const before = getConfig();
-  db.prepare('INSERT INTO config_log (username, summary, before_data, after_data, created_at) VALUES (?,?,?,?,?)')
-    .run(username, summary, JSON.stringify(before), JSON.stringify(next), Date.now());
+  db.transaction(() => {
+    db.prepare('INSERT INTO config_log (username, summary, before_data, after_data, created_at) VALUES (?,?,?,?,?)')
+      .run(username, summary, JSON.stringify(before), JSON.stringify(next), Date.now());
+    persist(next);
+  })();
   cache = next;
-  persist(next);
   return { ok: true };
 }
 

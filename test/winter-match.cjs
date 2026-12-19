@@ -152,14 +152,14 @@ test('gathering: water freezes movement for five seconds instead of draining HP'
   assert.equal(Game.snapshotFor(r, 1).my.waterIceMs, 5000);
 });
 
-test('basic ammo depletes and respawn restores 30', () => {
+test('basic ammo depletes and respawn keeps zero', () => {
   const r = setup('battle'), g = r.game, inv = Eco.invOf(r, 1);
   inv.ammo.basic = 1;
   assert.ok(Combat.throwBall(r, 1, { dx: 1 }).ok); assert.equal(inv.ammo.basic, 0);
   g.pos.get(1).cdUntil = 0;
   assert.equal(Combat.throwBall(r, 1, { dx: 1 }).empty, 'basic');
   Combat.kill(r, 1, 2, 'basic'); g.pos.get(1).respawnAt = 0; Game.tick(r);
-  assert.equal(inv.ammo.basic, 30);
+  assert.equal(inv.ammo.basic, 0);
 });
 
 test('security stuns, notifies only the owner, and loot needs delivery', () => {

@@ -19,6 +19,8 @@ const crypto = require('crypto');
 const config = require('./config');
 const Game = require('./game');
 const Avatar = require('../public/js/avatar');
+const Profile = require('./profile');
+const Eco = require('./economy');
 
 const TEAMS = [
   { id: 'yellow', name: '옐로', color: '#f5c542' },
@@ -65,7 +67,7 @@ function fullState(room) {
     limits: settingLimits(room.cfg),
     teams: room.settings.mode === 'team' ? roomTeams(room) : [],
     players: [...room.players.values()].map(p => ({
-      userId: p.userId, username: p.username, team: p.team, hat: p.hat, ready: p.ready, outfit: p.outfit,
+      userId: p.userId, username: p.username, team: p.team, hat: p.hat, ready: p.ready, outfit: p.outfit, level: p.level, title: p.title,
       connected: p.connected, isHost: p.userId === room.hostId,
       reconnectLeft: p.connected ? 0 : Math.max(0, Math.ceil((p.graceUntil - now()) / 1000))
     })),
@@ -74,7 +76,8 @@ function fullState(room) {
     game: room.game ? {
       round: room.game.round, totalRounds: room.settings.rounds, phase: room.game.phase, night: !!room.game.night,
       phaseEndsAt: room.game.phaseEndsAt, sunriseAt: room.game.sunriseAt, sunSpan: room.game.sunSpan, prepareReady: [...room.game.prepareReady],
-      results: room.game.results, final: room.game.final || null, tiebreak: room.game.phase === 'battle' && !!room.game.tiebreak
+      results: room.game.results, nextReady: [...(room.game.nextReady || [])], final: room.game.final || null, tiebreak: room.game.phase === 'battle' && !!room.game.tiebreak,
+      tutorial: room.tutorial ? { step: room.tutorial.step, n: GUIDE.indexOf(room.tutorial.step) + 1, total: GUIDE.length - 1, text: room.cfg.tutorial[room.tutorial.step] } : null
     } : null,
     serverNow: now()
   };
@@ -92,7 +95,7 @@ function settingLimits(cfg) {
 
 function broadcastList() { if (io) io.to('lobby').emit('rooms:update', listRooms()); }
 function broadcastRoom(room) { if (io) io.to('room:' + room.id).emit('room:state', fullState(room)); broadcastList(); }
-function listRooms() { return [...rooms.values()].map(summary); }
+function listRooms() { return [...rooms.values()].filter(r => !r.tutorial).map(summary); }
 
 // ------------------------------------------------------------ 방 설정
 function sanitizeSettings(input, cfg, prev) {
@@ -100,7 +103,7 @@ function sanitizeSettings(input, cfg, prev) {
   const base = prev || {
     mode: 'solo', rounds: r.defaultRounds, maxPlayers: r.soloMaxPlayers,
     teamCount: 2, teamSize: r.teamMaxPerTeam,
-    gatherSec: cfg.phase.gatherSec, battleSec: cfg.phase.battleSec, transferSec: cfg.gather.transferSec
+    gatherSec: cfg.phase.gatherSec, battleSec: cfg.phase.battleSec, prepareSec: cfg.phase.prepareSec, transferSec: cfg.gather.transferSec
   };
   const s = { ...base };
   if (input.mode === 'solo' || input.mode === 'team') s.mode = input.mode;
@@ -110,6 +113,7 @@ function sanitizeSettings(input, cfg, prev) {
   if (input.teamSize !== undefined) s.teamSize = clampInt(input.teamSize, r.teamMinPerTeam, r.teamMaxPerTeam, s.teamSize);
   if (input.gatherSec !== undefined) s.gatherSec = clampInt(input.gatherSec, 30, 900, s.gatherSec);
   if (input.battleSec !== undefined) s.battleSec = clampInt(input.battleSec, 30, 900, s.battleSec);
+  if (input.prepareSec !== undefined) s.prepareSec = clampInt(input.prepareSec, 10, 600, s.prepareSec);
   if (input.transferSec !== undefined) { const t = Number(input.transferSec); if (Number.isFinite(t)) s.transferSec = Math.min(60, Math.max(0, t)); }
   return s;
 }
@@ -162,7 +166,7 @@ function socketOf(userId) {
   return null;
 }
 
-function createRoom(user, input) {
+function createRoom(user, input, tutorial = false) {
   if (membership.has(user.id)) return { ok: false, error: '이미 다른 방에 있습니다' };
   const cfg = config.getValues();           // 이 순간의 수치를 방에 복사 (진행 중 변경 영향 없음)
   if (rooms.size >= cfg.room.maxRooms) return { ok: false, error: '방이 너무 많습니다. 잠시 뒤 다시 시도하세요' };
@@ -172,7 +176,7 @@ function createRoom(user, input) {
     name, hostId: user.id, cfg,
     settings: sanitizeSettings(input || {}, cfg),
     status: 'lobby', players: new Map(), spectators: new Map(),
-    game: null, timers: {}, createdAt: now()
+    game: null, timers: {}, createdAt: now(), tutorial: tutorial ? { step: 'dig' } : null
   };
   rooms.set(room.id, room);
   const res = joinRoom(user, room.id, input.outfit);
@@ -186,10 +190,13 @@ function joinRoom(user, roomId, outfit) {
   const m = membership.get(user.id);
   if (m && m.roomId === roomId && m.role === 'player') return rejoin(user);
   if (m) return { ok: false, error: '이미 다른 방에 있습니다' };
+  if (room.tutorial && room.hostId !== user.id) return { ok: false, error: '혼자 진행하는 연습이에요' };
   if (room.status !== 'lobby') return { ok: false, error: '이미 게임 중인 방입니다. 관전으로 들어가세요' };
   if (room.players.size >= maxPlayersOf(room)) return { ok: false, error: '방이 꽉 찼습니다' };
 
-  const player = { userId: user.id, username: user.username, team: null, hat: null, outfit: Avatar.clean(outfit), ready: false, connected: true, graceUntil: 0 };
+  const profile = Profile.get(user.id, room.cfg.cosmetics), preferred = Avatar.clean(outfit);
+  const look = profile.outfit || (Avatar.allowed(room.cfg.cosmetics, preferred, profile.level) ? preferred : Avatar.clean(null));
+  const player = { userId: user.id, username: user.username, team: null, hat: null, outfit: look, level: profile.level, title: look.title ? Avatar.titleOf(room.cfg.cosmetics, look.title) : null, ready: false, connected: true, graceUntil: 0 };
   assignTeamFor(room, player);
   room.players.set(user.id, player);
   membership.set(user.id, { roomId, role: 'player' });
@@ -201,6 +208,7 @@ function joinRoom(user, roomId, outfit) {
 
 function spectate(user, roomId) {
   const room = rooms.get(roomId);
+  if (room?.tutorial) return { ok: false, error: '혼자 진행하는 연습이에요' };
   if (!room) return { ok: false, error: '방이 없습니다' };
   if (membership.has(user.id)) return { ok: false, error: '이미 다른 방에 있습니다' };
   if (room.status === 'lobby') return { ok: false, error: '대기 중인 방은 관전할 수 없습니다. 게임이 시작되면 관전할 수 있어요' };
@@ -321,6 +329,7 @@ function onDisconnect(socket) {
   if (room.status !== 'lobby') systemChat(room, `${p.username} 님의 연결이 끊겼습니다 (${Math.round(grace / 1000)}초 안에 재접속 가능)`);
   checkEmpty(room);
   if (!rooms.has(room.id)) return;
+  checkResultReady(room);
   broadcastRoom(room);
 }
 
@@ -335,6 +344,15 @@ function setReady(user, ready) {
   const room = roomOfPlayer(user);
   if (!room) return { ok: false, error: '방에 없습니다' };
   if (room.status === 'playing' && room.game && room.game.phase === 'prepare') {
+    if (room.tutorial) {
+      if (room.tutorial.step !== 'interest') return { ok: false, error: '먼저 연습 안내를 따라 해 보세요' };
+      setPhase(room, 'battle', 0);
+      const g = room.game, b = g.world.bases.find(b => b.id === 'practice');
+      Eco.vaultOf(room, 'practice').gold = 300;
+      tutorialPosition(room, (b.snowman.x + .5) * 16, (b.snowman.y + 2.4) * 16);
+      tutorialStep(room, 'attack');
+      return { ok: true };
+    }
     // 방장은 "전투 시작" 버튼: 방장을 뺀 모두가 준비완료여야 넘어갑니다
     if (room.hostId === user.id) {
       if (!ready) return { ok: true };
@@ -464,7 +482,7 @@ function cancelCountdown(room, msg) {
 // ------------------------------------------------------------ 게임 진행 (1단계: 단계/타이머 흐름만)
 function beginGame(room) {
   room.status = 'playing'; room.countdownEndsAt = null;
-  room.game = { round: 0, phase: null, phaseEndsAt: null, prepareReady: new Set(), results: [] };
+  room.game = { matchId: crypto.randomUUID(), round: 0, phase: null, phaseEndsAt: null, prepareReady: new Set(), results: [] };
   Game.create(room, io, roomTeams(room), SOLO_HATS);
   // 눈사람이 한 팀만 남으면 시간 전에 전투 끝
   room.endBattle = () => { if (rooms.has(room.id) && room.game && room.game.phase === 'battle') { clearTimeout(room.timers.phase); onPhaseEnd(room); } };
@@ -484,10 +502,41 @@ function beginGame(room) {
 function setPhase(room, phase, sec) {
   clearTimeout(room.timers.phase);
   room.game.phase = phase;
+  if (phase === 'result') room.game.nextReady = new Set();
   room.game.phaseEndsAt = sec ? now() + sec * 1000 : null;
   Game.onPhase(room, phase);
   if (sec) room.timers.phase = setTimeout(() => onPhaseEnd(room), sec * 1000);
   broadcastRoom(room);
+}
+
+const GUIDE = ['dig', 'bag', 'board', 'sell', 'buy', 'upgrade', 'deposit', 'interest', 'attack', 'loot', 'carry', 'done'];
+function tutorialStep(room, step) { room.tutorial.step = step; broadcastRoom(room); }
+function tutorialPosition(room, x, y) {
+  const g = room.game, s = g.pos.get(room.hostId);
+  const offsets = [[0, 0], [0, 9], [-9, 0], [9, 0], [0, -9], [0, 18], [-18, 0], [18, 0], [0, -18]];
+  for (const [dx, dy] of offsets) if (!Game.blocked(g.world, x + dx, y + dy)) { Object.assign(s, { x: x + dx, y: y + dy, ix: 0, iy: 0 }); return; }
+}
+function startTutorial(user, outfit) {
+  const r = createRoom(user, { name: '눈싸움 훈련소', outfit }, true);
+  if (!r.ok) return r;
+  const room = rooms.get(r.roomId), cfg = room.cfg;
+  cfg.boss.chance = 0; cfg.snowman.meltTotalPct = 0; cfg.gather.lossMaxPct = 0; cfg.vault.lootSec = 1; cfg.vault.lootMinGold = 25; cfg.vault.interestPct = 30;
+  cfg.shop.prepareInHQ = 1; cfg.reward.startGold = Math.max(500, (Number(cfg.tables.upgrades.find(r => r.level === 2)?.price) || 0) + (Number(cfg.tables.snowballs.find(r => r.id === 'basic')?.price) || 0) + 150);
+  room.status = 'playing'; room.game = { round: 1, phase: null, prepareReady: new Set(), results: [] };
+  Game.create(room, io, roomTeams(room), SOLO_HATS);
+  setPhase(room, 'gather', 0);
+  const g = room.game, my = g.pos.get(user.id), p = [...g.piles].sort((a, b) => Math.hypot(a.x * 16 + 8 - my.x, a.y * 16 + 10 - my.y) - Math.hypot(b.x * 16 + 8 - my.x, b.y * 16 + 10 - my.y))[0];
+  if (p) tutorialPosition(room, p.x * 16 + 8, p.y * 16 + 23);
+  room.tutorialTick = () => {
+    const step = room.tutorial.step, inv = Eco.invOf(room, user.id), s = g.pos.get(user.id);
+    if (step === 'dig' && Eco.bagCount(inv)) tutorialStep(room, 'bag');
+    if (step === 'attack' && !g.snowmen.practice) {
+      const l = g.lootable.practice; tutorialPosition(room, l.x, l.y + 16); tutorialStep(room, 'loot');
+    }
+    if (step === 'loot' && s?.cargo) tutorialStep(room, 'carry');
+    if (step === 'carry' && Eco.statOf(room, user.id).loot > 0) tutorialStep(room, 'done');
+  };
+  return r;
 }
 
 function nextRound(room) {
@@ -501,7 +550,8 @@ function nextRound(room) {
 function onPhaseEnd(room) {
   if (!rooms.has(room.id) || !room.game) return;
   const g = room.game;
-  if (g.phase === 'gather') return setPhase(room, 'prepare', 0);          // 준비 단계: 시간 제한 없음
+  if (g.phase === 'gather') return setPhase(room, 'prepare', room.settings.prepareSec);
+  if (g.phase === 'prepare') return setPhase(room, 'battle', room.settings.battleSec);
   if (g.phase === 'battle') {
     // 1등 눈사람 HP가 같으면 단판 승부전: 먼저 HP 차이가 나는 팀이 이김
     const tied = !g.tiebreak && !g.lootWindow && Game.tiedTop(room);
@@ -519,11 +569,18 @@ function onPhaseEnd(room) {
     const r = Game.battleResult(room); g.results.push(r);
     const name = (id) => (r.ranking.find(x => x.id === id) || {}).name;
     systemChat(room, r.draw ? `${r.round}라운드 공동 승리: ${r.winners.map(name).join(', ')}` : r.winner ? `${r.round}라운드 승리: ${name(r.winner)}` : `${r.round}라운드 종료`);
-    return setPhase(room, 'result', room.cfg.phase.resultAutoSec);
+    return setPhase(room, 'result', g.round >= room.settings.rounds ? room.cfg.phase.resultAutoSec : 0);
   }
   if (g.phase === 'result') {
     if (g.round >= room.settings.rounds) {
       g.final = Game.finalStandings(room);
+      if (!room.tutorial) {
+        Profile.award(g.matchId, g.final.players.filter(p => room.players.get(p.uid)?.connected));
+        for (const p of room.players.values()) {
+          const { xp, level } = Profile.get(p.userId, room.cfg.cosmetics); p.level = level;
+          socketOf(p.userId)?.emit('profile:xp', { xp, level });
+        }
+      }
       const w = g.final.sides.filter(x => x.place === 1).map(x => x.name).join(', ');
       systemChat(room, `최종 우승: ${w}!`);
       return setPhase(room, 'final', room.cfg.phase.finalSec);
@@ -537,9 +594,34 @@ function onPhaseEnd(room) {
 function hostNext(user) {
   const m = membership.get(user.id); const room = m && rooms.get(m.roomId);
   if (!room || room.status !== 'playing' || !room.game) return { ok: false, error: '게임 중이 아닙니다' };
+  if (m.role === 'player' && room.game.phase === 'result' && room.game.round < room.settings.rounds) {
+    room.game.nextReady.add(user.id);
+    if (!checkResultReady(room)) broadcastRoom(room);
+    return { ok: true };
+  }
   if (room.hostId !== user.id && !user.isAdmin) return { ok: false, error: '방장만 넘길 수 있어요' };
   if (!['result', 'final'].includes(room.game.phase)) return { ok: false, error: '지금은 넘길 수 없어요' };
   clearTimeout(room.timers.phase); onPhaseEnd(room);
+  return { ok: true };
+}
+
+function checkResultReady(room) {
+  const g = room.game;
+  if (g?.phase !== 'result' || g.round >= room.settings.rounds) return false;
+  const active = [...room.players.values()].filter(p => p.connected);
+  if (!active.length || !active.every(p => g.nextReady.has(p.userId))) return false;
+  onPhaseEnd(room);
+  return true;
+}
+
+function remind(user) {
+  const room = roomOfPlayer(user), g = room?.game;
+  if (g?.phase !== 'prepare') return { ok: false, error: '준비 중에만 재촉할 수 있어요' };
+  const waiting = prepareWaiting(room).filter(p => p.userId !== user.id);
+  if (!waiting.length) return { ok: false, error: '재촉할 참가자가 없어요' };
+  if (now() < (g.remindAt || 0)) return { ok: false, error: '잠시 뒤에 다시 보내 주세요' };
+  g.remindAt = now() + 8000;
+  for (const p of waiting) socketOf(p.userId)?.emit('game:remind', user.username);
   return { ok: true };
 }
 
@@ -550,6 +632,7 @@ function prepareWaiting(room) {
 }
 /** 방장이 연결이 끊겨 있으면, 나머지가 모두 준비완료일 때 자동으로 전투 시작 */
 function checkPrepareDone(room) {
+  if (checkResultReady(room)) return;
   const g = room.game;
   if (!g || g.phase !== 'prepare') return;
   const host = room.players.get(room.hostId);
@@ -609,7 +692,27 @@ function gameInput(user, payload) {
 function gameAction(user, name, payload) {
   const room = roomOfPlayer(user);
   if (!room || room.status !== 'playing' || !room.game) return { ok: false, error: '게임 중이 아니에요' };
-  return Game.action(room, user.id, name, payload);
+  if (name === 'emote') {
+    const s = room.game.pos.get(user.id), emoji = payload?.emoji;
+    if (!s || !['gather', 'prepare', 'battle'].includes(room.game.phase) || !['😎', '❄️', '😂', '🎁', '🔥', '👋', '😤', '🏆'].includes(emoji)) return { ok: false };
+    if (now() < (s.emoteAt || 0)) return { ok: false, error: '잠시 뒤에 다시 표현해 주세요' };
+    s.emoteAt = now() + 2200;
+    io.to('room:' + room.id).emit('game:emote', { uid: user.id, emoji });
+    return { ok: true };
+  }
+  if (room.tutorial && room.tutorial.step === 'bag' && name === 'tutorialBag') { tutorialStep(room, 'board'); return { ok: true }; }
+  const result = Game.action(room, user.id, name, payload);
+  if (room.tutorial && result.ok) {
+    const step = room.tutorial.step;
+    if (step === 'board' && name === 'board') { tutorialStep(room, 'sell'); setPhase(room, 'prepare', 0); }
+    if (step === 'sell' && name === 'sell') tutorialStep(room, 'buy');
+    if (step === 'buy' && name === 'ammo') tutorialStep(room, 'upgrade');
+    if (step === 'upgrade' && name === 'upgrade') tutorialStep(room, 'deposit');
+    if (step === 'deposit' && name === 'deposit') {
+      Eco.applyInterest(room); Game.sendMe(room, user.id); tutorialStep(room, 'interest');
+    }
+  }
+  return result;
 }
 
 // ------------------------------------------------------------ 채팅
@@ -623,7 +726,7 @@ function chat(user, text) {
 }
 
 module.exports = {
-  init, TEAMS, SOLO_HATS, listRooms, createRoom, joinRoom, spectate, leave, rejoin,
+  init, TEAMS, SOLO_HATS, listRooms, createRoom, startTutorial, joinRoom, spectate, leave, rejoin,
   onConnect, onDisconnect, setReady, switchTeam, setColor, shuffleTeams, updateSettings, kick, start,
-  adminSkipPhase, adminGame, adminCloseRoom, hostNext, chat, gameInput, gameAction, membership, rooms, fullState, summary
+  adminSkipPhase, adminGame, adminCloseRoom, hostNext, remind, chat, gameInput, gameAction, membership, rooms, fullState, summary
 };

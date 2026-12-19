@@ -65,3 +65,9 @@ table.list td .btn { padding: 6px 10px; font-size: 12px; }
   .admin-tabs button { flex: none; white-space: nowrap; }
   .admin-app table td, .admin-app table th { word-break: keep-all; }
 }
+.layout-controls { display:flex; gap:8px; flex-wrap:wrap; align-items:end; }
+.layout-controls label { display:grid; gap:4px; }
+#layout-editor p { font-size:12px; line-height:1.7; word-break:keep-all; }
+.layout-map { position:relative; height:176px; margin:8px 0 16px; border:1px solid #819bb7; border-radius:9px; background:linear-gradient(147deg,#142640,#2b5065); overflow:hidden; cursor:crosshair; }
+.layout-map span { position:absolute; pointer-events:none; padding:3px 5px; border:1px solid #a3c2d4; border-radius:4px; background:#102033; color:#f3f9ff; font-size:11px; white-space:nowrap; }
+.layout-map .selected { background:#f9cd66; color:#2e210c; border-color:#ffecb6; z-index:1; }

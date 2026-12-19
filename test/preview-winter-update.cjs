@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require('/usr/local/lib/node_modules/playwright');
 const Game = require('../server/game'), Eco = require('../server/economy'), Combat = require('../server/combat');
 const World = require('../public/js/worldgen');
+const Profile = require('../server/profile');
 const conf = require('../server/config'), create = Game.create;
 const defaults = structuredClone(conf.getConfig());
 defaults.settings.boss.items.chance.value = 0;
@@ -43,7 +44,7 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
       await p.goto(base); await p.locator('#btn-start').click(); await p.waitForFunction(() => WGame.G.socket?.connected);
       await p.evaluate(() => { window.qaSounds = []; const play = Sfx.play; Sfx.play = (name, opt) => { window.qaSounds.push([name, opt]); play(name, opt); }; });
     }));
-    const cr = await emit(a, 'room:create', { name: '겨울 전투 QA', mode: 'solo', gatherSec: 90, battleSec: 75 });
+    const cr = await emit(a, 'room:create', { name: '겨울 전투 QA', mode: 'solo', rounds: 3, gatherSec: 90, battleSec: 75 });
     assert.ok(cr.ok && (await emit(b, 'room:join', { roomId: cr.roomId })).ok);
     await b.locator('#btn-ready').click(); await a.locator('#btn-gamestart').click();
     await Promise.all([phase(a, 'gather'), phase(b, 'gather')]);
@@ -69,12 +70,31 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     await collide(); await a.locator('#btn-pickup').click();
     await a.getByText('물건 1개를 주웠어요', { exact: true }).waitFor(); assert.equal(Eco.bagCount(Eco.invOf(room, ida)), 3);
     assert.ok((await emit(a, 'admin:skipPhase')).ok); await phase(a, 'prepare');
+    assert.ok(g.phaseEndsAt > Date.now());
+    await a.locator('#btn-remind').click(); await b.getByText(/준비완료를 기다려요/).waitFor();
+    assert.equal(await a.getByText(/준비완료를 기다려요/).count(), 0);
+    await b.locator('#game-chat-input').fill('경기 채팅 확인'); await b.locator('#game-chat-form button').click();
+    await a.locator('#game-chat-log').getByText('경기 채팅 확인', { exact: false }).waitFor();
+    await b.locator('#game-emotes summary').click(); await b.locator('#emote-options button').first().click();
+    await a.waitForFunction(uid => WGame.G.emotes?.[uid]?.emoji === '😎', idb);
     await a.waitForFunction(() => WGame.insideHQ() && WGame.nearInfo()?.kind === 'shop');
-    await a.locator('#btn-act').click(); await a.locator('#modal-shop:not(.hidden)').waitFor(); await a.locator('#shop-sellall:enabled').waitFor(); await a.keyboard.press('Space');
+    await a.locator('#btn-prepare-shop').click(); await a.locator('#modal-shop:not(.hidden)').waitFor(); await a.locator('#shop-sellall:enabled').waitFor(); await a.keyboard.press('Space');
     await a.getByText(/3개를 팔아 .*G를 받았어요/).waitFor(); assert.equal(Eco.bagCount(Eco.invOf(room, ida)), 0);
     await a.keyboard.press('e'); assert.ok((await emit(a, 'admin:skipPhase')).ok); await phase(a, 'battle');
     await a.locator('#btn-battle-shop').click(); assert.equal(await a.locator('#btn-act').isVisible(), false);
     await a.locator('#modal-shop:not(.hidden)').waitFor(); await a.keyboard.press('e'); await a.locator('#modal-shop').waitFor({ state: 'hidden' });
+    await a.locator('#hud-snow progress, #hud-snow .sn-bar').first().waitFor();
+    await a.locator('#big-banner').waitFor({ state: 'hidden' });
+    await a.screenshot({ path: '/tmp/opencode/waristmas-battle-desktop.png' });
+    await b.setViewportSize({ width: 844, height: 390 });
+    const bounds = await b.evaluate(() => ['.game-chat', '.me-sta', '#hud-snow', '#hud-left', '.hud-top', '#game-chat-form input', '#game-chat-log'].map(sel => document.querySelector(sel).getBoundingClientRect().toJSON()));
+    const overlap = (x, y) => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom;
+    assert.equal(overlap(bounds[0], bounds[1]), false, 'chat must clear the stamina bar');
+    assert.equal(overlap(bounds[2], bounds[3]), false, 'snowman health must clear the team panel');
+    assert.equal(overlap(bounds[2], bounds[4]), false, 'snowman health must clear the timer');
+    assert.ok(bounds[5].bottom < bounds[0].bottom && bounds[6].height >= 30, 'both messages and input must fit in chat');
+    await b.screenshot({ path: '/tmp/opencode/waristmas-battle-landscape.png' });
+    await b.setViewportSize({ width: 559, height: 618 });
     Object.assign(sa(), spot); const ai = Eco.invOf(room, ida); ai.ammo.basic = 0;
     await a.waitForFunction(() => WGame.G.bm?.ammo?.basic === 0 && !WGame.insideHQ());
     await a.mouse.move(400, 410); await a.mouse.down();
@@ -91,16 +111,35 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     assert.equal(await a.getByText(/궁극기가 충전됐어요/).count(), 0);
     sb().hp = 5; await b.waitForFunction(() => Number(document.querySelector('#battle-tint').style.getPropertyValue('--danger-red')) > 0);
     Combat.damage(room, idb, 10, ida, 'basic'); await b.locator('#dead-overlay').waitFor();
-    await b.locator('#battle-notices').getByText(/눈사람.*HP.*남은 체력/).waitFor();
+    await b.locator('#snow-damage progress').waitFor();
     sb().respawnAt = Date.now(); await b.locator('#dead-overlay').waitFor({ state: 'hidden' });
     assert.ok((await emit(a, 'admin:skipPhase')).ok); await phase(a, 'result');
     await a.locator('#round-income').waitFor();
     const total = await a.locator('#round-income-total').textContent();
     await a.waitForFunction(total => document.querySelector('#round-income-value').textContent === total, total);
-    const count = await a.evaluate(() => qaSounds.filter(([n, o]) => n === 'coin' && o?.count).length);
-    assert.equal(count, Math.ceil(Number(total.replace(/\D/g, '')) / 100));
+    const count = await a.evaluate(() => qaSounds.filter(([n]) => n === 'cashout').length);
+    assert.equal(count, Math.ceil(Number(total.replace(/\D/g, '')) / 50));
     await a.screenshot({ path: '/tmp/opencode/winter22-income.png' });
+    await a.locator('#btn-result-next').click(); assert.equal(g.phase, 'result');
+    await b.locator('#btn-result-next').click(); await phase(a, 'gather'); assert.equal(g.round, 2);
+    assert.equal(Profile.get(ida).xp, 0);
+    for (const round of [2, 3]) {
+      for (const name of ['prepare', 'battle', 'result']) {
+        assert.ok((await emit(a, 'admin:skipPhase')).ok); await phase(a, name);
+      }
+      if (round === 2) {
+        await a.locator('#btn-result-next').click(); await b.locator('#btn-result-next').click();
+        await phase(a, 'gather'); assert.equal(g.round, 3);
+      }
+    }
+    assert.ok(await a.locator('#btn-result-next').isEnabled());
+    await a.locator('#btn-result-next').click();
+    await a.locator('#result-title').getByText('최종 순위', { exact: true }).waitFor().catch(e => { throw new Error(`Final view: ${g.phase}, ${errors.join(', ')}`, { cause: e }); });
+    const xp = g.final.players.find(p => p.uid === ida).score;
+    assert.ok(xp > 0); assert.equal(Profile.get(ida).xp, Math.round(xp));
+    await a.reload(); await a.locator('#main-xp').getByText(`Lv. ${Profile.get(ida).level}`, { exact: true }).waitFor();
+    assert.equal(Profile.get(ida).xp, Math.round(xp));
     assert.deepEqual(errors, []);
-    console.log('admin settings survive reload and affect new rooms; Space sell, tackle/F/touch button pickup, battle shop, empty ammo, refill, frost, ultimate hit, low HP, death/respawn and 100G count verified');
+    console.log('admin settings persist; tackle, pickups, shop, refill, frost, respawn, 50G cashout and official-match XP verified');
   } finally { await browser.close(); }
 })().then(() => process.exit(0), e => { console.error(e); process.exit(1); });

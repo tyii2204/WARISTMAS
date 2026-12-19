@@ -9,9 +9,14 @@
 <meta name="description" content="겨울 마을에서 친구들과 함께 즐기는 실시간 눈싸움 게임이에요.">
 <meta property="og:title" content="WARISTMAS — 눈덩이 전쟁">
 <meta property="og:description" content="겨울 마을에서 친구들과 함께 즐기는 실시간 눈싸움 게임이에요.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://waristmas.fly.dev/">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:image" content="https://waristmas.fly.dev/assets/waristmas-share.png">
+<meta name="twitter:card" content="summary_large_image">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=winter22">
+<link rel="stylesheet" href="/css/style.css?v=training1">
 </head>
 <body>
 <canvas id="bg" aria-hidden="true"></canvas>
@@ -26,6 +31,7 @@
       </h1>
       <div class="main-buttons">
         <button id="btn-start" class="btn btn-primary btn-xl">게임 시작</button>
+        <button id="btn-tutorial" class="btn btn-glass" type="button">튜토리얼</button>
         <button id="btn-login" class="btn btn-glass btn-xl">로그인</button>
         <button class="btn btn-glass" id="btn-feedback" type="button">피드백/소감 보내기</button>
         <p class="main-credits"><span>by</span> <strong>정현준, 이성민, 김하진</strong></p>
@@ -34,6 +40,7 @@
         <canvas id="main-char-cv" width="48" height="44" role="img" aria-label="내 캐릭터 외형"></canvas>
         <div class="mc-info">
           <div class="mc-name" id="mc-name">손님</div>
+          <div id="main-xp" class="hidden"><b></b> <span></span><progress max="100" aria-label="다음 레벨 경험치"></progress></div>
           <button id="btn-avatar" class="btn btn-glass" type="button">캐릭터 꾸미기</button>
         </div>
       </div>
@@ -54,12 +61,14 @@
         <div class="avatar-stage">
           <canvas id="avatar-preview" width="120" height="144" role="img" aria-label="선택한 캐릭터 미리보기"></canvas>
           <button id="avatar-turn" type="button" class="btn btn-glass">방향 돌리기</button>
+          <strong id="avatar-title-preview"></strong>
         </div>
         <div class="avatar-fields">
           <label>외형<select name="style"></select></label>
           <label>모자<select name="hat"></select></label>
           <label>목도리<select name="scarf"></select></label>
           <label>옷<select name="coat"></select></label>
+          <label>칭호<select name="title"></select></label>
         </div>
       </div>
       <fieldset class="avatar-colors"><legend>팀 색 미리보기</legend><div id="avatar-colors"></div></fieldset>
@@ -110,7 +119,7 @@
         <div class="glass panel chat-panel">
           <div id="chat-log" class="chat-log"></div>
           <form id="chat-form" class="chat-form">
-            <input id="chat-input" maxlength="120" placeholder="채팅 입력..." autocomplete="off">
+            <input id="chat-input" name="message" aria-label="대기실 채팅" maxlength="120" placeholder="채팅 입력…" autocomplete="off">
             <button class="btn btn-glass">전송</button>
           </form>
         </div>
@@ -140,9 +149,10 @@
       <button id="btn-fullscreen" class="btn btn-glass" type="button" aria-label="전체 화면" title="전체 화면">⛶</button>
       <button class="sound-btn" type="button" aria-label="소리 설정" aria-haspopup="dialog" title="소리 (음소거·볼륨)"><span class="snd-ico" aria-hidden="true">♪</span></button>
     </div>
-    <div class="hud-team glass" id="hud-team"></div>
+    <div id="hud-left"><button type="button" class="hud-team glass" id="hud-team" aria-label="팀 상황판 열기"></button><details id="game-emotes"><summary>감정표현</summary><div id="emote-options"></div></details></div>
     <button id="btn-battle-shop" class="btn btn-glass hidden" type="button">보급 상점 <kbd>E</kbd></button>
     <div id="battle-notices" role="status" aria-live="polite"></div>
+    <aside id="tutorial-guide" class="glass hidden" role="status"><b></b><span></span></aside>
     <div id="end-warning" class="end-warning hidden" role="status"></div><div id="end-count" class="end-count hidden" aria-hidden="true"></div>
     <div id="boss-hud" class="boss-hud glass hidden"><b id="boss-name"></b><span id="boss-hp"></span><progress id="boss-progress" aria-label="보스 체력"></progress></div>
     <div id="cargo-hud" class="cargo-hud glass hidden" role="status"></div>
@@ -151,13 +161,13 @@
     <div class="dead-overlay hidden" id="dead-overlay"><b id="dead-title">쓰러졌어요!</b><span id="dead-sub"></span></div>
     <div class="me-sta" id="me-sta"><span class="me-sta-lbl" id="me-sta-label">기력</span><b id="me-sta-num" aria-hidden="true">100</b><div class="me-sta-bar" role="meter" aria-labelledby="me-sta-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i id="me-sta-fill"></i></div><b id="me-sta-ice" hidden></b></div>
     <div class="me-hp hidden" id="me-hp"><span class="me-hp-lbl">체력</span><div class="me-hp-bar"><i id="me-hp-fill"></i></div><b id="me-hp-num">100</b></div>
-    <div id="map-stack"><button type="button" class="hud-minimap glass" id="hud-minimap" aria-label="팀 상황판 열기"><canvas id="minimap-cv" aria-hidden="true"></canvas><span class="mm-label">상황판</span></button>
-    <div class="hud-snow glass hidden" id="hud-snow" aria-label="팀 눈사람 체력"></div></div>
+    <div id="map-stack"><button type="button" class="hud-minimap glass" id="hud-minimap" aria-label="큰 지도 열기"><canvas id="minimap-cv" aria-hidden="true"></canvas><span class="mm-label">큰 지도</span></button></div>
+    <div class="hud-snow glass hidden" id="hud-snow" aria-label="팀 눈사람 체력"></div><div id="snow-damage" class="glass hidden" role="status"></div>
     <div class="game-center glass" id="game-center">
       <div id="game-role" class="chip"></div>
       <h3 id="game-title">채집 단계</h3>
       <p id="game-desc" class="muted"></p>
-      <button id="btn-prepare-ready" class="btn btn-green btn-lg hidden">준비완료</button>
+      <div class="prepare-actions"><button id="btn-prepare-shop" class="btn btn-lg gold-shop hidden" type="button">상점</button><button id="btn-prepare-ready" class="btn btn-green btn-lg hidden">준비완료</button><button id="btn-remind" class="btn btn-glass hidden" type="button">재촉하기</button></div>
       <div id="prepare-status" class="muted small"></div>
     </div>
     <div class="hud-bottom glass" id="hud-toolbar">
@@ -168,7 +178,7 @@
     </div>
     <div class="hud-act" id="hud-act">
       <button id="btn-ult" class="act-btn ult-btn hidden" aria-label="궁극기" title="궁극기 큰 눈덩이 (Q · 오른쪽 클릭) — 우리 눈사람 회복, 적 피해+동결"><span class="bag-ring" id="ult-ring"></span><span class="ult-ico">❄</span><span class="ult-pct" id="ult-pct">0%</span><kbd>Q</kbd></button>
-      <button id="btn-throw" class="act-btn act-main throw-btn hidden" aria-label="던지기"><span class="bag-ring" id="throw-ring"></span><span class="bag-ico" id="throw-ico"></span><span class="act-lbl">던지기</span><kbd>F</kbd></button>
+      <button id="btn-gather-shop" class="btn gold-shop hidden" type="button">상점</button>
       <button id="btn-act" class="act-btn act-main hidden"><span class="act-lbl" id="act-label">파기</span><kbd>E</kbd></button>
       <button id="btn-pickup" class="act-btn act-main hidden" type="button"><span class="act-lbl">줍기</span><kbd>F</kbd></button>
       <button id="btn-tackle" class="act-btn tackle-btn hidden" aria-label="태클" title="슬라이딩 태클 (스페이스)"><span class="act-ico" aria-hidden="true">💨</span><span class="act-lbl">태클</span><kbd>␣</kbd><span id="tackle-time" aria-hidden="true"></span></button>
@@ -235,7 +245,7 @@
     </div>
     <div class="game-chat glass">
       <div id="game-chat-log" class="chat-log"></div>
-      <form id="game-chat-form" class="chat-form"><input id="game-chat-input" maxlength="120" placeholder="채팅..." autocomplete="off"></form>
+      <form id="game-chat-form" class="chat-form"><input id="game-chat-input" name="message" aria-label="게임 채팅" maxlength="120" placeholder="채팅…" autocomplete="off"><button type="submit" class="btn btn-glass">보내기</button></form>
     </div>
   </section>
 </div>
@@ -295,6 +305,7 @@
         <summary>세부 설정</summary>
         <div class="field"><span>채집 시간 (초)</span><div class="stepper" data-id="gatherSec"></div></div>
         <div class="field"><span>전투 시간 (초)</span><div class="stepper" data-id="battleSec"></div></div>
+        <div class="field"><span>준비 시간 (초)</span><div class="stepper" data-id="prepareSec"></div></div>
         <div class="field"><span>가방 전달 시간 (초)</span><div class="stepper" data-id="transferSec"></div></div>
       </details>
       <div id="room-error" class="error"></div>
@@ -364,17 +375,17 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/js/pixel.js"></script>
-<script src="/js/worldgen.js?v=winter18"></script>
+<script src="/js/worldgen.js?v=training1"></script>
 <script src="/js/motion.js?v=winter9"></script>
 <script src="/js/art-core.js"></script>
-<script src="/js/avatar.js?v=winter10"></script>
-<script src="/js/art.js?v=winter22"></script>
+<script src="/js/avatar.js?v=training1"></script>
+<script src="/js/art.js?v=training1"></script>
 <script src="/js/boss-art.js?v=winter12"></script>
 <script src="/js/art-world.js?v=winter9"></script>
 <script src="/js/winter-light.js?v=winter22"></script>
 <script src="/js/scene.js?v=winter9"></script>
-<script src="/js/audio.js?v=winter22"></script>
-<script src="/js/game.js?v=winter22"></script>
-<script src="/js/app.js?v=winter22"></script>
+<script src="/js/audio.js?v=training1"></script>
+<script src="/js/game.js?v=training1"></script>
+<script src="/js/app.js?v=training1"></script>
 </body>
 </html>

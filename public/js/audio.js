@@ -82,6 +82,7 @@
     dug: (t, o) => { const lv = Math.max(0, Math.min(4, (o && o.level) || 0)); arp(['C6', 'E6', 'G6', 'C7', 'E7'].slice(0, 2 + lv), t, 0.07, 0.5, 0.18); jingle(t, 0.08); },
     empty: (t) => tone('triangle', 330, t, 0.18, 0.12, null, 220),
     coin: (t, o) => { const g = o.count ? .064 : .13; bell(1661, t, .09, g); bell(2637, t + .019, .13, g * .8); noise(t, .036, g * .38, 'highpass', 5900); },
+    cashout: (t, o) => { noise(t, .045, .14, 'bandpass', 1250); bell(520, t + .013, .06, .07); bell(1050, t + .036, .095, .055); if (o.final) { noise(t + .08, .18, .12, 'lowpass', 780); [784, 988, 1319].forEach((f, i) => bell(f, t + .07 + i * .045, .22, .11)); } },
     noAmmo: (t) => { tone('square', 408, t, .075, .07); tone('square', 318, t + .11, .085, .07); },
     ultHit: (t) => { bell(1319, t, .28, .18); bell(1976, t + .045, .47, .19); noise(t, .13, .22, 'highpass', 2800); },
     angel: (t) => { arp(['C5', 'G5', 'B5', 'E6', 'G6', 'C7'], t, .074, .8, .16); for (const n of ['C4', 'E4', 'G4', 'B4']) tone('sine', freq(n), t, .95, .045); jingle(t + .34, .12); },

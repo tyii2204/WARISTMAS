@@ -13,7 +13,16 @@ const path = require('path');
 const fs = require('fs');
 const Database = require('better-sqlite3');
 
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
+if (process.env.FLY_APP_NAME) {
+  // A directory inside the image can exist even without the volume. Never create
+  // an empty production database on that temporary filesystem.
+  const mounted = fs.readFileSync('/proc/self/mountinfo', 'utf8').split('\n').some(line => {
+    const mountPoint = line.split(' ')[4];
+    return mountPoint?.replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8))) === DATA_DIR;
+  });
+  if (!process.env.DATA_DIR || !mounted) throw new Error('Fly.io 영구 디스크가 DATA_DIR에 연결되지 않아 시작을 중단했어요.');
+}
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new Database(path.join(DATA_DIR, 'waristmas.db'));
@@ -59,6 +68,16 @@ CREATE TABLE IF NOT EXISTS feedback (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS feedback_user_date ON feedback(user_id, created_at);
+CREATE TABLE IF NOT EXISTS profiles (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  xp INTEGER NOT NULL DEFAULT 0,
+  outfit TEXT
+);
+CREATE TABLE IF NOT EXISTS match_xp (
+  match_id TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (match_id, user_id)
+);
 `);
 
 module.exports = { db, DATA_DIR };
