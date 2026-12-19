@@ -66,6 +66,13 @@ async function walk(page, player, points, stop = () => false) {
     await p.reload(); await p.locator('#main-xp').getByText('Lv. 15').waitFor(); await p.locator('#btn-avatar').click();
     await p.locator('[data-group=title]').click();
     assert.equal(await p.locator('[data-look="9"]').getAttribute('aria-pressed'), 'true'); await p.locator('#avatar-close').click();
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.locator('#btn-avatar').click(); await p.locator('#avatar-turn').click();
+    await p.locator('#avatar-colors [aria-label="파랑"]').click();
+    assert.equal(await p.locator('#avatar-colors [aria-label="파랑"]').getAttribute('aria-pressed'), 'true');
+    assert.ok(await p.locator('#avatar-dialog').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await p.screenshot({ path: '/tmp/opencode/waristmas12-wardrobe-mobile.png' });
+    await p.locator('#avatar-close').click(); await p.setViewportSize({ width: 1280, height: 800 });
     await p.locator('#btn-tutorial').click();
     const step = n => p.locator('#tutorial-guide').getByText(`눈싸움 훈련소 · ${n}/11`, { exact: true }).waitFor();
     await step(1); assert.equal(Rooms.listRooms().length, 0);

@@ -25,6 +25,21 @@ function floor(room, predicate = () => true) {
   throw new Error('no test position');
 }
 
+test('vault keeper uses configured throw speed, damage and delay', () => {
+  const room = setup('battle'), g = room.game, home = g.world.bases.find(b => b.id === 'p1');
+  Object.assign(room.cfg.vault, { keeperLevel: 2, keeperBallSpeed: 345, keeperDamage: 16, keeperThrowInterval: 2 });
+  Eco.vaultOf(room, 'p1').growth = { security: 2 };
+  const intruder = g.pos.get(2);
+  Object.assign(intruder, { x: (home.x + 1) * 16 + 8, y: (home.y + World.HQ.inT + 1) * 16 + 12, invulnUntil: 0 });
+  assert.ok(g.combatH.insideHQ(2, home));
+  Combat.tick(room, 0);
+  const shot = g.balls.find(b => b.bossShot === 'keeper');
+  assert.ok(shot); assert.equal(shot.v0, 345); assert.equal(shot.damage, 16);
+  assert.ok(g.keepers[0].nextAt - Date.now() > 1900);
+  Combat.tick(room, 0);
+  assert.equal(g.balls.filter(b => b.bossShot === 'keeper').length, 1);
+});
+
 test('tackle spills 10% by quantity, pickup is range checked and excess stays put', () => {
   const r = setup(), g = r.game, a = g.pos.get(1), b = g.pos.get(2);
   const q = floor(r, (x, y) => [0, 12, 24].every(d => !World.feetBlocked(g.world, x + d, y) && !World.inWater(g.world, x + d, y)));

@@ -30,7 +30,7 @@ function create(room, io, TEAMS, SOLO_HATS, previewSeed) {
   const players = [...room.players.values()];
   let bases;
   if (room.settings.mode === 'team') {
-    const used = TEAMS.filter(t => players.some(p => p.team === t.id));
+    const used = room.includeEmptyTeams ? TEAMS : TEAMS.filter(t => players.some(p => p.team === t.id));
     bases = used.map(t => ({ id: t.id, color: t.color, name: t.name }));
   } else {
     bases = players.map(p => ({ id: 'p' + p.userId, color: colorOf(room, p, TEAMS, SOLO_HATS), name: p.username }));
@@ -631,7 +631,7 @@ function snapshotFor(room, viewerId, spectator) {
   const snap = { t, p: list, sm: g.snowmen };
   if (!g.scoreFrame || t - g.scoreFrame.at >= 350 || g.scoreFrame.phase !== g.phase) {
     const frozen = ['result', 'final'].includes(g.phase) && g.results?.at(-1)?.ranking;
-    g.scoreFrame = { at: t, phase: g.phase, rows: (frozen || Scoring.sides(room)).map(r => [r.id, r.score, room.cfg.vault.showBalance ? r.balance : null]) };
+    g.scoreFrame = { at: t, phase: g.phase, rows: (frozen || Scoring.sides(room)).map(r => [r.id, r.score, room.cfg.vault.showBalance ? r.balance : null, g.points?.[r.id] ?? 0]) };
   }
   snap.scores = g.scoreFrame.rows;
   const me = g.pos.get(viewerId);

@@ -88,11 +88,11 @@
         ${sk === 'layout' ? '<details><summary>숫자로 위치 조정</summary>' : ''}${Object.entries(sec.items).map(([ik, it]) => `
           <div class="set-row">
             <label for="s-${sk}-${ik}">${esc(it.label)} ${it.type === 'text' ? '' : `<span class="range">(${it.min}~${it.max}${it.unit ? ' ' + esc(it.unit) : ''})</span>`}</label>
-            <input id="s-${sk}-${ik}" ${it.type === 'text' ? 'type="text" maxlength="100"' : `type="number" step="${it.step}" min="${it.min}" max="${it.max}"`} value="${esc(it.value)}" data-sk="${sk}" data-ik="${ik}">
+            ${sk === 'visuals' && ik === 'bannerMetric' ? `<select id="s-${sk}-${ik}" data-sk="${sk}" data-ik="${ik}"><option value="1" ${Number(it.value) === 1 ? 'selected' : ''}>누적 승점</option><option value="0" ${Number(it.value) === 0 ? 'selected' : ''}>라운드 점수</option></select>` : `<input id="s-${sk}-${ik}" ${it.type === 'text' ? 'type="text" maxlength="100"' : `type="number" step="${it.step}" min="${it.min}" max="${it.max}"`} value="${esc(it.value)}" data-sk="${sk}" data-ik="${ik}">`}
             ${it.desc ? `<div class="desc">${esc(it.desc)}</div>` : ''}
-          </div>`).join('')}${sk === 'layout' ? '</details>' : ''}${sk === 'home' ? '<label for="home-blur-slider">블러 미세 조정</label><input id="home-blur-slider" type="range" min="0" max="16" step="0.5"><details id="home-preview"><summary>움직이는 배경 미리보기</summary><iframe title="메인 배경 블러 미리보기"></iframe></details>' : ''}
+          </div>`).join('')}${sk === 'layout' ? '</details>' : ''}${sk === 'home' ? '<div class="home-sliders"><label for="home-blur-slider">블러 미세 조정</label><input id="home-blur-slider" type="range" min="0" max="16" step="0.5"><label for="home-dim-slider">어둡기 미세 조정</label><input id="home-dim-slider" type="range" min="0" max="65" step="1"></div><details id="home-preview"><summary>움직이는 배경 미리보기</summary><iframe title="움직이는 배경 미리보기"></iframe></details>' : ''}
       </div>`).join('');
-    $$('#settings-grid input[data-sk]').forEach(inp => inp.addEventListener('input', () => {
+    $$('#settings-grid [data-sk]').forEach(inp => inp.addEventListener('input', () => {
       const it = draft.settings[inp.dataset.sk].items[inp.dataset.ik];
       const v = it.type === 'text' ? inp.value : Number(inp.value);
       it.value = it.type === 'text' || inp.value !== '' ? v : NaN;
@@ -100,14 +100,17 @@
       inp.classList.toggle('changed', v !== saved.settings[inp.dataset.sk].items[inp.dataset.ik].value);
       updateSavebar();
     }));
-    const field = $('#s-home-blur'), slider = $('#home-blur-slider'), sample = $('#home-preview'), frame = sample.querySelector('iframe');
-    const syncBlur = () => {
-      if (!field.validity.valid || field.value === '') return;
-      slider.value = field.value;
-      frame.contentDocument?.documentElement.style.setProperty('--home-blur', `${field.value}px`);
-    };
-    syncBlur(); field.addEventListener('input', syncBlur); frame.addEventListener('load', syncBlur);
-    slider.addEventListener('input', () => { field.value = slider.value; field.dispatchEvent(new Event('input')); });
+    const sample = $('#home-preview'), frame = sample.querySelector('iframe');
+    for (const [key, css, convert] of [['blur', '--home-blur', n => `${n}px`], ['dim', '--home-brightness', n => `${100 - n}%`]]) {
+      const field = $(`#s-home-${key}`), slider = $(`#home-${key}-slider`);
+      const sync = () => {
+        if (!field.validity.valid || field.value === '') return;
+        slider.value = field.value;
+        frame.contentDocument?.documentElement.style.setProperty(css, convert(Number(field.value)));
+      };
+      sync(); field.addEventListener('input', sync); frame.addEventListener('load', sync);
+      slider.addEventListener('input', () => { field.value = slider.value; field.dispatchEvent(new Event('input')); });
+    }
     sample.addEventListener('toggle', () => { if (sample.open) frame.src = '/?background-preview'; else frame.removeAttribute('src'); });
     mountRanking();
     LayoutEditor.mount($('#layout-editor'), phase => api(`/admin/hud-preview?phase=${phase}`));

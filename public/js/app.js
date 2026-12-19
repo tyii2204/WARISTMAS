@@ -140,7 +140,9 @@
         const button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-glass'; button.dataset.look = i;
         if (group !== 'title') { const cv = document.createElement('canvas'); cv.width = 42; cv.height = 45; cv.setAttribute('aria-hidden', 'true'); paint(cv, { ...readLook(), [group]: i }, draftAccent, 0); button.append(cv); }
         const label = document.createElement('span'); label.textContent = name; button.append(label);
-        const status = document.createElement('small'); status.textContent = lock(group, i) || (outfit[group] === i ? '장착 중' : '미리보기'); button.append(status);
+        const reason = lock(group, i), status = document.createElement('small');
+        button.toggleAttribute('data-locked', !!reason);
+        status.textContent = reason || (outfit[group] === i ? '장착 중' : '미리보기'); button.append(status);
         button.addEventListener('click', () => { draft[group] = i; renderDraft(); });
         return button;
       }));
@@ -466,7 +468,11 @@
       <dt>관전</dt><dd>${r.spectators}/${r.maxSpectators}명 (게임 중에만)</dd>`;
     $('#settings-lock').textContent = isHost ? '(방장)' : '(방장만 수정)';
     $('#btn-edit-settings').classList.toggle('hidden', !isHost || r.status !== 'lobby');
-    $('#lobby-host-tools').classList.toggle('hidden', !isHost || r.mode !== 'team' || r.status !== 'lobby');
+    const teamLobby = r.mode === 'team' && r.status === 'lobby';
+    const canAddTeam = teamLobby && state.user.isAdmin && myP && s.teamCount < r.limits.teamCountMax;
+    $('#lobby-host-tools').classList.toggle('hidden', !canAddTeam && !(isHost && teamLobby));
+    $('#btn-shuffle').classList.toggle('hidden', !(isHost && teamLobby));
+    $('#btn-add-team').classList.toggle('hidden', !canAddTeam);
 
     // 하단 버튼
     $('#btn-ready').classList.toggle('hidden', isHost);
@@ -488,6 +494,7 @@
   });
   $('#btn-gamestart').addEventListener('click', async () => { const r = await emit('room:start'); if (!r.ok) toast(r.error, true); });
   $('#btn-shuffle').addEventListener('click', async () => { const r = await emit('room:shuffle'); if (!r.ok) toast(r.error, true); });
+  $('#btn-add-team').addEventListener('click', async () => { const r = await emit('room:addEmptyTeam'); if (!r.ok) toast(r.error, true); });
   $('#btn-lobby-leave').addEventListener('click', async () => {
     if (!await confirmBox('방에서 나갈까요?')) return;
     await emit('room:leave'); state.room = null; goRooms();
@@ -738,9 +745,10 @@
   const reveal = { key: '', timer: null, frame: 0, stages: [], at: 0, personal: false, done: false };
   function countStage(nodes, progress) {
     for (const node of nodes) {
-      if (node.matches('.round-gold')) node.style.setProperty('--count-progress', `${progress * 100}%`);
       const el = node.querySelector('[data-count]'); if (!el) continue;
-      const n = Math.round(Number(el.dataset.count) * progress);
+      const target = Number(el.dataset.count);
+      if (node.matches('.round-totals')) node.style.setProperty('--count-progress', `${target > 0 ? progress * 100 : 0}%`);
+      const n = Math.round(target * progress);
       el.textContent = `${n > 0 && el.dataset.plus != null ? '+' : ''}${n.toLocaleString('ko-KR')}${el.dataset.unit || ''}`;
     }
   }
@@ -761,22 +769,26 @@
     if (state.room?.game?.phase !== 'result' || state.screen !== 'game' || reveal.done) return;
     if (reveal.at >= reveal.stages.length) return finishReveal();
     const nodes = reveal.stages[reveal.at++], gold = nodes[0]?.matches('.round-gold'), totals = nodes[0]?.matches('.round-totals');
-    const duration = gold ? (WGame.G.world?.visuals?.cashStepMs ?? 66) * 20 : totals ? 550 : 210;
-    const cash = gold && nodes.some(node => Number(node.querySelector('[data-count]').dataset.count) > 0);
-    for (const node of nodes) { node.classList.remove('hidden'); if (cash) node.classList.add('count-live'); }
-    if (totals) Sfx.play('finalBeat', { beat: 2 });
-    else if (!gold) Sfx.play('settlement');
+    const interval = WGame.G.world?.visuals?.cashStepMs ?? 66;
+    const duration = gold ? interval * 12 : totals ? interval * 22 : 210;
+    const rolling = (gold || totals) && nodes.some(node => Number(node.querySelector('[data-count]')?.dataset.count) > 0);
+    for (const node of nodes) { node.classList.remove('hidden'); if (rolling) node.classList.add('count-live'); }
+    if (!gold && !totals) Sfx.play('settlement');
     const start = performance.now(); let tick = -1;
     const animate = now => {
       if (state.room?.game?.phase !== 'result' || state.screen !== 'game' || reveal.done) return;
       const f = Math.min(1, (now - start) / duration);
-      countStage(nodes, 1 - (1 - f) ** (gold ? 2 : 1));
-      const next = Math.floor(f * 18);
-      if (cash && next > tick && f < 1) { tick = next; Sfx.play('goldCount', { count: true, pitch: 390 + 53 * next }); }
+      countStage(nodes, 1 - (1 - f) ** (gold ? 2 : totals ? 1.4 : 1));
+      const next = Math.floor(f * (totals ? 20 : 11));
+      if (rolling && next > tick && f < 1) {
+        tick = next;
+        Sfx.play('goldCount', { count: true, pitch: totals ? 620 + 57 * next : 390 + 43 * next });
+      }
       if (f < 1) reveal.frame = requestAnimationFrame(animate);
       else {
-        if (cash) { Sfx.play('cashout', { final: true }); nodes.forEach(n => { n.classList.remove('count-live'); n.classList.add('count-landed'); }); }
-        reveal.timer = setTimeout(stepReveal, gold ? 410 : totals ? 620 : 44);
+        if (totals) Sfx.play(rolling ? 'cashout' : 'finalBeat', { final: true, beat: 2 });
+        for (const node of nodes) { node.classList.remove('count-live'); if (totals) node.classList.add('count-landed'); }
+        reveal.timer = setTimeout(stepReveal, gold ? 210 : totals ? 550 : 44);
       }
     };
     reveal.frame = requestAnimationFrame(animate);
@@ -800,9 +812,9 @@
     $('#result-teams').innerHTML = [...res.ranking].sort((a, b) => neutral.indexOf(a.id) - neutral.indexOf(b.id)).map(t => {
       const flag = Art.flag(t.color).toDataURL();
       return `<article class="rt round-team flag-land ${t.id === me ? 'mine' : ''}" data-winner="${Boolean(t.win)}" style="--team-color:${t.color}"><header class="rt-name"><img src="${flag}" width="25" height="32" alt="">${esc(t.name)}<span class="round-rank hidden">${t.place}위</span></header>
-        <dl class="round-breakdown">${Object.entries(scoreLabels).map(([id, label], i) => { const n = t.breakdown?.[id] ?? 0; return `<div class="hidden" data-line="${i}"><dt>${label}</dt><dd data-count="${n}" data-plus>0</dd></div>`; }).join('')}</dl>
-        <div class="round-gold hidden"><span>이번 라운드 팀 수입</span><strong data-count="${t.earned ?? 0}" data-unit="G">0G</strong></div>
-        <div class="round-totals hidden"><span>최종 점수</span><strong data-count="${t.score}" data-unit="점">0점</strong><span>승점 +${t.pts} · 누적 ${t.total}</span>${last ? '' : `<span>지원금 ${t.support.toLocaleString('ko-KR')}G / 명</span>`}</div></article>`;
+        <dl class="round-breakdown">${Object.entries(scoreLabels).map(([id, label], i) => { const n = t.breakdown?.[id] ?? 0; return `<div class="hidden" data-line="${i}"><dt>${label}</dt><dd data-count="${n}" data-plus>0</dd></div>`; }).join('')}
+          <div class="round-gold hidden"><dt>이번 라운드 총 수입</dt><dd><strong data-count="${t.earned ?? 0}" data-unit="G">0G</strong></dd></div></dl>
+        <div class="round-totals hidden"><div class="round-score"><span>최종 점수</span><strong data-count="${t.score}" data-unit="점">0점</strong></div><span>승점 +${t.pts} · 누적 ${t.total}</span>${last ? '' : `<span>지원금 ${t.support.toLocaleString('ko-KR')}G / 명</span>`}</div></article>`;
     }).join('');
     mvpBox(res.players, res.mvp, res.worst, null);
     playersTable(res.players, false);
@@ -1209,13 +1221,16 @@
   function renderSnow() {
     const r = state.room, w = WGame.G.world; if (!r || !w) return;
     const sm = WGame.G.snowmen || {}, max = w.snowmanMax || 100, el = new Set((renderSnow.el || []));
-    const scores = new Map((WGame.G.scores || []).map(([id, score, vault]) => [id, { score, vault }]));
+    const scores = new Map((WGame.G.scores || []).map(([id, score, vault, points]) => [id, { score, vault, points: points ?? 0 }]));
+    const pointsOn = Number(w.visuals?.bannerMetric ?? 1) === 1;
+    const ranked = [...w.bases].sort((a, b) => (scores.get(b.id)?.points ?? 0) - (scores.get(a.id)?.points ?? 0));
     const myBase = (() => { const p = r.players.find(q => q.userId === state.user.id); return p ? (r.mode === 'team' ? p.team : 'p' + p.userId) : null; })();
-    $('#hud-snow').innerHTML = w.bases.map(b => {
+    $('#hud-snow').innerHTML = ranked.map(b => {
       const v = sm[b.id] ?? max, pct = Math.max(0, Math.min(100, v / max * 100)), out = el.has(b.id);
       const hit = snowPrev[b.id] != null && snowPrev[b.id] - v > 1;
       const tally = scores.get(b.id);
-      return `<div class="sn-team ${b.id === myBase ? 'mine' : ''} ${out ? 'out' : ''} ${hit ? 'hit' : ''}"><div class="sn-name"><i style="background:${b.color}"></i>${esc(b.name || '')}<b>${out ? '탈락' : `HP ${Math.ceil(pct)}%`}</b></div><div class="sn-bar"><i style="width:${pct}%;background:${pct > 50 ? '#7ad8ff' : pct > 25 ? '#ffd166' : '#ff6b6b'}"></i></div><div class="sn-tally"><b>${(tally?.score ?? 0).toLocaleString('ko-KR')}점</b>${tally?.vault == null ? '' : `<span>금고 ${tally.vault.toLocaleString('ko-KR')}G</span>`}</div></div>`;
+      const value = pointsOn ? tally?.points : tally?.score;
+      return `<div data-side="${esc(b.id)}" class="sn-team ${b.id === myBase ? 'mine' : ''} ${out ? 'out' : ''} ${hit ? 'hit' : ''}"><div class="sn-name"><i style="background:${b.color}"></i>${esc(b.name || '')}<b>${out ? '탈락' : `HP ${Math.ceil(pct)}%`}</b></div><div class="sn-bar"><i style="width:${pct}%;background:${pct > 50 ? '#7ad8ff' : pct > 25 ? '#ffd166' : '#ff6b6b'}"></i></div><div class="sn-tally"><b>${pointsOn ? '승점 ' : ''}${(value ?? 0).toLocaleString('ko-KR')}${pointsOn ? '' : '점'}</b>${tally?.vault == null ? '' : `<span>금고 ${tally.vault.toLocaleString('ko-KR')}G</span>`}</div></div>`;
     }).join('');
     for (const b of w.bases) if (snowPrev[b.id] == null || Math.abs(snowPrev[b.id] - (sm[b.id] ?? max)) > 1) snowPrev[b.id] = sm[b.id] ?? max;
   }
@@ -1563,7 +1578,7 @@
     if (room !== state.room?.id) return;
     if (!r.ok) { $('#admin-event-status').textContent = r.error; return; }
     $('#game-admin').close();
-    if (r.event === 'vault' || r.event === 'alarm') WGame.G.testAlarm = { until: performance.now() + 3200, siren: r.event === 'alarm' };
+    if (r.event === 'vault' || r.event === 'alarm') WGame.G.testAlarm = { until: performance.now() + (WGame.G.world?.security?.alarmDuration ?? 6) * 1000, event: r.event, side: mySide() };
     else if (r.event === 'battle') { bigBanner('전투 시작!', '시험 이벤트 · 경기는 바뀌지 않아요', 2600); Sfx.play('battle'); }
     else if (r.event === 'ammo') { Sfx.play('noAmmo'); bigBanner('눈덩이 소진!', '시험 이벤트 · 눈덩이는 그대로예요', 2500); }
     else if (r.event === 'snow') { snowNotice(mySide(), 10, true); Sfx.play('hit'); }
@@ -1656,7 +1671,12 @@
     }
     try {
       const pc = await api('/api/public-config');
-      if (pc.ok) { state.cosmetics = pc.cosmetics; state.teams = pc.teams; state.hats = pc.hats; Sfx.setAdmin(pc.audio); document.documentElement.style.setProperty('--home-blur', `${pc.home?.blur ?? 3}px`); if (pc.phase) for (const k of ['gatherSec', 'battleSec', 'prepareSec']) form[k] = Number(pc.phase[k]) || form[k]; }
+      if (pc.ok) {
+        state.cosmetics = pc.cosmetics; state.teams = pc.teams; state.hats = pc.hats; Sfx.setAdmin(pc.audio);
+        document.documentElement.style.setProperty('--home-blur', `${pc.home?.blur ?? 3}px`);
+        document.documentElement.style.setProperty('--home-brightness', `${100 - (pc.home?.dim ?? 14)}%`);
+        if (pc.phase) for (const k of ['gatherSec', 'battleSec', 'prepareSec']) form[k] = Number(pc.phase[k]) || form[k];
+      }
     } catch (_) {}
     loadSprites();
     if (state.token) {

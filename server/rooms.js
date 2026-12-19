@@ -430,6 +430,18 @@ function updateSettings(user, input) {
   return { ok: true };
 }
 
+function addEmptyTeam(user) {
+  if (!user?.isAdmin) return { ok: false, error: '관리자만 빈 팀을 추가할 수 있어요' };
+  const room = roomOfPlayer(user);
+  if (!room || room.status !== 'lobby' || room.settings.mode !== 'team') return { ok: false, error: '팀전 대기실에서만 추가할 수 있어요' };
+  const cap = Math.min(TEAMS.length, room.cfg.room.teamMaxCount);
+  if (room.settings.teamCount >= cap) return { ok: false, error: '팀을 더 추가할 수 없어요' };
+  room.settings.teamCount++;
+  room.includeEmptyTeams = true;
+  broadcastRoom(room);
+  return { ok: true };
+}
+
 function kick(user, targetId) {
   const { room, error } = hostOnly(user); if (error) return { ok: false, error };
   if (room.status !== 'lobby') return { ok: false, error: '대기실에서만 가능합니다' };
@@ -462,6 +474,7 @@ function start(user) {
   const { room, error } = hostOnly(user); if (error) return { ok: false, error };
   if (room.status !== 'lobby') return { ok: false, error: '이미 시작했습니다' };
   const why = canStart(room, !!user.isAdmin); if (why) return { ok: false, error: why };
+  if (user.isAdmin && room.settings.mode === 'team' && new Set([...room.players.values()].map(p => p.team)).size < 2) room.includeEmptyTeams = true;
   const sec = room.cfg.room.startCountdownSec;
   room.status = 'countdown';
   room.countdownEndsAt = now() + sec * 1000;
@@ -742,6 +755,6 @@ function accountChanged(uid, { displayName, isAdmin, reset, levelChanged }) {
 
 module.exports = {
   init, TEAMS, SOLO_HATS, listRooms, createRoom, startTutorial, joinRoom, spectate, leave, rejoin,
-  onConnect, onDisconnect, setReady, switchTeam, setColor, shuffleTeams, updateSettings, kick, start,
+  onConnect, onDisconnect, setReady, switchTeam, setColor, shuffleTeams, addEmptyTeam, updateSettings, kick, start,
   adminSkipPhase, adminGame, adminCloseRoom, hostNext, remind, chat, gameInput, gameAction, membership, rooms, fullState, summary, accountChanged
 };

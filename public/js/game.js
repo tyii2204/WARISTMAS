@@ -579,10 +579,10 @@
     const phase = st.room && st.room.game && st.room.game.phase;
     const demoAlarm = G.testAlarm?.until > now ? G.testAlarm : null;
     const alarms = phase === 'battle' && now - G.alarmReceivedAt < 1000 ? G.alarms : [];
-    const banner = demoAlarm ? demoAlarm.siren ? '본부 경보! · 시험' : '금고 털림! · 시험' : alarms.some(a => a.notice) ? '금고 털림!' : '';
+    const banner = demoAlarm ? demoAlarm.event === 'alarm' ? '본부 경보! · 시험' : '금고 털림! · 시험' : alarms.some(a => a.notice) ? '금고 털림!' : '';
     if (alarmBanner.textContent !== banner) { alarmBanner.textContent = banner; if (banner) Sfx.play('vaultAlarm'); }
     const siren = G.me && alarms.find(a => a.siren && G.world.bases.some(b => b.id === a.side && feetInHQ(b, G.me.x, G.me.y)));
-    Sfx.setSiren(!!siren || !!demoAlarm?.siren);
+    Sfx.setSiren(!!siren || !!demoAlarm, G.world.security?.sirenVolume ?? 100);
     const canMove = !isSpec && (phase === 'gather' || phase === 'prepare' || phase === 'battle');
     if (!isSpec) readInput();
 
@@ -875,8 +875,9 @@
       (G.fxLights || []).forEach(L => lights.push([L[0] - cx, L[1] - cy, L[2], L[3]]));
       nightLight(lights, VW, VH, t);
     } else localDayLights(lights, VW, VH, sun.dusk);
-    if (siren) {
-      const b = w.bases.find(b => b.id === siren.side), h = WorldGen.HQ;
+    const litBase = w.bases.find(b => b.id === (siren?.side ?? demoAlarm?.side));
+    if (litBase) {
+      const b = litBase, h = WorldGen.HQ;
       const blend = reduceMotion.matches ? .5 : (1 + Math.sin(t * 3)) / 2;
       vctx.fillStyle = `rgba(${Math.round(69 + 186 * blend)},${Math.round(124 - 55 * blend)},${Math.round(254 - 167 * blend)},.21)`;
       vctx.fillRect((b.x + h.inL) * T - cx, (b.y + h.inT) * T - cy, (h.inR - h.inL + 1) * T, (h.inB - h.inT + 1) * T);

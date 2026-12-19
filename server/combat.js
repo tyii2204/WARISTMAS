@@ -413,7 +413,7 @@ function throwPower(room, uid, inv) {
 }
 
 function keeperTick(room, t) {
-  const g = room.game, H = g.combatH;
+  const g = room.game, H = g.combatH, settings = room.cfg.vault;
   if (!g.keepers) g.keepers = g.world.bases.flatMap(base => {
     if (Eco.level(Eco.vaultOf(room, base.id), 'security') < (room.cfg.vault.keeperLevel ?? 10)) return [];
     const x = (base.x + 2) * 16 + 8, y = (base.y + WorldGen.HQ.inT + 1) * 16 + 12;
@@ -430,10 +430,10 @@ function keeperTick(room, t) {
       target = s; range = d;
     }
     if (!target) continue;
-    const angle = Math.atan2(target.y - k.y, target.x - k.x), dx = Math.cos(angle), dy = Math.sin(angle), v0 = 260;
+    const angle = Math.atan2(target.y - k.y, target.x - k.x), dx = Math.cos(angle), dy = Math.sin(angle), v0 = settings.keeperBallSpeed ?? 260;
     k.dir = Math.abs(dx) > Math.abs(dy) ? dx < 0 ? 2 : 3 : dy < 0 ? 1 : 0;
-    k.nextAt = t + 1250;
-    g.balls.push({ id: g.ballSeq++, x: k.x + dx * 4, y: k.y - 9 + dy * 4, dx, dy, v0, sp: v0, range: 115, left: 115, owner: null, type: 'basic', bossShot: 'keeper', guard: k.side, damage: 8 });
+    k.nextAt = t + (settings.keeperThrowInterval ?? 1.25) * 1000;
+    g.balls.push({ id: g.ballSeq++, x: k.x + dx * 4, y: k.y - 9 + dy * 4, dx, dy, v0, sp: v0, range: 115, left: 115, owner: null, type: 'basic', bossShot: 'keeper', guard: k.side, damage: settings.keeperDamage ?? 8 });
     fx(room, { k: 'launch', x: k.x, y: k.y - 9, b: 'basic' });
   }
 }

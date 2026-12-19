@@ -130,6 +130,7 @@ io.on('connection', (socket) => {
   on('room:switchTeam', (p) => rooms.switchTeam(user, String(p.team)));
   on('room:color', (p) => rooms.setColor(user, p));
   on('room:shuffle', () => rooms.shuffleTeams(user));
+  on('room:addEmptyTeam', () => rooms.addEmptyTeam(auth.userFromToken(socket.handshake.auth.token)));
   on('room:settings', (p) => rooms.updateSettings(user, p));
   on('room:kick', (p) => rooms.kick(user, Number(p.userId)));
   on('room:start', () => rooms.start(user));
