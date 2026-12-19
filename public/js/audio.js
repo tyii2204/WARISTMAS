@@ -77,7 +77,7 @@
 
   // ---------------------------------------------------------- 효과음
   const SFX = {
-    goldCount: (t) => { tone('triangle', 460, t, .055, .15, null, 360); noise(t, .035, .1, 'bandpass', 880); },
+    goldCount: (t, o) => { const f = o.pitch || 520; tone('triangle', f, t, .075, .12, null, f * 1.24); bell(f * 1.98, t + .012, .065, .047); noise(t, .025, .026, 'bandpass', 2800); },
     vaultAlarm: (t) => arp(['G5', 'D5', 'G5'], t, .14, .22, .15),
     click: (t) => tone('square', 880, t, 0.05, 0.05),
     settlement: (t) => { bell(780, t, .11, .11); bell(1040, t + .044, .13, .06); },
@@ -146,7 +146,7 @@
   let sirenWanted = false, siren = null;
   function setSiren(on) {
     sirenWanted = on;
-    const audible = on && (S.mode === 'battle' || S.mode === 'duel') && S.sfx && S.adminSfx && !S.muted && ac?.state === 'running';
+    const audible = on && ['battle', 'duel', 'game'].includes(S.mode) && S.sfx && S.adminSfx && !S.muted && ac?.state === 'running';
     if (!audible && siren) {
       const t = ac.currentTime;
       siren.g.gain.setTargetAtTime(0, t, .025);

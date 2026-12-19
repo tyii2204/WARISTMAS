@@ -17,14 +17,17 @@ const Avatar = require('../public/js/avatar');
 const text = (label, value) => ({ label, value, type: 'text' });
 const guide = [
   ['dig', '우리 본부 문을 나가 눈더미를 찾아요. 옆에서 E 키 또는 파기 버튼으로 선물을 캐요.'], ['bag', '도구 막대 오른쪽의 가방을 열어 선물 가격을 확인해요.'],
-  ['board', '왼쪽 위 팀원 상태바를 눌러 상황판을 열어요.'], ['sell', '노란 상점 버튼을 눌러 방금 캔 선물을 팔아요.'],
+  ['board', '왼쪽 위 팀원 상태바를 눌러 상황판을 읽고 닫아요.'], ['sell', '노란 상점 버튼을 눌러 방금 캔 선물을 팔아요.'],
   ['buy', '상점의 눈덩이 탭에서 눈덩이를 구매해요.'], ['upgrade', '상점의 강화 탭에서 원하는 능력치를 한 번 강화해요.'],
   ['deposit', '금고 탭에서 골드를 넣어 봐요. 다음 라운드에 받을 이자도 확인할 수 있어요.'], ['interest', '금고에 이자가 붙었어요! 상점을 닫고 전투 시작을 눌러요.'],
   ['attack', '우리 본부 문을 나가 눈사람 봇을 쓰러뜨려요. 터치는 오른쪽 조준 막대를 밀었다 떼요.'],
   ['loot', '연습 본부의 금고에서 금액을 보고 금고 털기를 눌러요.'], ['carry', '오른쪽 미니맵으로 내 본부를 찾아요. 본부 문을 지나 안으로 들어가면 골드를 받아요.'],
   ['done', '연습을 마쳤어요! 실제 경기에서 친구들과 만나 보세요.']
 ];
-const layout = Object.fromEntries(['desktop', 'touch'].flatMap(device => Object.entries(require('../public/js/hud-layout').pieces).flatMap(([id, [label]]) => ['X', 'Y'].map(axis => [`${device}_${id}${axis}`, S(`${device === 'touch' ? '터치' : '데스크톱'} · ${label} ${axis}`, -1, -1, 100, 1, '%', '-1은 기본 위치. 0~100은 화면에서의 위치.')]))));
+const layout = Object.fromEntries(['desktop', 'touch'].flatMap(device => Object.entries(require('../public/js/hud-layout').pieces).flatMap(([id, [label]]) => {
+  const name = `${device === 'touch' ? '터치' : '데스크톱'} · ${label}`;
+  return [...['X', 'Y'].map(axis => [`${device}_${id}${axis}`, S(`${name} ${axis}`, -1, -1, 100, 0.001, '%', '-1은 기본 위치. 0~100은 화면에서의 위치.')]), [`${device}_${id}Scale`, S(`${name} 크기`, 100, 60, 160, 1, '%')]];
+})));
 const looks = Object.fromEntries(Object.entries(Avatar.options).flatMap(([group, names]) => names.slice(1).map((name, j) => [`${group}${j + 1}Level`, S(`${name} · 해금 레벨`, Avatar.unlock(null, group, j + 1), 1, 100)])));
 for (const [i, [name, color, level]] of Avatar.titles.entries()) if (i) {
   looks[`title${i}Name`] = text(`칭호 ${i} · 이름`, name);
@@ -97,7 +100,6 @@ module.exports = {
         emptyChance: S('꽝 확률', 25, 0, 100, 1, '%', '삽 행운이 높을수록 줄어듦'),
         junkChance: S('쓰레기 확률', 10, 0, 100, 1, '%'),
         weirdChance: S('이상한 아이템 확률', 5, 0, 100, 1, '%'),
-        transferSec: S('팀원 가방 전달 시간 · 아직 안 쓰임', 5, 0, 60, 0.5, '초'),
         lossMaxPct: S('못 판 물건이 사라질 최대 확률', 30, 0, 100, 1, '%', '채집 시간이 끝날 때 가방 물건 하나마다 0~이 값 사이 확률로 사라짐'),
         tackleDistPx: S('태클 미끄러지는 거리', 48, 8, 200, 1, 'px', '한 칸 = 16px'),
         tackleSlideSec: S('태클 미끄러지는 시간', 0.55, 0.1, 2, 0.05, '초'),
@@ -275,6 +277,7 @@ module.exports = {
         lastPoints: S('둘째 구간 상한 초과 시 승점', 2, 0, 100, 1, '점')
       }
     },
+    home: { label: '메인 화면 배경', items: { blur: S('움직이는 배경 블러', 3, 0, 16, 0.5, 'px', '0이면 선명하게 보여요. 눈과 화면 위 버튼에는 적용하지 않아요.') } },
     audio: {
       label: '소리',
       items: {

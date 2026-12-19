@@ -34,6 +34,7 @@ function sides(room) {
 }
 
 function victoryPoints(score, rules = {}) {
+  if (rules.bands?.length) return rules.bands.find(r => r.max === null || score <= r.max)?.points ?? 0;
   return score <= (rules.firstMax ?? 100) ? (rules.firstPoints ?? 0) : score <= (rules.secondMax ?? 1000) ? (rules.secondPoints ?? 1) : (rules.lastPoints ?? 2);
 }
 

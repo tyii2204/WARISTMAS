@@ -26,7 +26,7 @@ function colorOf(room, p, TEAMS, SOLO_HATS) {
 function baseIdOf(room, p) { return room.settings.mode === 'team' ? p.team : 'p' + p.userId; }
 function baseOf(room, uid) { const p = room.players.get(uid); const w = room.game.world; return p && w.bases.find(b => b.id === baseIdOf(room, p)); }
 
-function create(room, io, TEAMS, SOLO_HATS) {
+function create(room, io, TEAMS, SOLO_HATS, previewSeed) {
   const players = [...room.players.values()];
   let bases;
   if (room.settings.mode === 'team') {
@@ -35,7 +35,7 @@ function create(room, io, TEAMS, SOLO_HATS) {
   } else {
     bases = players.map(p => ({ id: 'p' + p.userId, color: colorOf(room, p, TEAMS, SOLO_HATS), name: p.username }));
   }
-  const seed = (Math.random() * 2 ** 31) | 0;
+  const seed = previewSeed ?? (Math.random() * 2 ** 31) | 0;
   if (room.tutorial) bases.push({ id: 'practice', color: '#9b6be0', name: '연습 본부' });
   const scene = WorldGen.scenes[seed % WorldGen.scenes.length];
   const world = WorldGen.generate(seed, bases, { ...WorldGen.winterSize(bases.length), scene, piles: room.cfg.gather.snowpileCount });
@@ -59,7 +59,7 @@ function create(room, io, TEAMS, SOLO_HATS) {
   resetPiles(room);
   spawnAll(room);
   clearInterval(room.timers.tick);
-  room.timers.tick = setInterval(() => tick(room), TICK_MS);
+  if (previewSeed == null) room.timers.tick = setInterval(() => tick(room), TICK_MS);
   if (io) io.to('room:' + room.id).emit('game:world', worldPayload(room));
 }
 
@@ -186,7 +186,8 @@ function startDig(room, uid, payload) {
   if (g.phase === 'battle') {
     const s = g.pos.get(uid), t = Date.now(), inv = Eco.invOf(room, uid);
     if (!s || Combat.frozen(s, t) || Combat.elimOf(room, uid) || t < s.downUntil || t < s.stuckUntil || s.dig || s.slide || s.loot || WorldGen.inWater(g.world, s.x, s.y)) return { ok: false, error: '지금은 눈을 팔 수 없어요' };
-    if (inv.ammo.basic > 0) return { ok: false, error: '기본 눈덩이를 다 쓰면 눈을 파서 보충할 수 있어요' };
+    if (inv.ammo.basic > 0 && !s.snowDig) return { ok: false, error: '기본 눈덩이를 다 쓰면 눈을 파서 보충할 수 있어요' };
+    s.snowDig = true;
     const sec = Math.max(.6, Eco.digSecOf(room.cfg, inv));
     s.dig = { ammo: true, endsAt: t + sec * 1000, sec }; s.ix = s.iy = 0;
     return { ok: true, sec };
@@ -230,8 +231,8 @@ function finishDig(room, uid) {
   const ammo = s.dig.ammo;
   s.dig = null;
   if (ammo) {
-    const inv = Eco.invOf(room, uid), n = Math.max(0, 5 - (inv.ammo.basic || 0));
-    inv.ammo.basic += n;
+    const inv = Eco.invOf(room, uid), n = 5;
+    inv.ammo.basic = (inv.ammo.basic || 0) + n;
     g.fx.push({ k: 'dig', v: uid, x: s.x, y: s.y });
     socketOf(room, uid)?.emit('game:dug', { ammo: n }); sendMe(room, uid); return;
   }
@@ -397,8 +398,7 @@ function board(room, uid) {
       kills: ps.reduce((a, p) => a + st(p.userId).kills, 0), deaths: ps.reduce((a, p) => a + st(p.userId).deaths, 0) };
     if (mine) {
       row.vault = Eco.vaultOf(room, b.id).gold;
-      row.players = ps.map(p => { const inv = Eco.invOf(room, p.userId); return { name: p.username, me: p.userId === uid, gold: inv.gold, kills: st(p.userId).kills, deaths: st(p.userId).deaths,
-        bagValue: Eco.bagValue(room.cfg, inv), weight: +Eco.bagWeight(room.cfg, inv).toFixed(1), bag: inv.bag.map(e => ({ id: e.id, kind: e.kind, grade: e.grade, n: e.n })) }; });
+      row.players = ps.map(p => ({ name: p.username, me: p.userId === uid, gold: Eco.invOf(room, p.userId).gold, kills: st(p.userId).kills, deaths: st(p.userId).deaths }));
     }
     return row;
   });
@@ -422,6 +422,10 @@ const SHOP_ACTIONS = new Set(['sell', 'upgrade', 'ammo', 'buyTrap', 'flipStart',
 
 const NO_ME = new Set(['dig', 'digCancel', 'shopCheck', 'throw', 'ult', 'loot', 'lootCancel', 'tackle', 'board']);
 function adminAction(room, uid, p) {
+  if (p.action === 'testEvent') {
+    if (!['gather', 'prepare', 'battle'].includes(room.game.phase) || !['vault', 'alarm', 'snow', 'ammo', 'battle'].includes(p.event)) return { ok: false, error: '지금은 이 이벤트를 시험할 수 없어요' };
+    return { ok: true, event: p.event };
+  }
   if (p.action === 'boss') return Combat.spawnBoss(room, p.kind);
   if (['dummySpawn', 'dummyHp', 'dummyRemove'].includes(p.action)) return Combat.practiceDummy(room, uid, p);
   if (p.action === 'gold') {
@@ -601,7 +605,8 @@ function sameSide(room, a, b) {
 }
 
 const GFLAG = { down: 64, stuck: 128, run: 256, slide: 512, waterIce: 1024 };
-/** 위치 한 줄: [id, x, y, 방향, 걷는중, 풀숲, 파는중, 캐릭터강화단계, 삽(단계*4 + 행운엔젤1 + 속도엔젤2), 상태플래그, 체력%] */
+const CHAR_GROWTH = ['move', 'hp', 'carry', 'throw', 'bag'];
+/** 위치 한 줄: [id, x, y, 방향, 걷는중, 풀숲, 파는중, 캐릭터강화단계, 삽(단계*4), 상태플래그, 체력%] */
 function snapshotFor(room, viewerId, spectator) {
   const g = room.game, w = g.world, list = [], t = Date.now();
   const mySide = room.players.has(viewerId) ? baseIdOf(room, room.players.get(viewerId)) : null;
@@ -610,7 +615,8 @@ function snapshotFor(room, viewerId, spectator) {
     if (s.dead && g.phase === 'battle' && !sameSide(room, viewerId, uid) && !spectator) continue;   // 쓰러진 적은 안 보임
     if (bush && !spectator && !sameSide(room, viewerId, uid)) continue;   // 풀숲: 다른 팀에게는 안 보임
     const inv = g.inv.get(uid);
-    const sh = Math.max(...['luck', 'speed', 'drop'].map(id => Eco.level(inv, id))) * 4 + (Eco.level(inv, 'luck') >= 10 ? 1 : 0) + (Eco.level(inv, 'speed') >= 10 ? 2 : 0);
+    const sh = Math.max(...['luck', 'speed', 'drop'].map(id => Eco.level(inv, id))) * 4;
+    const character = CHAR_GROWTH.map(id => Eco.level(inv, id));
     const max = Combat.maxHp(room, uid), hp = Math.max(0, s.hp ?? max);
     let f = g.balls ? Combat.flagsOf(s, t) : 0;
     if (t < (s.downUntil || 0)) f |= GFLAG.down;
@@ -618,9 +624,9 @@ function snapshotFor(room, viewerId, spectator) {
     if (s.running) f |= GFLAG.run;
     if (s.slide) f |= GFLAG.slide;
     if (t < (s.waterFreezeUntil || 0)) f |= GFLAG.waterIce;
-    list.push([uid, Math.round(s.x * 10) / 10, Math.round(s.y * 10) / 10, s.dir, s.moving ? 1 : 0, bush ? 1 : 0, s.dig ? 1 : 0, Math.max(Eco.peak(inv), Eco.peak(g.vaults[baseIdOf(room, room.players.get(uid))])), sh,
+    list.push([uid, Math.round(s.x * 10) / 10, Math.round(s.y * 10) / 10, s.dir, s.moving ? 1 : 0, bush ? 1 : 0, s.dig ? 1 : 0, Math.max(...character), sh,
       f, Math.round(hp / max * 100), Math.round(s.vx || 0), Math.round(s.vy || 0), Math.round(hp), g.phase === 'gather' ? s.bagValue || 0 : 0, Math.round(max), s.cargo?.amount || 0,
-      ['move', 'hp', 'carry', 'throw', 'bag', 'luck', 'speed', 'drop'].filter(id => Eco.level(inv, id) >= 10).length]);
+      character.filter(level => level >= 10).length]);
   }
   const snap = { t, p: list, sm: g.snowmen };
   if (!g.scoreFrame || t - g.scoreFrame.at >= 350 || g.scoreFrame.phase !== g.phase) {
@@ -630,7 +636,7 @@ function snapshotFor(room, viewerId, spectator) {
   snap.scores = g.scoreFrame.rows;
   const me = g.pos.get(viewerId);
   if (g.drops?.length) snap.dr = g.drops.filter(d => spectator || !me || Math.hypot(d.x - me.x, d.y - me.y) < 420).map(d => [d.id, d.x, d.y, d.items.length]);
-  snap.vaultLooks = Object.fromEntries(Object.entries(g.vaults).map(([side, v]) => [side, Math.max(Eco.level(v, 'interest'), Eco.level(v, 'security'))]));
+  snap.vaultLooks = Object.fromEntries(Object.entries(g.vaults).map(([side, v]) => [side, [Eco.level(v, 'interest'), Eco.level(v, 'security')]]));
   if (me) { const max = Combat.maxHp(room, viewerId); snap.my = { st: Math.round(me.st), hp: Math.round(me.hp ?? max), max, mul: +(me.mul || 1).toFixed(3), cd: Math.max(0, (me.tackleCd || 0) - t), run: !!me.running, wet: WorldGen.inWater(w, me.x, me.y), waterIceMs: Math.max(0, (me.waterFreezeUntil || 0) - t) }; }
   // 덫: 우리 팀 것은 또렷하게, 상대 팀 것은 아주 희미하게 보이도록 표시만 다르게 보냄
   if ((g.phase === 'gather' || g.phase === 'battle') && g.traps.length && (mySide != null || spectator)) snap.tr = g.traps.map(x => [x.id, x.x, x.y, x.type, (x.side === mySide || spectator) ? 1 : 0]);
@@ -661,4 +667,28 @@ function battleResult(room) { return Combat.result(room); }
 function finalStandings(room) { return Combat.finalStandings(room); }
 function tiedTop(room) { return Combat.tiedTop(room); }
 
-module.exports = { tiedTop, finalStandings, battleResult, create, worldPayload, onPhase, input, stop, tick, blocked, snapshotFor, action, adminAction, sendMe, cancelDig };
+function hudPreview(cfg, phase, teams) {
+  const teamsUsed = teams.slice(0, 2), players = [
+    { userId: 1, username: '연습대장', team: teamsUsed[0].id, connected: true },
+    { userId: 2, username: '눈꽃대원', team: teamsUsed[0].id, connected: true },
+    { userId: 3, username: '솔방울대원', team: teamsUsed[1].id, connected: true }
+  ];
+  const t = Date.now(), g = { phase, round: 1, phaseEndsAt: t + 138000 }, settings = { mode: 'team', battleSec: 150 };
+  const room = { cfg, settings, players: new Map(players.map(p => [p.userId, p])), game: g, timers: {} };
+  create(room, null, teamsUsed, [], 20251225);
+  onPhase(room, phase);
+  const inv = Eco.invOf(room, 1), home = g.world.bases[0];
+  inv.gold = 340; inv.ammo.basic = 30; inv.ammo.ice = 6; inv.traps.trap_ice = 2;
+  if (phase === 'battle') {
+    const bossHp = Number(cfg.boss?.santaHp) || 200;
+    const rival = g.world.bases[1];
+    g.boss = { type: 'santa', x: rival.x * 16, y: rival.y * 16, dir: 0, hp: bossHp * .65, max: bossHp, phase: 1 };
+    g.snowmen[home.id] = Math.round(g.snowmen[home.id] * .8);
+    g.fxOut = [{ k: 'kill', by: 1, v: 3, b: 'basic', side: home.id, melt: 10 }];
+  }
+  Eco.vaultOf(room, home.id).gold = 530;
+  const state = { id: 'hud-preview', status: 'playing', mode: 'team', hostId: 1, players, teams: teamsUsed, serverNow: t, game: { phase, round: 1, totalRounds: 3, results: [], prepareReady: [], nextReady: [], phaseEndsAt: g.phaseEndsAt } };
+  return { world: worldPayload(room), snapshot: snapshotFor(room, 1, false), me: Eco.meView(room, 1), state };
+}
+
+module.exports = { tiedTop, finalStandings, battleResult, create, worldPayload, onPhase, input, stop, tick, blocked, snapshotFor, action, adminAction, sendMe, cancelDig, hudPreview };

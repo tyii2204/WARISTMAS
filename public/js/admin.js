@@ -83,16 +83,16 @@
   }
 
   function renderSettings() {
-    $('#settings-grid').innerHTML = Object.entries(draft.settings).map(([sk, sec]) => `
+    $('#settings-grid').innerHTML = Object.entries(draft.settings).map(([sk, sec]) => sk === 'ranking' ? `<div class="set-card glass" id="ranking-editor"><h4>${esc(sec.label)}</h4></div>` : `
       <div class="set-card glass"><h4>${esc(sec.label)}</h4>${sk === 'layout' ? '<div id="layout-editor"></div>' : ''}
         ${sk === 'layout' ? '<details><summary>숫자로 위치 조정</summary>' : ''}${Object.entries(sec.items).map(([ik, it]) => `
           <div class="set-row">
             <label for="s-${sk}-${ik}">${esc(it.label)} ${it.type === 'text' ? '' : `<span class="range">(${it.min}~${it.max}${it.unit ? ' ' + esc(it.unit) : ''})</span>`}</label>
             <input id="s-${sk}-${ik}" ${it.type === 'text' ? 'type="text" maxlength="100"' : `type="number" step="${it.step}" min="${it.min}" max="${it.max}"`} value="${esc(it.value)}" data-sk="${sk}" data-ik="${ik}">
             ${it.desc ? `<div class="desc">${esc(it.desc)}</div>` : ''}
-          </div>`).join('')}${sk === 'layout' ? '</details>' : ''}
+          </div>`).join('')}${sk === 'layout' ? '</details>' : ''}${sk === 'home' ? '<label for="home-blur-slider">블러 미세 조정</label><input id="home-blur-slider" type="range" min="0" max="16" step="0.5"><details id="home-preview"><summary>움직이는 배경 미리보기</summary><iframe title="메인 배경 블러 미리보기"></iframe></details>' : ''}
       </div>`).join('');
-    $$('#settings-grid input').forEach(inp => inp.addEventListener('input', () => {
+    $$('#settings-grid input[data-sk]').forEach(inp => inp.addEventListener('input', () => {
       const it = draft.settings[inp.dataset.sk].items[inp.dataset.ik];
       const v = it.type === 'text' ? inp.value : Number(inp.value);
       it.value = it.type === 'text' || inp.value !== '' ? v : NaN;
@@ -100,7 +100,56 @@
       inp.classList.toggle('changed', v !== saved.settings[inp.dataset.sk].items[inp.dataset.ik].value);
       updateSavebar();
     }));
-    LayoutEditor.mount($('#layout-editor'));
+    const field = $('#s-home-blur'), slider = $('#home-blur-slider'), sample = $('#home-preview'), frame = sample.querySelector('iframe');
+    const syncBlur = () => {
+      if (!field.validity.valid || field.value === '') return;
+      slider.value = field.value;
+      frame.contentDocument?.documentElement.style.setProperty('--home-blur', `${field.value}px`);
+    };
+    syncBlur(); field.addEventListener('input', syncBlur); frame.addEventListener('load', syncBlur);
+    slider.addEventListener('input', () => { field.value = slider.value; field.dispatchEvent(new Event('input')); });
+    sample.addEventListener('toggle', () => { if (sample.open) frame.src = '/?background-preview'; else frame.removeAttribute('src'); });
+    mountRanking();
+    LayoutEditor.mount($('#layout-editor'), phase => api(`/admin/hud-preview?phase=${phase}`));
+  }
+
+  function mountRanking() {
+    const root = $('#ranking-editor'), bands = draft.settings.ranking.bands;
+    root.insertAdjacentHTML('beforeend', `<p>상한과 받을 승점을 정해요. 다음 구간은 상한 바로 다음 점수부터 시작해요.</p>
+      <div class="rank-head" aria-hidden="true"><span>시작 점수</span><span>상한 (포함)</span><span>지급 승점</span><span></span></div><div id="rank-rows"></div>
+      <button type="button" class="btn btn-glass" id="rank-add">구간 추가</button>
+      <div class="rank-check"><label for="rank-score">라운드 점수로 시험</label><input type="number" id="rank-score" min="0" step="1" value="100"><output id="rank-result" for="rank-score" aria-live="polite"></output></div>`);
+    const rows = $('#rank-rows'), add = $('#rank-add'), maxScore = 10000001, trial = $('#rank-score');
+    function verify() {
+      let last = -1, valid = true;
+      [...rows.children].forEach((row, index) => {
+        const b = bands[index], issue = row.querySelector('.rank-error'), upper = row.querySelector('[data-key=max]'), points = row.querySelector('[data-key=points]');
+        row.querySelector('output').textContent = Number.isInteger(last) ? `${(last + 1).toLocaleString('ko-KR')}점` : '—';
+        const maxOk = !upper || Number.isInteger(b.max) && b.max > last && b.max <= maxScore;
+        const pointsOk = Number.isInteger(b.points) && b.points >= 0 && b.points <= 100;
+        upper?.setAttribute('aria-invalid', String(!maxOk)); points.setAttribute('aria-invalid', String(!pointsOk));
+        issue.textContent = !maxOk ? '이전보다 큰 정수 상한을 입력해 주세요.' : !pointsOk ? '승점은 0~100 사이 정수예요.' : '';
+        issue.hidden = maxOk && pointsOk; valid &&= maxOk && pointsOk;
+        last = b.max;
+      });
+      const score = trial.valueAsNumber;
+      $('#rank-result').textContent = !valid ? '먼저 구간을 고쳐 주세요.' : Number.isInteger(score) && score >= 0 ? `${bands.find(b => b.max === null || score <= b.max).points} 승점` : '0 이상의 정수 점수를 넣어 주세요.';
+      add.disabled = !valid || bands.length >= 20 || (bands.at(-2)?.max ?? -1) >= maxScore;
+      return valid;
+    }
+    const fieldValue = value => Number.isFinite(value) ? value : '';
+    function rowsMarkup() {
+      rows.innerHTML = bands.map((b, i) => `<div class="rank-row"><output aria-label="${i + 1} 구간 시작 점수"></output>
+        ${i === bands.length - 1 ? '<span>상한 없음</span>' : `<input type="number" min="0" max="${maxScore}" step="1" value="${fieldValue(b.max)}" aria-label="${i + 1} 구간 상한" aria-describedby="rank-error-${i}" data-key="max">`}
+        <input type="number" min="0" max="100" step="1" value="${fieldValue(b.points)}" aria-label="${i + 1} 구간 승점" aria-describedby="rank-error-${i}" data-key="points">
+        ${i < bands.length - 1 ? `<button type="button" class="btn btn-glass" data-remove aria-label="${i + 1} 구간 삭제">삭제</button>` : '<span></span>'}
+        <div id="rank-error-${i}" class="rank-error" hidden></div></div>`).join('');
+      verify();
+    }
+    rows.addEventListener('input', e => { const i = [...rows.children].indexOf(e.target.closest('.rank-row')); if (i >= 0 && e.target.dataset.key) { bands[i][e.target.dataset.key] = e.target.valueAsNumber; verify(); updateSavebar(); } });
+    rows.addEventListener('click', e => { if (e.target.matches('[data-remove]')) { bands.splice([...rows.children].indexOf(e.target.closest('.rank-row')), 1); rowsMarkup(); add.focus(); updateSavebar(); } });
+    add.addEventListener('click', () => { const last = bands.at(-2)?.max ?? -1; bands.splice(bands.length - 1, 0, { max: Math.min(maxScore, last + 100), points: bands.at(-1).points }); rowsMarkup(); rows.children[bands.length - 2].querySelector('[data-key=max]').focus(); updateSavebar(); });
+    trial.addEventListener('input', verify); rowsMarkup();
   }
 
   // ---------------------------------------------------------- 아이템 표
