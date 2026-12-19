@@ -45,7 +45,8 @@
     return solidAt(w, x - 5, y - 3) || solidAt(w, x + 5, y - 3) || solidAt(w, x, y - 3) || solidAt(w, x - 5, y) || solidAt(w, x + 5, y) || solidAt(w, x, y);
   }
   function inWater(w, x, y) {
-    return w.scene === 'creek' && w.ground[Math.floor(y / TILE) * w.w + Math.floor(x / TILE)] === 'i';
+    const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+    return tx >= 0 && tx < w.w && ty >= 0 && ty < w.h && w.ground[ty * w.w + tx] === 'i';
   }
 
   function rng(seed) {

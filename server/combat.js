@@ -469,7 +469,7 @@ function bossAttack(room, t) {
   if (b.aim) {
     if (t < b.aim.at) return;
     const { dx, dy } = b.aim, type = b.type === 'santa' ? 'ice' : 'basic';
-    const rage = b.phase === 2, range = c.attackRange, v0 = c.shotSpeed * (b.type === 'santa' ? 1 : 1.08) * (rage ? 1.1 : 1);
+    const rage = b.phase === 2, range = c.attackRange, v0 = c.shotSpeed * (b.type === 'santa' ? .85 : 1.08) * (rage ? 1.1 : 1);
     const x = b.x + dx * 7, y = b.y - 9 + dy * 7;
     g.balls.push({ id: g.ballSeq++, x, y, dx, dy, v0, range, sp: v0, left: range, owner: null, type, bossShot: b.type, rage, damage: c.attackDamage * (rage ? 1 + c.rageDamage / 100 : 1) });
     fx(room, { k: 'launch', x, y, b: type });

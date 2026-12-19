@@ -87,6 +87,7 @@
     upgrade: (t) => { arp(['C5', 'E5', 'G5', 'C6', 'E6', 'G6'], t, 0.06, 0.6, 0.16); jingle(t + 0.3, 0.12); },
     // '쏭': 위로 휙 올라가는 바람 소리 + 가는 휘파람
     throw: (t) => { noise(t, 0.14, 0.2, 'bandpass', 900, null, 3600); tone('sine', 700, t, 0.12, 0.05, null, 1700); },
+    snowLand: (t) => { noise(t, .13, .17, 'bandpass', 1850, null, 590); noise(t + .012, .11, .08, 'highpass', 3500, null, 1800); tone('sine', 145, t, .09, .075, null, 75); },
     hitConfirm: (t) => { tone('square', 520, t, 0.05, 0.07); tone('sine', 200, t, 0.12, 0.3, null, 70); noise(t, 0.08, 0.3, 'lowpass', 2200); },
     step: (t) => { noise(t, 0.05, 0.05 + Math.random() * 0.03, 'bandpass', 1400 + Math.random() * 600); noise(t + 0.025, 0.035, 0.035, 'highpass', 3000); },
     slide: (t) => noise(t, 0.35, 0.22, 'bandpass', 2400, null, 700),
