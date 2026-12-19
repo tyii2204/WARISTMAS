@@ -73,10 +73,11 @@ function canAct(room, uid) {
 }
 function dirOf(p) {
   let dx = Number(p.dx) || 0, dy = Number(p.dy) || 0; const l = Math.hypot(dx, dy);
-  if (l < 0.01) return null; return { dx: dx / l, dy: dy / l };
+  if (!Number.isFinite(l) || l < 0.01) return null; return { dx: dx / l, dy: dy / l };
 }
 function face(s, d) { s.dir = Math.abs(d.dx) > Math.abs(d.dy) ? (d.dx < 0 ? 2 : 3) : (d.dy < 0 ? 1 : 0); }
 
+const Motion = require('../public/js/motion');
 function throwBall(room, uid, p) {
   const e = canAct(room, uid); if (e) return { ok: false, error: e };
   const g = room.game, s = g.pos.get(uid), t = now();
@@ -93,13 +94,13 @@ function throwBall(room, uid, p) {
   s.cdUntil = t + Math.max(0.1, Number(row.cooldown) || 0.5) * 1000;
   s.dig = null; face(s, d);
   const power = Eco.powerOf(room.cfg, inv.level), c = room.cfg.combat;
-  // 짧게 끌면 가까이, 길게 끌면 멀리 (최소~최대 사거리)
   const maxR = Number(c.throwRangePx) || 220, minR = Math.min(maxR, Number(c.throwMinRangePx) || 48);
-  const want = Number(p.dist);
-  const left = Number.isFinite(want) && want > 0 ? Math.max(minR, Math.min(maxR, want)) : maxR;
+  const baseSpeed = Math.max(30, (Number(row.speed) || 260) * Math.max(0.2, (Number(c.ballSpeedPct) || 100) / 100));
+  const force = p.strength ?? (Number(p.dist) > 0 ? (Number(p.dist) - minR) / (maxR - minR || 1) : 1);
+  const { v0, range } = Motion.throwProfile(force, minR, maxR, baseSpeed);
   g.balls.push({
     id: g.ballSeq++, x: s.x + d.dx * 6, y: s.y - 9 + d.dy * 4, dx: d.dx, dy: d.dy, ox: s.x, oy: s.y,
-    sp: Math.max(30, (Number(row.speed) || 260) * Math.max(0.2, (Number(c.ballSpeedPct) || 100) / 100)), left,
+    sp: v0, v0, range, left: range,
     owner: uid, type: row.id, power, ult: false
   });
   Eco.addStat(room, uid, 'throws');
@@ -345,7 +346,6 @@ function tick(room, dt) {
   // 상태 효과, 부활, 궁극기 충전
   for (const [uid, s] of g.pos) {
     if (s.loot) { const p = room.players.get(uid); if (!p || !p.connected || s.dead) lootCancel(room, uid, ''); else if (t >= s.loot.endsAt) lootFinish(room, uid); }
-    if (s.slide) s.slide = null;
     if (s.dead) { if (t >= s.respawnAt) revive(room, uid, s); continue; }
     if (s.burn) { if (t >= s.burn.until) s.burn = null; else damage(room, uid, s.burn.dps * dt, s.burn.by, 'magma'); }
     if (!s.dead) s.ult = Math.min(c.ultChargeNeeded, s.ult + c.ultChargePerSec * dt);
@@ -353,6 +353,7 @@ function tick(room, dt) {
   // 눈덩이 이동 (4px 씩 나눠서 벽·사람 판정)
   const R = c.hitRadiusPx, keep = [];
   for (const b of g.balls) {
+    if (!b.ult) b.sp = Motion.ballSpeed(b.v0, b.range, b.left);
     let travel = Math.min(b.sp * dt, b.left), done = false;
     while (travel > 0 && !done) {
       const st = Math.min(4, travel); travel -= st; b.left -= st;
@@ -397,7 +398,7 @@ function frozen(s, t) { return !!(s.dead || t < (s.stunUntil || 0)); }
 
 function snapExtra(room, viewerId) {
   const g = room.game, t = now();
-  const out = { b: (g.balls || []).map(b => [b.id, Math.round(b.x), Math.round(b.y), b.type, +b.dx.toFixed(3), +b.dy.toFixed(3), b.sp, Math.round(b.left), b.owner]), fx: g.fxOut || [], el: Object.keys(g.elim || {}),
+  const out = { b: (g.balls || []).map(b => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, b.type, +b.dx.toFixed(3), +b.dy.toFixed(3), Math.round(b.sp), Math.round(b.left), b.owner]), fx: g.fxOut || [], el: Object.keys(g.elim || {}),
     lt: Object.entries(g.lootable || {}).map(([id, l]) => [id, l.x, l.y, l.looted ? 1 : 0]), tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
   const s = g.pos.get(viewerId);
   if (s && g.phase === 'battle') {

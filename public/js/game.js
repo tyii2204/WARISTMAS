@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------
  * - 서버가 보내는 맵(game:world)을 받아 바닥을 한 장의 큰 그림으로 미리 그려 둡니다.
  * - 위치(game:snap)는 서버 기준. 내 캐릭터는 바로 반응하도록 화면에서 먼저 움직이고(예측) 서버 위치에 맞춰 보정합니다.
- * - 다른 사람은 약 120ms 늦게 보간해서 부드럽게 보입니다.
+ * - 다른 사람은 새 위치를 받는 즉시 적용하고 다음 위치가 올 때까지 이동 속도로 전진합니다.
  * - 조작: WASD / 방향키, 모바일은 화면 왼쪽 아무 곳이나 누르면 그 자리에 조이스틱이 생김. M = 미니맵 크게.
  * - E / 스페이스 = 눈더미 파기 또는 상점 열기, I = 가방.
  * - 본부 지붕은 내가 본부 안에 들어가면 사라져서 안이 보입니다.
@@ -13,7 +13,7 @@
   const T = 16;
   const G = {
     world: null, ground: null, mini: null, socket: null, getState: null,
-    snaps: [], me: null, input: { x: 0, y: 0 }, keys: new Set(), joy: null,
+    snaps: [], tracks: new Map(), me: null, input: { x: 0, y: 0 }, keys: new Set(), joy: null,
     names: {}, colors: {}, speed: 80, zoom: 3, cam: { x: 0, y: 0 }, follow: null,
     flakes: [], lastSend: 0, sentX: 0, sentY: 0, anim: {}, running: false, snowmen: {},
     piles: [], dig: null, pops: [], hooks: {},
@@ -31,13 +31,20 @@
     G.socket = socket; G.getState = getState;
     socket.on('game:world', onWorld);
     socket.on('game:snap', (s) => {
-      G.snaps.push(s); if (G.snaps.length > 30) G.snaps.shift();
+      if (!G.world) return;
+      const received = performance.now();
+      const newTracks = new Map();
+      for (const p of s.p) newTracks.set(p[0], WinterMotion.updateRemote(G.tracks.get(p[0]), p, received, blocked));
+      G.tracks = newTracks;
+      G.snaps.push(s); if (G.snaps.length > 2) G.snaps.shift();
       G.snowmen = s.sm || {};
       G.my = s.my || G.my; G.traps = s.tr || [];
       const st = getState(); const meId = st.user && st.user.id;
       onBattleSnap(s, meId);
       const mine = s.p.find(p => p[0] === meId);
       if (mine && G.me) {
+        if (mine[9] & FL.slide) G.ackSlide = true;
+        else if (G.ackSlide) { G.slideUntil = 0; G.ackSlide = false; }
         // 예측 위치와 서버 위치 차이가 크면 맞춤 (벽에 막혔거나 순간이동)
         const dx = mine[1] - G.me.x, dy = mine[2] - G.me.y, d = Math.hypot(dx, dy);
         if (d > 40) { G.me.x = mine[1]; G.me.y = mine[2]; }
@@ -63,11 +70,14 @@
 
   function onWorld(w) {
     G.world = w; G.colors = w.colors || {}; G.speed = w.speed || 80; G.me = null; G.snaps = [];
+    G.tracks.clear();
+    G.ackSlide = false; G.slideUntil = 0; G.slideDir = null;
     resize();
     G.solid = w.solid; G.bushMap = w.bush;
     G.ground = Art.renderGround(w);
-    if (w.photo) PhotoArt.paint(G.ground, w.photo, T);
+    G.lightMap = WinterLight.materials(w);
     G.mini = buildMini(w);
+    document.getElementById('hud-minimap').style.setProperty('--map-ratio', `${w.w} / ${w.h}`);
     G.objects = w.objects.map(o => ({ ...o, wx: o.x * T, wy: o.y * T }));
     G.trees = G.objects.filter(o => o.t === 'tree' || o.t === 'bigtree' || o.t === 'cabin');
     G.roofs = G.objects.filter(o => o.t === 'hqroof');
@@ -144,14 +154,16 @@
     const row = ballRow(G.ballSel); G.cdUntil = t + (Number(row && row.cooldown) || 0.45) * 1000;
     G.me.dir = Math.abs(aim.dx) > Math.abs(aim.dy) ? (aim.dx < 0 ? 2 : 3) : (aim.dy < 0 ? 1 : 0);
     if (window.Sfx) Sfx.play('throw');
-    G.socket.emit('game:act', { name: 'throw', ball: G.ballSel, dx: +aim.dx.toFixed(3), dy: +aim.dy.toFixed(3), dist: Math.round(clampRange(aim.dist)) }, (r) => {
+    G.socket.emit('game:act', { name: 'throw', ball: G.ballSel, dx: +aim.dx.toFixed(3), dy: +aim.dy.toFixed(3), strength: +throwStrength(aim).toFixed(3) }, (r) => {
       if (!r) return;
       if (!r.ok && r.cd) return;
       if (!r.ok) { G.cdUntil = 0; if (r.empty) selectBall('basic'); if (G.hooks.onMsg) G.hooks.onMsg(r.error, true); }
     });
   }
-  /** 던지는 거리: 최소~최대 사거리 */
-  function clampRange(d) { const c = (G.world && G.world.combat) || {}; const mx = c.range || 220, mn = Math.min(mx, c.minRange || 48); return Math.max(mn, Math.min(mx, Number(d) || mx)); }
+  function throwStrength(aim) {
+    const c = G.world.combat || {}, mx = c.range || 220, mn = Math.min(mx, c.minRange || 48);
+    return Math.max(0, Math.min(1, aim.strength ?? (((aim.dist || mx) - mn) / (mx - mn || 1))));
+  }
   /** 모아 던지기: 누르고 chargeSec 이 지난 뒤 떼는 순간 던짐 (너무 빨리 떼면 다 모인 순간 던짐) */
   function chargeSec() { return Math.max(0, Number((G.world.combat || {}).chargeSec) || 0); }
   function chargeStart() { if (!G.charge && battleOn()) G.charge = { t0: performance.now() }; }
@@ -224,9 +236,9 @@
       G.aimTouch = null; aimShow(null);
       if (e.type !== 'touchend') { G.charge = null; return; }
       if (a.left && d <= AIM_IN) { G.charge = null; if (G.hooks.onMsg) G.hooks.onMsg(a.ult ? '궁극기를 취소했어요' : '던지기를 취소했어요'); return; }
-      if (!a.left) {   // 탭
+      if (!a.left) {   // 조이스틱을 밀지 않은 탭은 일반 눈덩이를 발사하지 않음
         if (a.fromBtn) { G.charge = null; document.getElementById('btn-ult').click(); return; }
-        if (!a.ult) { const w = worldOf(a.x, a.y); chargeRelease(aimFrom(w.x, w.y)); } else G.charge = null;
+        G.charge = null;
         return;
       }
       if (aim) { if (a.ult) throwAt(aim, true); else chargeRelease(aim); } else G.charge = null;
@@ -239,7 +251,8 @@
     const dx = a.x - a.sx, dy = a.y - a.sy, d = Math.hypot(dx, dy);
     if (d <= AIM_IN) return null;
     const c = G.world.combat || {}, range = a.ult ? c.ultRange || 200 : c.range || 220, mn = a.ult ? 24 : Math.min(range, c.minRange || 48);
-    return { dx: dx / d, dy: dy / d, dist: mn + Math.min(1, (d - AIM_IN) / (AIM_R - AIM_IN)) * (range - mn) };
+    const strength = Math.min(1, (d - AIM_IN) / (AIM_R - AIM_IN));
+    return { dx: dx / d, dy: dy / d, strength, dist: a.ult ? mn + strength * (range - mn) : null };
   }
   function currentAim() {
     if (G.aimTouch) return touchAim();
@@ -248,12 +261,7 @@
   }
 
   // ---------------------------------------------------------- 충돌 (서버와 같은 규칙)
-  function solidPx(x, y) {
-    const w = G.world, tx = Math.floor(x / T), ty = Math.floor(y / T);
-    if (tx < 0 || ty < 0 || tx >= w.w || ty >= w.h) return true;
-    return G.solid.charCodeAt(ty * w.w + tx) === 49;
-  }
-  const blocked = (x, y) => solidPx(x - 5, y - 3) || solidPx(x + 5, y - 3) || solidPx(x - 5, y) || solidPx(x + 5, y);
+  const blocked = (x, y) => WorldGen.feetBlocked(G.world, x, y);
   /** 준비 단계: 본부 밖으로 못 나감 (서버와 같은 규칙) */
   function feetInHQ(b, x, y) { return [[-5, -3], [5, -3], [-5, 0], [5, 0]].every(([ox, oy]) => WorldGen.inHQ(b, Math.floor((x + ox) / T), Math.floor((y + oy - 2) / T))); }
   function blockedMe(x, y, phase) {
@@ -266,6 +274,7 @@
   const KEYMAP = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
   function active() { const st = G.getState && G.getState(); return st && st.screen === 'game' && G.world; }
   document.addEventListener('keydown', (e) => {
+    if (document.querySelector('#game-admin[open]')) return;
     if (!active() || document.activeElement.tagName === 'INPUT') return;
     if (KEYMAP[e.code]) { G.keys.add(e.code); e.preventDefault(); }
     if (e.code === 'KeyM') toggleBigMap();
@@ -290,10 +299,11 @@
     const ph = st.room.game && st.room.game.phase;
     if (ph !== 'gather' && ph !== 'battle') { if (G.hooks.onMsg) G.hooks.onMsg('태클은 채집·전투 시간에만 할 수 있어요', true); return; }
     if (ph === 'battle' && meBlocked()) return;
-    const d = G.input.x || G.input.y ? { dx: G.input.x, dy: G.input.y } : faceDir();
+    const len = Math.hypot(G.input.x, G.input.y);
+    const d = len > .06 ? { dx: G.input.x / len, dy: G.input.y / len } : faceDir();
     G.socket.emit('game:act', { name: 'tackle', dx: +d.dx.toFixed(2), dy: +d.dy.toFixed(2) }, (r) => {
       if (r && !r.ok && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true);
-      else if (r && r.ok) { G.dig = null; G.slideUntil = performance.now() + 350; G.slideDir = d; }
+      else if (r && r.ok) { G.dig = null; G.slideUntil = performance.now() + (G.world.stamina?.slideSec || .35) * 1000; G.slideDir = d; }
     });
   }
   function placeTrap(id) {
@@ -310,7 +320,6 @@
     let run = G.shift && (G.keys.size > 0);
     if (G.joy && G.joy.active) { x = G.joy.x; y = G.joy.y; run = !!G.joy.run; }
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
-    if (G.my && G.my.st <= 0) run = false;
     G.input.x = x; G.input.y = y; G.run = run && !!(x || y);
     if ((x || y) && G.dig) G.dig = null;
     const now = performance.now();
@@ -324,7 +333,7 @@
   // 모바일 조이스틱: 화면 왼쪽(60%) 아무 곳이나 누르면 그 자리에 생기고, 손가락이 멀어지면 따라옴
   const joyEl = document.getElementById('joystick'), knob = document.getElementById('joy-knob');
   if (joyEl) {
-    const R = 60, M = R * 0.8;
+    const R = 60, M = R * 0.84, sprintAt = R * 0.98;
     const isUi = (el) => el && el.closest && el.closest('button, input, .glass, .modal, .hud-act, a');
     const place = (x, y) => { joyEl.style.left = (x - R) + 'px'; joyEl.style.top = (y - R) + 'px'; joyEl.style.bottom = 'auto'; };
     const start = (e) => {
@@ -340,13 +349,12 @@
       const list = e.changedTouches ? [...e.changedTouches] : [e];
       const t = list.find(t => t.identifier === G.joy.id) || (e.changedTouches ? null : e); if (!t) return;
       let dx = t.clientX - G.joy.cx, dy = t.clientY - G.joy.cy; let d = Math.hypot(dx, dy);
-      if (d > M) {   // 손가락이 원 밖으로 나가면 조이스틱 중심이 따라감
-        G.joy.cx += dx / d * (d - M); G.joy.cy += dy / d * (d - M); place(G.joy.cx, G.joy.cy);
-        dx = t.clientX - G.joy.cx; dy = t.clientY - G.joy.cy; d = M;
+      if (d > R + 4) {
+        G.joy.cx += dx / d * (d - R - 4); G.joy.cy += dy / d * (d - R - 4); place(G.joy.cx, G.joy.cy);
+        dx = t.clientX - G.joy.cx; dy = t.clientY - G.joy.cy; d = R + 4;
       }
-      G.joy.x = d < 6 ? 0 : dx / M; G.joy.y = d < 6 ? 0 : dy / M;
-      // 끝까지 끌면(원 가장자리) 달리기: 링 색이 바뀜
-      G.joy.run = d >= M * 0.92;
+      G.joy.x = d < 6 ? 0 : dx / Math.max(M, d); G.joy.y = d < 6 ? 0 : dy / Math.max(M, d);
+      G.joy.run = d >= sprintAt - (G.joy.run ? 4 : 0);
       joyEl.classList.toggle('run', G.joy.run);
       knob.style.transform = `translate(${dx}px, ${dy}px)`; e.preventDefault();
     };
@@ -426,7 +434,7 @@
   // ---------------------------------------------------------- 미니맵
   function buildMini(w) {
     const c = Art.mk(w.w, w.h), x = c.getContext('2d'), img = x.createImageData(w.w, w.h);
-    const col = { s: [236, 243, 251], g: [205, 222, 214], d: [196, 208, 228], i: [140, 196, 230], p: [150, 158, 180], b: [255, 255, 255] };
+    const col = { s: [212, 228, 242], g: [157, 190, 188], d: [181, 151, 130], c: [213, 165, 112], i: [140, 196, 230], h: [166, 131, 103], b: [243, 222, 211] };
     for (let i = 0; i < w.w * w.h; i++) {
       let c3 = col[w.ground[i]] || col.s;
       if (w.bush[i] === '1') c3 = [96, 160, 110];
@@ -443,23 +451,21 @@
     const box = document.getElementById('hud-minimap'), big = box.classList.contains('big');
     const w = G.world, W = box.clientWidth, Hh = box.clientHeight;
     if (mm.width !== W * 2 || mm.height !== Hh * 2) { mm.width = W * 2; mm.height = Hh * 2; }
-    const s = Math.min(mm.width / w.w, mm.height / w.h);
-    const ox = (mm.width - w.w * s) / 2, oy = (mm.height - w.h * s) / 2;
+    const sx = mm.width / w.w, sy = mm.height / w.h;
     mmc.imageSmoothingEnabled = false;
-    mmc.fillStyle = '#0d1630'; mmc.fillRect(0, 0, mm.width, mm.height);
-    mmc.drawImage(G.mini, ox, oy, w.w * s, w.h * s);
+    mmc.drawImage(G.mini, 0, 0, mm.width, mm.height);
     // 기지 이름 + 눈사람 HP
     w.bases.forEach(b => {
-      const x = ox + b.x * s, y = oy + b.y * s;
+      const x = b.x * sx, y = b.y * sy;
       mmc.fillStyle = b.color; mmc.strokeStyle = '#1b1530'; mmc.lineWidth = 2;
       mmc.beginPath(); mmc.rect(x - 7, y - 7, 14, 12); mmc.fill(); mmc.stroke();
       if (big) { mmc.font = 'bold 22px sans-serif'; mmc.textAlign = 'center'; mmc.fillStyle = '#fff'; mmc.strokeText(b.name || '', x, y - 14); mmc.fillText(b.name || '', x, y - 14); }
     });
     // 화면 범위
     mmc.strokeStyle = 'rgba(255,255,255,.8)'; mmc.lineWidth = 2;
-    mmc.strokeRect(ox + G.cam.x / T * s, oy + G.cam.y / T * s, view.width / T * s, view.height / T * s);
+    mmc.strokeRect(G.cam.x / T * sx, G.cam.y / T * sy, view.width / T * sx, view.height / T * sy);
     people.forEach(p => {
-      const x = ox + p.x / T * s, y = oy + p.y / T * s, me = p.me;
+      const x = p.x / T * sx, y = p.y / T * sy, me = p.me;
       mmc.fillStyle = p.color; mmc.strokeStyle = me ? '#fff' : '#1b1530'; mmc.lineWidth = me ? 3 : 2;
       mmc.beginPath(); mmc.arc(x, y, me ? 6 : 5, 0, 7); mmc.fill(); mmc.stroke();
     });
@@ -475,16 +481,11 @@
   }
 
   // ---------------------------------------------------------- 보간
-  function interpolated() {
-    const rt = Date.now() - 140, s = G.snaps;
-    if (!s.length) return [];
-    let a = s[0], b = s[s.length - 1];
-    for (let i = s.length - 1; i > 0; i--) if (s[i - 1].t <= rt) { a = s[i - 1]; b = s[i]; break; }
-    const k = b.t === a.t ? 1 : Math.max(0, Math.min(1, (rt - a.t) / (b.t - a.t)));
-    const amap = new Map(a.p.map(p => [p[0], p]));
-    return b.p.map(pb => {
-      const pa = amap.get(pb[0]) || pb;
-      return { id: pb[0], x: pa[1] + (pb[1] - pa[1]) * k, y: pa[2] + (pb[2] - pa[2]) * k, dir: pb[3], moving: !!pb[4], bush: !!pb[5], dig: !!pb[6], lv: pb[7] || 1, sg: pb[8] || 4, fl: pb[9] || 0, hp: pb[10] ?? 100 };
+  function visiblePlayers(now, snap) {
+    return (snap?.p || []).map(p => {
+      const track = G.tracks.get(p[0]);
+      const pos = track ? WinterMotion.remoteAt(track, now, blocked) : { x: p[1], y: p[2] };
+      return { id: p[0], ...pos, dir: p[3], moving: !!p[4], bush: !!p[5], dig: !!p[6], lv: p[7] || 1, sg: p[8] || 4, fl: p[9] || 0, hp: p[10] ?? 100, hpValue: p[13] };
     });
   }
 
@@ -495,7 +496,6 @@
     cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr);
     // 화면에 가로 약 420px(=타일 26칸) 정도 보이도록 정수 배율
     G.zoom = Math.max(2, Math.round(Math.min(W / 420, Hh / 250)));
-    if (G.world?.photo) G.zoom = 2;
     view.width = Math.ceil(W / G.zoom); view.height = Math.ceil(Hh / G.zoom);
   }
   window.addEventListener('resize', resize); resize();
@@ -507,7 +507,6 @@
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (!active() || !view.width || !view.height || !cv.width) return;
-    if (G.hitStop && now < G.hitStop) return;   // 타격 정지: 맞는 순간 아주 잠깐 화면이 멈춤
     const st = G.getState(), meId = st.user && st.user.id, isSpec = st.role === 'spectator';
     const phase = st.room && st.room.game && st.room.game.phase;
     const canMove = !isSpec && (phase === 'gather' || phase === 'prepare' || phase === 'battle');
@@ -518,13 +517,13 @@
     const myFl = mineRow ? mineRow[9] || 0 : 0;
     G.meDown = !!(myFl & (FL.down | FL.stuck)); if (G.my) G.my.down = G.meDown;
     const sliding = (G.slideUntil && now < G.slideUntil) || (myFl & FL.slide);
-    if (G.me && canMove && sliding && G.slideDir && !G.meDown) {
-      const sp = 48 / 0.35, vx = G.slideDir.dx * sp * dt, vy = G.slideDir.dy * sp * dt;
-      if (!blocked(G.me.x + vx, G.me.y)) G.me.x += vx;
-      if (!blocked(G.me.x, G.me.y + vy)) G.me.y += vy;
+    if (G.me && canMove && sliding && G.slideDir && !G.meDown && !G.meStun) {
+      const sp = (G.world.stamina?.slideDist || 48) / (G.world.stamina?.slideSec || .35), vx = G.slideDir.dx * sp * dt, vy = G.slideDir.dy * sp * dt;
+      if (!blocked(G.me.x + vx, G.me.y + vy)) { G.me.x += vx; G.me.y += vy; }
       G.me.moving = true;
     } else if (G.me && canMove && (G.input.x || G.input.y) && !G.meDown && !(phase === 'battle' && meBlocked())) {
-      const mul = G.my && G.my.mul ? G.my.mul : 1;
+      const sprint = G.world.stamina?.runMult || 1.5;
+      const mul = (G.my?.mul || 1) / (G.my?.run ? sprint : 1) * (G.run ? sprint : 1);
       const spd = G.speed * mul;
       const vx = G.input.x * spd * dt, vy = G.input.y * spd * dt;
       if (!blockedMe(G.me.x + vx, G.me.y, phase)) G.me.x += vx;
@@ -533,7 +532,7 @@
       G.me.moving = true;
     } else if (G.me) G.me.moving = false;
 
-    const people = interpolated();
+    const people = visiblePlayers(now, lastSnap);
     if (phase === 'battle') { const mine = G.snaps.length && G.snaps[G.snaps.length - 1].p.find(q => q[0] === meId); G.meStun = !!(mine && (mine[9] & FL.stun)); } else G.meStun = false;
     const nameOf = {}, outfits = {};
     (st.room ? st.room.players : []).forEach(p => { nameOf[p.userId] = p.username; outfits[p.userId] = p.outfit; });
@@ -555,11 +554,6 @@
 
     // 바닥
     vctx.imageSmoothingEnabled = false;
-    vctx.fillStyle = '#dbe6f3'; vctx.fillRect(0, 0, VW, VH);
-    vctx.drawImage(G.ground, cx, cy, VW, VH, 0, 0, VW, VH);
-    drawMarks(cx, cy, now);
-    drawSteps(people, cx, cy, now, meId);
-    drawTraps(cx, cy, now);
 
     // 화면 안 오브젝트 + 사람을 y 순서로
     const t = now / 1000;
@@ -568,8 +562,8 @@
     for (let r = r0; r <= r1; r++) for (const o of G.rows[r]) {
       if (o.wx < cx - 130 || o.wx > cx + VW + 130) continue;
       if (o.t === 'snowman') o.melt = 1 - (G.snowmen[o.team] ?? smMax()) / smMax();
-      const foot = (o.t === 'cabin' || o.t === 'bigtree') ? 32 : T;
-      draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o });
+      const foot = o.t === 'tree' || o.t === 'fenceH' ? 9 : (o.t === 'cabin' || o.t === 'bigtree') ? 32 : T;
+      draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o, sp: Art.objectSprite(o, t) });
     }
     const ppl = people.filter(p => p.x > cx - 20 && p.x < cx + VW + 20 && p.y > cy - 10 && p.y < cy + VH + 40);
     ppl.forEach(p => draw.push({ y: p.y, p }));
@@ -578,14 +572,39 @@
     G.night = night;
     const lights = [];
     const sun = night ? null : daylight(st.room?.game, st.clockSkew || 0);
-    if (sun) castShadows(draw, cx, cy, t, sun, w.photo, meId, people, outfits);
+    const myPos = people.find(p => p.id === meId) || target;
+    const roofs = G.roofs.filter(o => o.wx - 4 < cx + VW && o.wx + 180 > cx && o.wy - 30 < cy + VH && o.wy + 122 > cy);
+    for (const o of roofs) {
+      const base = w.bases.find(b => b.id === o.hq);
+      o.open = myPos && base && WorldGen.inHQ(base, Math.floor(myPos.x / T), Math.floor((myPos.y - 2) / T));
+    }
+    const addLights = (o, sp) => {
+      if (sp?.lights) for (const [x, y, color, r] of sp.lights) lights.push([o.wx + sp.dx - cx + x, o.wy + sp.dy - cy + y, color, r]);
+    };
+    for (const { o, sp } of draw) if (o) addLights(o, sp);
+    for (const o of roofs) if (!o.open) addLights(o, Art.objectSprite(o, t));
+    fit(shadowCv, VW, VH); sctx.clearRect(0, 0, VW, VH);
+    if (sun) castShadows(draw, roofs, cx, cy, t, sun, outfits);
+    fit(terrainCv, VW, VH);
+    terrainCtx.imageSmoothingEnabled = false;
+    terrainCtx.fillStyle = '#9fb3cc'; terrainCtx.fillRect(0, 0, VW, VH);
+    terrainCtx.drawImage(G.ground, cx, cy, VW, VH, 0, 0, VW, VH);
+    if (worldShader === undefined) worldShader = WinterLight.make();
+    G.shaderActive = !!sun && !!worldShader?.(vctx, terrainCv, shadowCv, G.lightMap, cx, cy, sun, reduceMotion.matches ? 0 : t);
+    if (!G.shaderActive) { vctx.drawImage(terrainCv, 0, 0); if (sun) dayGrade(VW, VH, sun, cx, cy); }
+    if (sun) { vctx.globalAlpha = 0.42 - sun.elevation * .08; vctx.drawImage(shadowCv, 0, 0); vctx.globalAlpha = 1; }
+    WinterLight.reflections(vctx, w, lights, cx, cy, VW, VH, night, t);
+    drawMarks(cx, cy, now);
+    drawSteps(people, cx, cy, now, meId);
+    drawTraps(cx, cy, now);
 
     // 나무 뒤에 있는 사람 → 그 나무를 반투명하게
     const behind = new Set();
     ppl.forEach(p => {
       for (const o of draw) {
         if (!o.o || (o.o.t !== 'tree' && o.o.t !== 'bigtree' && o.o.t !== 'cabin')) continue;
-        const sp = Art.objectSprite(o.o, t); const x0 = o.o.wx + sp.dx - cx, y0 = o.o.wy + sp.dy - cy;
+        const sp = o.sp; if (!sp) continue;
+        const x0 = o.o.wx + sp.dx - cx, y0 = o.o.wy + sp.dy - cy;
         const px = p.x - cx, py = p.y - cy;
         if (p.y < o.y && px > x0 + 2 && px < x0 + sp.img.width - 2 && py - 10 > y0 && py - 20 < y0 + sp.img.height - 8) behind.add(o.o);
       }
@@ -593,13 +612,14 @@
 
     for (const d of draw) {
       if (d.o) {
-        const o = d.o, sp = Art.objectSprite(o, t); if (!sp) continue;
+        const o = d.o, sp = d.sp; if (!sp) continue;
         const x = o.wx + sp.dx - cx, y = o.wy + sp.dy - cy;
         if (sp.shadow && (night || !sp.cast)) Art.shadowBlob(vctx, x + sp.shadow[0], y + sp.shadow[1], sp.shadow[2], sp.shadow[3]);
-        if (night && sp.lights) for (const L of sp.lights) lights.push([x + L[0], y + L[1], L[2], L[3]]);
+        if (sp.cast && (o.t === 'tree' || o.t === 'lamp' || o.t === 'fenceH' || o.t === 'fenceV')) Art.shadowBlob(vctx, o.wx + 8 - cx, d.y - cy, o.t === 'fenceH' ? 9 : 6, 3, .19);
         const shk = o.t === 'pile' && o.full && (o.digging || (o.shakeT && now - o.shakeT < 300)) ? Math.round(Math.sin(now / 35)) : 0;
-        if (behind.has(o)) { vctx.globalAlpha = 0.45; vctx.drawImage(sp.img, x, y); vctx.globalAlpha = 1; }
-        else vctx.drawImage(sp.img, x + shk, y);
+        const image = WinterLight.scenery(sp.img, o.wx, o.wy, sun);
+        if (behind.has(o)) { vctx.globalAlpha = 0.45; vctx.drawImage(image, x, y); vctx.globalAlpha = 1; }
+        else vctx.drawImage(image, x + shk, y);
         if (o.t === 'cabin') smoke(x + 54, y, t, o.x);
         if (o.t === 'snowman') hpBar(x + (sp.bar ? sp.bar[0] : 10), y + (sp.bar ? sp.bar[1] : -4), (G.snowmen[o.team] ?? smMax()) / smMax(), o.color);
       } else {
@@ -627,17 +647,15 @@
       }
     }
     // 본부 지붕: 내가 그 본부 안에 있으면 지붕을 걷어서 안이 보이게
-    const meP = people.find(q => q.me) || target;
-    for (const o of G.roofs) {
+    for (const o of roofs) {
       const sp = Art.objectSprite(o, t); const x = o.wx + sp.dx - cx, y = o.wy + sp.dy - cy;
       if (x > VW || y > VH || x + sp.img.width < 0 || y + sp.img.height < 0) continue;
-      const base = w.bases.find(b => b.id === o.hq);
-      const inside = meP && base && WorldGen.inHQ(base, Math.floor(meP.x / T), Math.floor((meP.y - 2) / T));
+      const inside = o.open;
       const k = o._a == null ? (o._a = inside ? 0 : 1) : (o._a += ((inside ? 0 : 1) - o._a) * Math.min(1, dt * 8));
       if (k < 0.03) continue;
-      vctx.globalAlpha = k; vctx.drawImage(sp.img, x, y); vctx.globalAlpha = 1;
+      Art.shadowBlob(vctx, x + sp.img.width / 2, y + sp.img.height - 3, sp.img.width / 2, 7, .22 * k);
+      vctx.globalAlpha = k; vctx.drawImage(WinterLight.scenery(sp.img, o.wx, o.wy, sun), x, y); vctx.globalAlpha = 1;
       if (k > 0.5) smoke(x + 146, y + 2, t, o.x);
-      if (night && sp.lights && k > 0.5) for (const L of sp.lights) lights.push([x + L[0], y + L[1], L[2], L[3]]);
     }
     // 눈덩이 + 맞은 효과
     drawBalls(cx, cy, now, t);
@@ -670,18 +688,17 @@
     ppl.forEach(p => {
       if (p.fl & FL.dead) return;
       const x = Math.round(p.x - cx), y = Math.round(p.y - cy - 30);
-      if (phase === 'battle') { playerHp(x, y + 3, p.hp / 100, p.color); if (p.me) tags.push({ x: x + 12, y: y + 4, name: String(Math.max(0, Math.round(p.hp / 100 * ((G.world.combat || {}).hp || 100)))), me: true, color: '#ffffff', small: true }); }
+      if (phase === 'battle') { playerHp(x, y + 3, p.hp / 100, p.color); tags.push({ x: x + 14, y: y + 4, name: String(Math.max(0, p.hpValue ?? Math.round((p.hp ?? 100) / 100 * (G.world.combat?.hp || 100)))), color: '#ffffff', small: true }); }
       if (p.fl & FL.loot && !p.me) { vctx.fillStyle = '#ffe37a'; for (let i = 0; i < 3; i++) if (Math.floor(t * 4) % 3 >= i) vctx.fillRect(x - 4 + i * 3, y - 14, 2, 2); }
       tags.push({ x, y, name: p.name || '?', me: !!p.me, color: p.color });
     });
 
     // 아침/밤 조명
     if (night) {
-      for (const [x, y, r] of w.photo?.lights || []) lights.push([x * T - cx, y * T - cy, '#ffc785', r * T]);
       ppl.forEach(p => { if (!(p.fl & FL.dead) && (p.me || allyOf(p.id) || isSpec)) lights.push([p.x - cx, p.y - cy - 10, p.me ? '#dfe8ff' : '#b9c8ff', p.me ? 58 : 40]); });
       (G.fxLights || []).forEach(L => lights.push([L[0] - cx, L[1] - cy, L[2], L[3]]));
       nightLight(lights, VW, VH, t);
-    } else dayGrade(VW, VH, sun, cx, cy);
+    } else localDayLights(lights, VW, VH, sun.dusk);
     G.fxLights = [];
 
     // 눈 내림 + 은은한 겨울 색조
@@ -712,34 +729,26 @@
   // ---------------------------------------------------------- 7단계: 그림자 · 밤 조명
   const shadowCv = Art.mk(4, 4), sctx = shadowCv.getContext('2d');
   const lightCv = Art.mk(4, 4), lctx = lightCv.getContext('2d');
+  const terrainCv = Art.mk(4, 4), terrainCtx = terrainCv.getContext('2d', { alpha: false });
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let worldShader;
   function fit(c, w, h) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
   function daylight(game, skew) {
     const p = game?.sunriseAt ? Math.max(0, Math.min(1, (Date.now() + skew - game.sunriseAt) / (game.sunSpan || 300000))) : 0.35;
     const elevation = Math.sin(Math.PI * (0.08 + p * 0.84));
     const angle = 0.48 + p * (Math.PI - 0.96), stretch = 0.34 + (1 - elevation) * 1.55;
-    return { x: Math.cos(angle) * stretch, y: Math.sin(angle) * stretch * 0.64, elevation };
+    return { x: Math.cos(angle) * stretch, y: Math.sin(angle) * stretch * 0.64, elevation, dusk: .24 + .76 * p * p };
   }
-  function castShadows(draw, cx, cy, t, sun, photo, meId, people, outfits) {
-    fit(shadowCv, view.width, view.height); sctx.clearRect(0, 0, shadowCv.width, shadowCv.height);
-    const fir = PhotoArt.fir(0);
-    if (fir && photo) for (const [tx, ty, rx, ht] of photo.shadows) {
-      const x = tx * T - cx, y = ty * T - cy, h = ht * T;
-      if (x < -h - 90 || y < -h - 90 || x > view.width + h + 90 || y > view.height + 30) continue;
-      sctx.save(); sctx.translate(x, y); sctx.scale(rx * 2 * T / fir.width, h / fir.height);
-      Art.castShadow(sctx, fir, -fir.width / 2, 0, fir.height, sun.x * h / fir.height * fir.width / (rx * 2 * T), sun.y, 0.66);
-      sctx.restore();
-    }
-    const me = people.find(p => p.id === meId);
-    for (const o of G.roofs) {
-      const b = G.world.bases.find(b => b.id === o.hq);
-      if (me && b && WorldGen.inHQ(b, Math.floor(me.x / T), Math.floor((me.y - 2) / T))) continue;
+  function castShadows(draw, roofs, cx, cy, t, sun, outfits) {
+    for (const o of roofs) {
+      if (o.open) continue;
       const sp = Art.objectSprite(o, t), x = o.wx + sp.dx - cx, y = o.wy + sp.dy - cy;
       if (x < -320 || x > view.width + 200 || y < -270 || y > view.height + 100) continue;
       Art.castShadow(sctx, sp.img, x, y + sp.img.height, sp.img.height, sun.x, sun.y, 1);
     }
     for (const d of draw) {
       if (d.o) {
-        const sp = Art.objectSprite(d.o, t); if (!sp || !sp.cast) continue;
+        const sp = d.sp; if (!sp || !sp.cast) continue;
         const x0 = d.o.wx + sp.dx - cx, y0 = d.o.wy + sp.dy - cy;
         Art.castShadow(sctx, sp.img, x0, y0 + sp.cast, sp.cast, sun.x, sun.y, 1);
       } else {
@@ -749,7 +758,15 @@
         Art.castShadow(sctx, img, X, Y + fr, fr, sun.x, sun.y, 1);
       }
     }
-    vctx.globalAlpha = 0.42 - sun.elevation * 0.08; vctx.drawImage(shadowCv, 0, 0); vctx.globalAlpha = 1;
+  }
+  function localDayLights(lights, width, height, dusk) {
+    vctx.save(); vctx.globalCompositeOperation = 'screen';
+    for (const [x, y, color, r] of lights) {
+      if (x < -r || y < -r || x > width + r || y > height + r) continue;
+      vctx.globalAlpha = .20 + dusk * .15;
+      vctx.drawImage(Art.lightSprite(color, r), x - r, y - r, r * 2, r * 2);
+    }
+    vctx.restore();
   }
   /** 밤: 어두운 남색을 곱하고 가로등·창문·내 주변만 따뜻하게 밝힘 */
   function nightLight(lights, VW, VH, t) {
@@ -1003,7 +1020,7 @@
   }
   function drawBalls(cx, cy, now, t) {
     for (const b of G.balls) {
-      const el = Math.min((now - b.t0) / 1000, 0.25), mv = Math.min(b.left, b.sp * el);
+      const el = Math.min((now - b.t0) / 1000, 0.075), mv = Math.min(b.left, b.sp * el);
       const x = b.x + b.dx * mv - cx, y = b.y + b.dy * mv - cy;
       const img = Art.ball(b.type), n = b.type === 'ult' ? 12 : 8;
       // 떨어질 자리 그림자 (보고 피할 수 있게)
@@ -1061,7 +1078,8 @@
   function drawAim(cx, cy, t) {
     const a = currentAim(); if (!a) return;
     const c = G.world.combat || {}, ult = G.aimTouch ? G.aimTouch.ult : G.ultMode;
-    const len = ult ? Math.min(c.ultRange || 200, a.dist) : clampRange(a.dist);
+    const max = c.range || 220;
+    const len = ult ? Math.min(c.ultRange || 200, a.dist || c.ultRange || 200) : WinterMotion.throwProfile(throwStrength(a), Math.min(max, c.minRange || 48), max, 1).range;
     const x0 = G.me.x - cx, y0 = G.me.y - 9 - cy;
     vctx.fillStyle = ult ? 'rgba(40,60,110,.85)' : 'rgba(20,14,30,.8)';
     for (let d = 10 + (t * 30) % 8; d < len; d += 8) vctx.fillRect(Math.round(x0 + a.dx * d), Math.round(y0 + a.dy * d), 2, 2);
@@ -1086,8 +1104,8 @@
       burst(f.x, f.y + 10, f.b === 'ult' ? 22 : 12, col, f.b === 'ult' ? 1.5 : 1, 1);
       G.marks.push({ x: f.x, y: f.y + 11, r: f.b === 'ult' ? 9 : 5, c: col, t0: rt, s: Math.random() * 99 });
       if (f.d) G.dmgPops.push({ x: f.x + (Math.random() * 8 - 4), y: f.y - 6, d: f.d, t0: rt, mine: f.by === meId, me: f.v === meId });
-      if (f.by === meId && f.v !== meId) { kick(1.6, 120); G.hitStop = rt + 55; }
-      if (f.v === meId) { kick(3.2, 260); G.hitStop = rt + 80; }
+      if (f.by === meId && f.v !== meId) kick(1.2, 105);
+      if (f.v === meId) kick(2.3, 160);
       G.fxLights.push([f.x, f.y, '#ffffff', 26]);
     } else if (f.k === 'splat') {
       burst(f.x, f.y, f.b === 'ult' ? 16 : 6, col, 0.7, 0.6);

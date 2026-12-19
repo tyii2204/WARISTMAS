@@ -30,16 +30,11 @@ button, input, select { font-family: inherit; font-size: inherit; color: inherit
 .spacer { flex: 1; }
 
 #bg { position: fixed; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; z-index: 0; }
-.winter-backdrop {
-  background: linear-gradient(90deg, #0c173b45, transparent 46%), linear-gradient(0deg, #101a3ba8, transparent 42%), #27385c url('/art/winter-home.webp') 54% 52% / cover no-repeat;
-}
-#screen-main .main-center { margin: auto auto auto clamp(20px, 8vw, 145px); }
+#screen-main .main-center { margin: auto; }
+.scene-motion { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); font-size: 12px; min-height: 36px; }
+@media (prefers-reduced-motion: reduce) { .scene-motion { display: none; } }
 #screen-main #btn-login { background: #142442bf; }
 #screen-main #btn-login:hover { background: #253b62; }
-@media (max-width: 640px) {
-  #screen-main .main-center { margin: auto; }
-  .winter-backdrop { background-position: center, center, 58% center; }
-}
 #app { position: fixed; inset: 0; z-index: 1; }
 
 /* ---------- 유리(블러) 패널 ---------- */
@@ -166,7 +161,7 @@ button, input, select { font-family: inherit; font-size: inherit; color: inherit
 .hud-team .ht-bar { height: 5px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; margin-top: 3px; }
 .hud-team .ht-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #4ee07a, #2fa04a); }
 .hud-team .ht-off { color: #ff9c95; font-size: 11px; }
-.hud-minimap { position: absolute; top: 12px; right: 12px; width: 168px; height: 126px; border-radius: 10px; overflow: hidden; cursor: pointer; z-index: 5; transition: all .2s; padding: 0; }
+.hud-minimap { position: absolute; top: 12px; right: 12px; width: 168px; height: 126px; border-radius: 10px; overflow: hidden; cursor: pointer; z-index: 5; padding: 0; }
 .hud-minimap canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
 .hud-minimap.big { width: min(86vw, 133vh); height: min(64.5vw, 80vh); top: 50%; right: 50%; transform: translate(50%, -50%); z-index: 30; }
 .hud-minimap .mm-label { position: absolute; bottom: 6px; left: 8px; font-size: 11px; color: var(--muted); }
@@ -234,14 +229,14 @@ button, input, select { font-family: inherit; font-size: inherit; color: inherit
 .joy-knob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.55); box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 @media (pointer: coarse) { .joystick { display: block; } .game-chat { display: none; } }
 .main-char { display: flex; align-items: center; gap: 14px; padding: 10px 16px; margin-top: 14px; }
-.main-char canvas { width: 96px; height: 88px; image-rendering: pixelated; border-radius: 8px; background: #111e40 url('/art/winter-grove.webp') 62% 47% / auto 205%; }
+.main-char canvas { width: 96px; height: 88px; image-rendering: pixelated; border-radius: 8px; background: linear-gradient(#253857, #617990); }
 .mc-info { display: grid; gap: 4px; text-align: left; }
 .avatar-dialog { color: #f3f7ff; color-scheme: dark; background: #152442; border: 1px solid #8198bd; border-radius: 16px; padding: clamp(14px, 4vw, 24px); width: min(480px, calc(100% - 22px)); max-height: calc(100% - 22px); overflow: auto; overscroll-behavior: contain; box-shadow: 0 18px 60px #081229b0; }
 .avatar-dialog::backdrop { background: #090f23a6; backdrop-filter: blur(4px); }
 .avatar-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .avatar-dialog h2 { margin: 0; font-size: 20px; }
 .avatar-editor { display: grid; grid-template-columns: minmax(90px, .7fr) 1fr; gap: clamp(10px, 4vw, 20px); }
-.avatar-stage { display: grid; align-items: end; justify-items: center; padding: 8px; gap: 5px; border-radius: 10px; background: linear-gradient(#11193559, #10192a8c), url('/art/winter-grove.webp') 67% 61% / auto 210%; }
+.avatar-stage { display: grid; align-items: end; justify-items: center; padding: 8px; gap: 5px; border-radius: 10px; background: radial-gradient(ellipse at 50% 80%, #57778c, #172845 77%); }
 .avatar-stage canvas { width: min(100%, 144px); height: auto; image-rendering: pixelated; align-self: center; }
 .avatar-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .avatar-fields label { display: grid; align-content: start; gap: 4px; font-size: 13px; }
@@ -485,10 +480,6 @@ body[data-screen="lobby"] #bg { filter: blur(6px) brightness(.55) saturate(.85);
 /* ---------- 메인 간판 로고 ---------- */
 .logo-sign { margin: 0; line-height: 0; }
 .logo-sign canvas { width: min(92vw, 520px); height: auto; aspect-ratio: 232 / 92; image-rendering: pixelated; filter: drop-shadow(0 8px 0 rgba(0,0,0,.35)); }
-@media (max-width: 640px) and (min-height: 570px) and (orientation: portrait) {
-  #screen-main .main-center { height: 87%; gap: 10px; }
-  #screen-main .main-buttons { margin-top: auto; }
-}
 @keyframes signSway { 50% { transform: rotate(.6deg); } }
 @media (max-height: 500px) { .logo-sign canvas { width: auto; height: min(30vh, 120px); } #screen-main .main-center { gap: 8px; } #screen-main { overflow-y: auto; } #screen-main .main-char { margin-top: 4px; padding: 6px 12px; } #screen-main .main-char canvas { width: 90px; height: 66px; } #screen-main .btn-xl { padding: 11px 0; } }
 
@@ -503,6 +494,27 @@ body[data-phase=battle] .me-sta { bottom: calc(max(12px, env(safe-area-inset-bot
 .me-sta.run .me-sta-bar { box-shadow: 0 0 6px #ffd166; }
 .me-wt { padding-left: 6px; border-left: 1px solid var(--glass-border); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .me-wt b { font-weight: normal; }
+
+#screen-game .hud-minimap:not(.big) { width: min(198px, 22vw); height: auto; aspect-ratio: var(--map-ratio, 4 / 3); }
+#screen-game .hud-minimap.big { width: min(86vw, 92vh); height: auto; aspect-ratio: var(--map-ratio, 4 / 3); }
+#screen-game .hud-minimap:focus-visible, #btn-game-admin:focus-visible, #btn-bag:focus-visible { outline: 2px solid #ffe09c; outline-offset: 3px; }
+#screen-game #btn-game-admin { padding: 5px 8px; min-height: 32px; white-space: nowrap; font-size: 12px; }
+.game-admin a { display: inline-flex; align-items: center; margin: 4px 0; text-decoration: none; }
+.game-admin p { margin-top: 10px; word-break: keep-all; line-height: 1.7; }
+#screen-game .bag-slot { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; align-self: stretch; }
+#screen-game .bag-slot #btn-bag { display: grid; place-content: center; width: 44px; height: 44px; color: inherit; padding: 0; }
+#screen-game .hud-bottom .bag-btn .bag-ico { position: static; width: 29px; height: 29px; }
+#screen-game .hud-bottom .bag-btn .bag-ring { inset: 0; border-radius: inherit; padding: 2px; background: conic-gradient(#fff var(--fill, 0deg), #ffffff29 0); mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+#btn-bag kbd { position: absolute; right: 3px; top: 2px; font-size: 9px; }
+#screen-game .bag-slot .me-wt { position: static; padding: 2px 0 0; border: 0; font-size: 10px; color: #f9f7ff; line-height: 1.25; text-shadow: 0 1px 2px #100b18; }
+#screen-game .bag-slot .me-wt[data-tier='heavy'], #screen-game .bag-slot .me-wt[data-tier='over'] { color: #ffd28a; }
+
+@media (max-width: 640px), (max-height: 470px) {
+  #screen-game .hud-minimap:not(.big) { width: clamp(96px, 15vw, 138px); height: auto; aspect-ratio: var(--map-ratio, 4 / 3); }
+  #screen-game .bag-slot #btn-bag { width: 36px; height: 36px; }
+  #screen-game .hud-bottom .bag-btn .bag-ico { width: 25px; height: 25px; }
+  #screen-game #hud-toolbar .slot[data-i='7'], #screen-game #hud-toolbar .slot[data-i='8'] { display: none; }
+}
 .wt-light { color: #9be8a8; } .wt-normal { color: #f3f6ff; } .wt-heavy { color: #ffc46b; } .wt-over { color: #ff7a6a; }
 
 /* ---------- 태클 · 덫 버튼 ---------- */
@@ -583,9 +595,9 @@ body[data-phase=battle] .me-sta { bottom: calc(max(12px, env(safe-area-inset-bot
   #screen-game .hud-top { top: max(6px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); padding: 4px 12px; gap: 10px; font-size: 12px; }
   #screen-game .hud-top .hud-timer { font-size: 17px; min-width: 54px; }
   #screen-game .hud-team { top: 6px; left: max(8px, env(safe-area-inset-left)); width: 150px; max-height: 38vh; padding: 6px 8px; font-size: 11px; gap: 4px; }
-  #screen-game .hud-minimap:not(.big) { top: 6px; right: max(8px, env(safe-area-inset-right)); width: 104px; height: 78px; }
+  #screen-game .hud-minimap:not(.big) { top: 6px; right: max(8px, env(safe-area-inset-right)); width: clamp(106px, 15vw, 138px); height: auto; }
   #screen-game .hud-minimap .mm-label { font-size: 9px; bottom: 2px; left: 4px; }
-  #screen-game .hud-menu { top: 90px; bottom: auto; right: max(8px, env(safe-area-inset-right)); padding: 5px 10px; font-size: 11px; }
+  #screen-game .hud-menu { top: auto; bottom: 76px; right: max(8px, env(safe-area-inset-right)); padding: 5px 10px; font-size: 11px; }
   #screen-game .hud-snow { top: 42px; padding: 4px 10px; flex-direction: row; left: 50%; right: auto; transform: translateX(-50%); }
   #screen-game .game-center { top: 44px; max-width: 46vw; padding: 6px 12px; gap: 4px; }
   #screen-game .game-center h3 { font-size: 16px; }
@@ -613,6 +625,12 @@ body[data-phase=battle] .me-sta { bottom: calc(max(12px, env(safe-area-inset-bot
   font-family: "Galmuri11 Bold", "Galmuri11", sans-serif; font-size: 30px; color: #fff3c4; letter-spacing: .02em; white-space: nowrap;
   text-shadow: 0 2px 0 #7a2a12, 2px 0 0 #7a2a12, -2px 0 0 #7a2a12, 0 -2px 0 #7a2a12, 0 6px 18px rgba(0,0,0,.45); }
 #streak-banner[data-lv="1"] { font-size: 24px; color: #ffffff; }
+
+#screen-game { --hud-clearance: 76px; }
+#screen-game .me-hp, #screen-game .me-sta { left: 50%; transform: translateX(-50%); bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--hud-clearance)); }
+body[data-phase=battle] #screen-game .me-sta { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--hud-clearance) + 28px); }
+@media (min-width: 641px) and (min-height: 501px) { #screen-game .kill-feed { top: 186px; } }
+@media (max-width: 640px), (max-height: 500px) { #screen-game { --hud-clearance: 56px; } }
 #streak-banner[data-lv="3"], #streak-banner[data-lv="4"], #streak-banner[data-lv="5"] { color: #ffd166; font-size: 36px; }
 #streak-banner.show { animation: streakPop 1.6s ease-out forwards; }
 @keyframes streakPop { 0% { opacity: 0; transform: translate(-50%, 0) scale(1.8); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; transform: translate(-50%, -6px) scale(1); } 100% { opacity: 0; transform: translate(-50%, -16px) scale(.95); } }

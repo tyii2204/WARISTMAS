@@ -36,7 +36,12 @@
     for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
       const tx = (x / T) | 0, ty = (y / T) | 0, t0 = g[ty * gw + tx];
       let c;
-      if (t0 === 'h') {
+      if (t0 === 'c') {
+        const wood = (x % 6), row = Math.floor(x / 6);
+        const v = wood === 0 ? .20 : wood === 1 ? .79 : .58 + (H(row, 9, seed) - .5) * .24 + (narrowGrain(x, y, seed) - .5) * .18;
+        c = ramp(WOOD, v, x, y);
+        if (world.bridge && (y === (world.bridge.y - 2) * T || y === (world.bridge.y + 3) * T - 1)) c = '#433745';
+      } else if (t0 === 'h') {
         // 본부 바닥: 따뜻한 나무 판자
         const row = (y / 6) | 0, ly = y % 6, seam = (x + row * 13) % 30;
         let v = 0.55 + (H(row, ((x + row * 13) / 30) | 0, seed) - 0.5) * 0.3 + (vnoise(x, y * 4, 6, seed) - 0.5) * 0.2;
@@ -55,8 +60,9 @@
         const vi = samp(fI, x, y) + (n1 - 0.5) * 0.4;
         const vb = samp(fB, x, y) + (n1 - 0.5) * 0.3 + (n2 - 0.5) * 0.12;
         const vd = samp(fD, x, y) + (n1 - 0.5) * 0.1 + (n2 - 0.5) * 0.05;
-        if (vi > 0.5) {
-          if (vi < 0.56) c = ramp(SNOW, 0.95 - (vi - 0.5) * 3, x, y);          // 호숫가 눈 둔덕
+        if ((t0 === 'i' && sol[ty * gw + tx] === '1') || vi > 0.5) {
+          if (sol[ty * gw + tx] === '1' && t0 !== 'i') c = ramp(SNOW, .68, x, y);
+          else if (vi < 0.56) c = t0 === 'i' && sol[ty * gw + tx] === '1' ? P.ice[5] : ramp(SNOW, 0.95 - (vi - 0.5) * 3, x, y);
           else if (vi < 0.6) c = P.ice[5];
           else {
             let v = 0.6 + (vnoise(x, y, 34, seed + 8) - 0.5) * 0.35 - Math.min(0.3, (vi - 0.6) * 0.5);
@@ -126,6 +132,7 @@
     }
     return cv;
   }
+  function narrowGrain(x, y, seed) { return H(x, y >> 3, seed + 19); }
 
   // ----------------------------------------------------------- 소나무
   function tree(v = 0, deco = 0) {
@@ -251,9 +258,10 @@
     });
   }
   function fence() {
-    return cached('fence7', 16, 16, (b) => {
-      for (const px of [1, 10]) { for (let y = 2; y < 15; y++) for (let x = 0; x < 4; x++) b.p(px + x, y, ramp(WOODR, 0.75 - x * 0.2 + (y === 14 ? -0.3 : 0), x, y)); b.r(px, 1, 4, 2, SNOWT[4]); b.r(px + 1, 0, 2, 1, '#ffffff'); }
-      for (const ry of [5, 10]) { for (let x = 0; x < 16; x++) for (let y = 0; y < 2; y++) if (x < 1 || x > 3 && x < 10 || x > 13) b.p(x, ry + y, ramp(WOODR, y ? 0.35 : 0.65, x, y)); b.r(4, ry - 1, 6, 1, SNOWT[3]); }
+    return cached('fence9', 16, 12, (b) => {
+      for (const ry of [4, 7]) { b.r(0, ry, 16, 1, WOODR[3]); b.r(0, ry + 1, 16, 1, WOODR[1]); }
+      for (const x of [1, 11]) { b.r(x, 1, 3, 10, WOODR[1]); b.r(x, 2, 1, 8, WOODR[4]); b.r(x, 0, 3, 2, SNOWT[4]); b.p(x, 0, '#ffffff'); }
+      b.r(4, 3, 5, 1, SNOWT[3]);
     });
   }
   const WOODR = [P.wood[1], P.wood[2], P.wood[3], P.wood[4], P.wood[5]];
@@ -435,23 +443,18 @@
 
   // ----------------------------------------------------------- 오브젝트 → 그림 + 그림자 + 불빛
   const WARM = '#ffc27a';
-  const treeOverrides = new Set();
   function objectSprite(o, t = 0) {
     switch (o.t) {
-      case 'tree': {
-        const photo = treeOverrides.has('tree') || treeOverrides.has(`tree_${o.v}`) ? null : window.PhotoArt?.fir(o.v);
-        if (photo) return { img: photo, dx: 8 - Math.round(photo.width / 2), dy: 15 - photo.height, cast: photo.height - 2 };
-        return { img: tree(o.v, o.deco), dx: -11, dy: -39, cast: 53, lights: o.deco ? [[19, 26, '#ffb36b', 26]] : null };
-      }
+      case 'tree': return { img: tree(o.v, o.deco), dx: -11, dy: -45, foot: 9, cast: 54, lights: o.deco ? [[19, 26, '#ffb36b', 26]] : null };
       case 'bush': return { img: bush(o.v), dx: -6, dy: -9, cast: 22 };
       case 'rock': return o.big ? { img: boulder(o.v), dx: -5, dy: -7, cast: 20 } : { img: rock(o.v), dx: -1, dy: -2, cast: 14 };
       case 'tuft': return { img: mound(o.v), dx: -1, dy: 4 };
-      case 'fenceV': return { img: fenceV(), dx: 0, dy: -4, cast: 18 };
+      case 'fenceV': return { img: fenceV(), dx: 0, dy: -5, foot: 14, cast: 19 };
       case 'pile': return { img: o.full === false ? hole(o.v) : pile(o.v), dx: -2, dy: 2 };
       case 'snowman': return { img: snowman(o.color, o.melt || 0), dx: -6, dy: -39, cast: 52, bar: [22, -2] };
       case 'lamp': return { img: lamp(), dx: 0, dy: -24, cast: 36, lights: [[8, 8, WARM, 56]] };
       case 'gift': return { img: gift(o.v, o.color), dx: 0, dy: 0, cast: 13 };
-      case 'fenceH': return { img: fence(), dx: 0, dy: -4, cast: 15 };
+      case 'fenceH': return { img: fence(), dx: 0, dy: -2, foot: 9, cast: 11 };
       case 'hqfront': return { img: hqFront(o.color), dx: 0, dy: -32, foot: 16, lights: [[29, 26, WARM, 48], [147, 26, WARM, 48], [57, 25, WARM, 26], [119, 25, WARM, 26], [88, 40, WARM, 40]] };
       case 'hqroof': return { img: hqRoof(o.color), dx: -4, dy: -30, foot: 145, roof: true, lights: [[92, 72, WARM, 34], [40, 116, '#ff9c7a', 22], [92, 117, '#ffe08a', 22], [144, 116, '#8fd3ff', 22]] };
       case 'hqback': return { img: hqBack(o.color), dx: 0, dy: -26, foot: 16 };
@@ -464,7 +467,6 @@
 
   const oldOverride = Old.override;
   function override(name, img) {
-    if (name === 'tree' || name.startsWith('tree_')) treeOverrides.add(name);
     oldOverride(name, img); A.override(name, img);
   }
   Object.assign(Old, { override, bigTree, renderGround, tree, bush, rock, pile, hole, snowman, lamp, gift, fence, hqFront, hqRoof, hqBack, hqSide, objectSprite, castShadow: A.castShadow, lightSprite: A.lightSprite, silhouetteOf: A.silhouetteOf });

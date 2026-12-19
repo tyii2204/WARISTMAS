@@ -446,7 +446,7 @@
       : '눈더미 옆에서 E(스페이스)로 파요. Shift + 이동 키로 달려요.\nShift + 스페이스는 태클, T는 덫 깔기. 팔기는 본부 안에서만 돼요.' },
     prepare: { name: '준비', title: '준비 단계', desc: () => '본부 안에서 E 또는 상점 버튼으로 팔고 강화하세요. 모두 준비완료하면 방장이 전투를 시작해요.' },
     battle: { name: '전투', title: '전투 단계', desc: () => coarse()
-      ? '화면 오른쪽을 끌었다 떼면 던져요. 짧게 끌면 가까이, 길게 끌면 멀리.\n무기 원 안으로 다시 끌어넣으면 취소돼요. 태클·덫 버튼도 써요.'
+      ? '화면 오른쪽에서 조준 막대를 밀었다 떼면 그 방향으로 던져요. 더 많이 밀면 더 빠르고 멀리 날아가요.\n원 안으로 돌아오면 취소돼요.'
       : '마우스로 조준하고 눌렀다 떼면 던져요. 커서가 가까우면 가까이, 멀면 멀리 날아가요.\n1~6 눈덩이 고르기, Q·오른쪽 클릭은 궁극기. Shift+스페이스 태클, T 덫.' },
     result: { name: '결과', title: '라운드 결과', desc: () => '방장이 다음 라운드를 시작해요.' },
     final: { name: '최종', title: '최종 순위', desc: () => '모든 라운드가 끝났어요!' }
@@ -497,6 +497,7 @@
     $('#prepare-status').textContent = !isPrep ? '' : amHost
       ? (readyN < others.length ? `준비완료 ${readyN}/${others.length} · 모두 준비하면 전투를 시작할 수 있어요` : '모두 준비됐어요! 전투를 시작하세요')
       : `준비완료 ${readyN}/${others.length} · 방장이 전투를 시작해요`;
+    $('#btn-game-admin').classList.toggle('hidden', !state.user.isAdmin);
     $('#btn-admin-skip').classList.toggle('hidden', !state.user.isAdmin || state.role !== 'player');
     $('#btn-game-leave').textContent = state.role === 'spectator' ? '관전 종료' : '나가기';
 
@@ -699,7 +700,8 @@
     $('#btn-bag').setAttribute('aria-label', `가방 열기 (${n}/${me.bagCap || 20}칸)`);
     renderAmmo();
     $('#hud-expect').textContent = me.bagValue ? ` +약 ${me.bagValue.toLocaleString()}` : '';
-    $('#me-wt').innerHTML = `<b class="wt-${me.tier.id}">${esc(me.tier.name)}</b> ${me.weight}`;
+    $('#me-wt').textContent = `무게 ${me.weight}`;
+    $('#me-wt').dataset.tier = me.tier.id;
     $('#me-wt').title = `가방 무게 ${me.weight} · ${me.tier.name} (걸음 ${Math.round(me.tier.speed * 100)}%)`;
     const sk = `${me.shovelLv}-${me.luck >= 10}-${me.speed >= 10}`, slot = $('#hud-toolbar').children[6];
     if (slot && slot.dataset.sh !== sk) {
@@ -905,14 +907,16 @@
   const ballsList = () => ((WGame.G.world && WGame.G.world.snowballs) || []).slice(0, 6);
   function buildToolbar() {
     const tb = $('#hud-toolbar'), key = ballsList().map(b => b.id).join(',');
-    if (tb.dataset.key === key && tb.children.length) return;
+    if (tb.dataset.key === key && tb.children.length > 1) return;
     tb.dataset.key = key;
+    const bagSlot = $('#bag-slot');
     tb.innerHTML = Array.from({ length: 9 }, (_, i) => `<div class="slot" data-i="${i}"><span>${i + 1}</span></div>`).join('');
+    tb.append(bagSlot);
     ballsList().forEach((b, i) => { const s = tb.children[i]; s.dataset.ball = b.id; s.title = b.name; const c = Art.mk(16, 16); c.getContext('2d').drawImage(Art.ballIcon(b.id), 0, 0); s.appendChild(c); s.insertAdjacentHTML('beforeend', '<b></b>'); s.addEventListener('click', () => WGame.selectBall(b.id)); });
     $('#throw-ico').style.backgroundImage = `url(${ballURL(WGame.G.ballSel)})`;
     markBallSel(WGame.G.ballSel); renderAmmo();
   }
-  function markBallSel(id) { [...$('#hud-toolbar').children].forEach(s => s.classList.toggle('sel', s.dataset.ball === id)); $('#throw-ico').style.backgroundImage = `url(${ballURL(id)})`; }
+  function markBallSel(id) { [...$('#hud-toolbar').children].forEach(s => s.classList.toggle('sel', !!s.dataset.ball && s.dataset.ball === id)); $('#throw-ico').style.backgroundImage = `url(${ballURL(id)})`; }
   function renderAmmo() {
     const ammo = (state.me && state.me.ammo) || {};
     [...$('#hud-toolbar').children].forEach(s => {
@@ -1087,7 +1091,7 @@
     const my = WGame.G.my, w = WGame.G.world; if (!my || !w || state.screen !== 'game') return;
     const max = (w.stamina && w.stamina.max) || 100, f = Math.max(0, Math.min(1, my.st / max));
     const el = $('#me-sta-fill'); el.style.width = (f * 100).toFixed(1) + '%';
-    $('#me-sta').classList.toggle('low', f < 0.25); $('#me-sta').classList.toggle('run', !!WGame.G.run);
+    $('#me-sta').classList.toggle('low', f < 0.25);
     const cd = $('#btn-tackle'); cd.classList.toggle('cool', my.cd > 0 || my.st < ((w.stamina && w.stamina.tackleCost) || 0));
   })();
 
@@ -1105,7 +1109,17 @@
     const readyMe = state.room.game.prepareReady.includes(state.user.id);
     const r = await emit('room:ready', { ready: !readyMe }); if (!r.ok) toast(r.error, true);
   });
-  $('#btn-admin-skip').addEventListener('click', async () => { const r = await emit('admin:skipPhase'); if (!r.ok) toast(r.error, true); });
+  $('#btn-game-admin').addEventListener('click', () => {
+    if (!state.user?.isAdmin || state.screen !== 'game') return;
+    WGame.G.keys.clear(); WGame.G.shift = false;
+    $('#game-admin').showModal();
+  });
+  $('#btn-close-game-admin').addEventListener('click', () => $('#game-admin').close());
+  $('#btn-admin-skip').addEventListener('click', async () => {
+    if (!state.user?.isAdmin || state.role !== 'player') return;
+    $('#game-admin').close();
+    const r = await emit('admin:skipPhase'); if (!r.ok) toast(r.error, true);
+  });
   $('#btn-game-leave').addEventListener('click', async () => {
     const msg = state.role === 'spectator' ? '관전을 끝낼까요?' : '게임에서 나갈까요? 나가면 다시 들어올 수 없어요.';
     if (!await confirmBox(msg)) return;

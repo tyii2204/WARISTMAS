@@ -18,6 +18,32 @@
   else root.WorldGen = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   const TILE = 16;
+  const scenes = ['creek', 'plaza', 'grove'];
+  function winterSize(n) { return n <= 4 ? { w: 72, h: 54 } : { w: 84, h: 72 }; }
+  const detailCache = new WeakMap();
+  const basesOfProps = { tree: [4, 4, 12, 12], rock: [2, 5, 14, 14], gift: [2, 7, 14, 14], lamp: [5, 6, 11, 13], flag: [5, 6, 12, 14], fenceH: [0, 7, 16, 11], fenceV: [6, 0, 10, 16] };
+  function details(w) {
+    if (detailCache.has(w)) return detailCache.get(w);
+    const index = new Map();
+    for (const o of w.objects || []) {
+      const rect = basesOfProps[o.t], i = o.y * w.w + o.x;
+      if (!rect || o.edge || o.bridgeRail || o.ring || o.big || w.ground[i] === 'i' || index.has(i)) { index.set(i, null); continue; }
+      index.set(i, rect);
+    }
+    detailCache.set(w, index);
+    return index;
+  }
+  function solidAt(w, x, y) {
+    const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+    if (tx < 0 || ty < 0 || tx >= w.w || ty >= w.h) return true;
+    const i = ty * w.w + tx;
+    if (w.solid[i] !== '1') return false;
+    const r = details(w).get(i), a = x - tx * TILE, b = y - ty * TILE;
+    return !r || (a >= r[0] && a < r[2] && b >= r[1] && b < r[3]);
+  }
+  function feetBlocked(w, x, y) {
+    return solidAt(w, x - 5, y - 3) || solidAt(w, x + 5, y - 3) || solidAt(w, x, y - 3) || solidAt(w, x - 5, y) || solidAt(w, x + 5, y) || solidAt(w, x, y);
+  }
 
   function rng(seed) {
     let s = (seed >>> 0) || 1;
@@ -76,15 +102,18 @@
 
     const keep = new Uint8Array(W * H);       // 본부 마당·광장·호수 (울타리·풀숲 금지)
 
-    const cx = Math.floor(W / 2), cy = Math.floor(H / 2);
+    const scene = scenes.includes(opt.scene) ? opt.scene : null;
+    const creek = scene === 'creek', grove = scene === 'grove';
+    const mx = Math.floor(W / 2), my = Math.floor(H / 2);
+    const cx = mx + (creek ? 10 : grove ? 8 : 0), cy = my - (creek ? 7 : grove ? 5 : 0);
 
     // 2) 기지(본부) 자리
     const order = SLOT_ORDER[Math.min(8, Math.max(1, bases.length))] || SLOT_ORDER[8];
     const baseInfo = bases.map((b, k) => {
-      if (opt.photo) {
+      if (scene) {
         const side = k % 2, rank = Math.floor(k / 2), count = Math.ceil((bases.length - side) / 2);
-        const bx = side ? W - 10 : 9;
-        const by = count === 1 ? 35 : Math.round(15 + rank * 49 / (count - 1));
+        const bx = side ? W - 11 : 10;
+        const by = count === 1 ? my - 1 : Math.round(12 + rank * (H - 23) / (count - 1));
         return { id: b.id, color: b.color, x: bx, y: by, snowman: { x: bx + 3, y: by + 5 }, spawn: { x: bx, y: by + 4 }, door: { x: bx, y: by + 2 } };
       }
       const [fx, fy] = SLOT_POS[order[k % order.length]];
@@ -93,15 +122,13 @@
       return { id: b.id, color: b.color, x: bx, y: by, snowman: { x: bx + 3, y: by + 5 }, spawn: { x: bx, y: by + 4 }, door: { x: bx, y: by + 2 } };
     });
 
-    if (opt.photo) return photoWorld(opt.photo);
-
     // 3) 가운데 광장: 큰 트리 둘레 원형 길 (8단계 — 참고 그림처럼 길이 트리로 모임)
     const plazaRx = 6.2, plazaRy = 4.6;
     reserve(cx, cy, 4);
     for (let y = -6; y <= 6; y++) for (let x = -8; x <= 8; x++) {
       const q = Math.sqrt((x * x) / (plazaRx * plazaRx) + (y * y) / (plazaRy * plazaRy));
       if (q <= 1.25 && inb(cx + x, cy + y)) { keep[idx(cx + x, cy + y)] = 1; reserved[idx(cx + x, cy + y)] = 1; }
-      if (q > 0.8 && q < 1.24) setG(cx + x, cy + y, 'd');
+      if (q > 0.8 && q < 1.24) setG(cx + x, cy + y, scene === 'plaza' ? 'b' : 'd');
     }
 
     // 4) 본부 → 광장: 부드럽게 휘는 넓은 흙길 (폭 약 2.5칸)
@@ -109,7 +136,7 @@
       for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
         const x = Math.round(fx) + i, y = Math.round(fy) + j; if (!inb(x, y)) continue;
         const d = Math.hypot(x - fx, y - fy);
-        if (d <= r) { const g = ground[idx(x, y)]; if (g !== 'b' && g !== 'h' && g !== 'k' && g !== 'r') setG(x, y, 'd'); }
+        if (d <= r && 'sgd'.includes(ground[idx(x, y)])) setG(x, y, 'd');
         if (d <= r + 1.2) reserved[idx(x, y)] = 1;
       }
     };
@@ -120,6 +147,13 @@
       if (b.y < cy - 6 && Math.abs(cx - b.x) <= 6) { s0 = [b.x, b.y + 7]; c1 = [b.x, b.y + 7 + Math.abs(cy - b.y) * 0.45]; }
       else if (b.y > cy + 6 && Math.abs(cx - b.x) <= 6) { s0 = [b.x + side * 8.5, b.y + 3]; c1 = [s0[0] + side * 1.5, s0[1] - Math.abs(b.y - cy) * 0.5]; }
       else { s0 = [b.x + side * 8.5, b.y + 4]; c1 = [s0[0] + side * Math.max(4, Math.abs(cx - s0[0]) * 0.55), s0[1] + (Math.abs(b.y - cy) < 6 ? (hash(k, 5, seed) < 0.5 ? -7 : 7) : (b.y < cy ? 4 : -4))]; }
+      if (creek && b.x < mx) {
+        for (let t = 0; t <= 1; t += .009) {
+          const [x, y] = bez(s0, [s0[0] + 4, s0[1]], [mx - 11, my - 3], [mx - 4, my], t);
+          paintPath(x, y, 1.35);
+        }
+        return;
+      }
       const ang = Math.atan2((s0[1] - cy) / plazaRy, (s0[0] - cx) / plazaRx);
       const e = [cx + Math.cos(ang) * plazaRx, cy + Math.sin(ang) * plazaRy];
       const wig = (hash(k, 3, seed) < 0.5 ? -1 : 1) * 4;
@@ -149,8 +183,35 @@
       }
       return best;
     };
-    for (const [rx, ry] of [[Math.round(W * 0.09), Math.round(H * 0.09)], [Math.round(W * 0.07), Math.round(H * 0.07)], [5, 4]]) { const p = tryPond(rx, ry); if (p) { ponds.push(p); break; } }
-    if (W >= 96) { const p = tryPond(4, 3); if (p) ponds.push(p); }
+    if (grove) ponds.push([mx - 8, my + 4, 9, 7]);
+    else if (scene === 'plaza') ponds.push([mx - 5, my + 12, 7, 4]);
+    else if (!creek) for (const [rx, ry] of [[Math.round(W * 0.09), Math.round(H * 0.09)], [Math.round(W * 0.07), Math.round(H * 0.07)], [5, 4]]) { const p = tryPond(rx, ry); if (p) { ponds.push(p); break; } }
+    const bridge = creek ? { x: mx, y: my } : null;
+    if (bridge) {
+      // The same drawn deck, bank and rail tiles define the route and obstacles.
+      for (let y = 0; y < H; y++) {
+        const dy = y - my;
+        const channel = mx + Math.sin(dy * .135) * Math.min(7, Math.abs(dy) * .5) + dy * .22;
+        for (let x = Math.floor(channel - 5); x <= Math.ceil(channel + 5); x++) {
+          if (!inb(x, y) || Math.abs(x - channel) > 2.8 + (noise(x, y, 4, seed) - .5)) continue;
+          reserved[idx(x, y)] = keep[idx(x, y)] = 1;
+          setG(x, y, 'i'); addSolid(x, y);
+        }
+      }
+      for (let y = my - 2; y <= my + 2; y++) for (let x = mx - 4; x <= mx + 4; x++) {
+        setG(x, y, 'c'); reserved[idx(x, y)] = keep[idx(x, y)] = 1;
+        solid[idx(x, y)] = 0;
+        if (Math.abs(y - my) === 2) { objects.push({ t: 'fenceH', x, y, bridgeRail: true }); addSolid(x, y); }
+      }
+      for (let t = 0; t <= 1; t += .025) {
+        const [x, y] = bez([mx + 4, my], [mx + 10, my], [cx + 5, cy + 7], [cx + 4, cy + 3], t);
+        paintPath(x, y, 1.35);
+      }
+      for (const side of [-1, 1]) {
+        const x = mx + 5 * side, y = my - side * 2;
+        objects.push({ t: 'lamp', x, y }); addSolid(x, y); keep[idx(x, y)] = 1;
+      }
+    }
     for (const [px, py, rx, ry] of ponds) {
       for (let y = -ry - 1; y <= ry + 1; y++) for (let x = -rx - 1; x <= rx + 1; x++) {
         const d = (x * x) / (rx * rx) + (y * y) / (ry * ry) + (noise(px + x, py + y, 3, seed + 5) - 0.5) * 0.35;
@@ -162,6 +223,13 @@
       for (const arc of [a0, a0 + 2.6 + R()]) for (let k = 0; k < 4; k++) {
         const a = arc + k * 0.32, x = Math.round(px + Math.cos(a) * (rx + 1.2)), y = Math.round(py + Math.sin(a) * (ry + 1.1));
         if (inb(x, y) && ground[idx(x, y)] === 's' && !solid[idx(x, y)]) { objects.push({ t: 'rock', x, y, v: k % 3, big: k === 1 ? 1 : 0 }); addSolid(x, y); }
+      }
+      for (const side of [-1, 1]) {
+        let x = px + side * rx, y = py;
+        while (inb(x, y) && (ground[idx(x, y)] === 'i' || solid[idx(x, y)])) x += side;
+        if (inb(x, y) && (scene === 'grove' || scene === 'plaza')) {
+          objects.push({ t: 'lamp', x, y }); addSolid(x, y); keep[idx(x, y)] = 1;
+        }
       }
     }
 
@@ -217,7 +285,7 @@
     objects.push({ t: 'bigtree', x: cx - 1, y: cy - 1 });
     addSolid(cx - 1, cy - 1, 3, 2);
     for (let x = -3; x <= 3; x++) { objects.push({ t: 'fenceH', x: cx + x, y: cy - 3, ring: 1 }); objects.push({ t: 'fenceH', x: cx + x, y: cy + 2, ring: 1 }); addSolid(cx + x, cy - 3); addSolid(cx + x, cy + 2); }
-    for (let y = -2; y <= 1; y++) { objects.push({ t: 'fenceV', x: cx - 3, y: cy + y }); objects.push({ t: 'fenceV', x: cx + 3, y: cy + y }); addSolid(cx - 3, cy + y); addSolid(cx + 3, cy + y); }
+    for (let y = -2; y <= 1; y++) { objects.push({ t: 'fenceV', x: cx - 3, y: cy + y, ring: 1 }); objects.push({ t: 'fenceV', x: cx + 3, y: cy + y, ring: 1 }); addSolid(cx - 3, cy + y); addSolid(cx + 3, cy + y); }
     [[-2, 1, 0], [2, 1, 1], [-2, 0, 2], [2, 0, 0], [-1, 1, 1], [1, 1, 2]].forEach(([x, y, v]) => { objects.push({ t: 'gift', x: cx + x, y: cy + y, v, color: ['#e5483f', '#3f88c4', '#e9b949'][v] }); addSolid(cx + x, cy + y); });
 
     // 7) 테두리 숲 (밖으로 못 나가게)
@@ -240,9 +308,10 @@
     // 8) 몇 그루 작은 숲 + 풀숲 무리 (2~4개씩 모여 있음) + 길가 울타리
     const treeAt = new Uint8Array(W * H);
     for (let y = 6; y < H - 6; y++) for (let x = 6; x < W - 6; x++) {
-      if (reserved[idx(x, y)] || keep[idx(x, y)] || ground[idx(x, y)] !== 's') continue;
+      if (!free(x, y) || reserved[idx(x, y)] || keep[idx(x, y)] || ground[idx(x, y)] !== 's') continue;
       const f = fbm(x, y, seed + 11);
-      if (f > 0.64 && hash(x, y, seed + 21) < 0.3) {
+      const lakeShore = grove && Math.abs(Math.hypot((x - mx + 8) / 9, (y - my - 4) / 7) - 1.43) < .42;
+      if (f > (lakeShore ? .48 : grove ? .58 : .64) && hash(x, y, seed + 21) < (lakeShore ? .46 : .3)) {
         let near = false;
         for (let j = -2; j <= 2 && !near; j++) for (let i = -1; i <= 1; i++) if (treeAt[idx(x + i, y + j)]) { near = true; break; }
         if (near) continue;
@@ -256,7 +325,7 @@
       const x = 6 + Math.floor(R() * (W - 12)), y = 6 + Math.floor(R() * (H - 12));
       if (!okField(x, y)) continue;
       const n = 2 + Math.floor(R() * 3), cells = [[x, y]];
-      for (let t = 0; t < 8 && cells.length < n; t++) { const [bx, by] = cells[Math.floor(R() * cells.length)]; const d = [[1, 0], [-1, 0], [1, 0], [0, 1]][Math.floor(R() * 4)]; const nx = bx + d[0], ny = by + d[1]; if (okField(nx, ny) && !cells.some(c => c[0] === nx && c[1] === ny)) cells.push([nx, ny]); }
+      for (let t = 0; t < 8 && cells.length < n; t++) { const [bx, by] = cells[Math.floor(R() * cells.length)]; const d = [[1, 0], [-1, 0], [0, -1], [0, 1]][Math.floor(R() * 4)]; const nx = bx + d[0], ny = by + d[1]; if (okField(nx, ny) && !cells.some(c => c[0] === nx && c[1] === ny)) cells.push([nx, ny]); }
       cells.forEach(([bx, by]) => { bush[idx(bx, by)] = 1; objects.push({ t: 'bush', x: bx, y: by, v: Math.floor(hash(bx, by, seed + 9) * 3) }); });
     }
     // 길가와 들판의 짧은 나무 울타리 (3~4칸)
@@ -289,15 +358,23 @@
     // 눈더미는 서버가 파고/다시 쌓으므로 objects 가 아니라 piles 로 따로 돌려줍니다
     const piles = [];
     const wantPiles = opt.piles || Math.round(W * H / 85);
-    const near = (x, y) => piles.some(p => Math.abs(p.x - x) + Math.abs(p.y - y) < 3);
-    for (let k = 0; k < 8000 && piles.length < wantPiles; k++) {
-      const x = 5 + Math.floor(R() * (W - 10)), y = 5 + Math.floor(R() * (H - 10));
-      const g = ground[idx(x, y)];
-      if (!free(x, y) || g === 'i' || g === 'b' || g === 'h' || g === 'k' || g === 'r' || g === 'd' || near(x, y)) continue;
-      if (Math.min(x, y, W - 1 - x, H - 1 - y) < 7 || keep[idx(x, y)]) continue;
-      if (baseInfo.some(b => Math.abs(b.x - x) < 8 && y > b.y - 8 && y < b.y + 8)) continue;
-      piles.push({ x, y, v: Math.floor(R() * 3) });
-      reserved[idx(x, y)] = 1;
+    const start = baseInfo[0]?.spawn || { x: mx, y: my };
+    const queue = [idx(start.x, start.y)], seen = new Set(queue);
+    for (let i = 0; i < queue.length; i++) for (const n of [queue[i] - 1, queue[i] + 1, queue[i] - W, queue[i] + W]) {
+      if (solid[n] === 0 && !seen.has(n)) { seen.add(n); queue.push(n); }
+    }
+    const spots = queue.filter(i => ground[i] === 's' && !keep[i] && !bush[i] && Math.min(i % W, i / W | 0, W - 1 - i % W, H - 1 - (i / W | 0)) >= 5);
+    const addPile = i => { piles.push({ x: i % W, y: i / W | 0, v: Math.floor(R() * 3) }); reserved[i] = 1; };
+    const clearAt = (i, gap) => !piles.some(p => Math.abs(p.x - i % W) + Math.abs(p.y - (i / W | 0)) < gap);
+    if (wantPiles >= baseInfo.length) for (const b of baseInfo) {
+      const dist = i => Math.abs(i % W - b.x) + Math.abs((i / W | 0) - b.spawn.y);
+      const nearest = spots.reduce((best, i) => clearAt(i, 3) && (best == null || dist(i) < dist(best)) ? i : best, null);
+      if (nearest != null) addPile(nearest);
+    }
+    for (let i = spots.length - 1; i > 0; i--) { const k = R() * (i + 1) | 0; [spots[k], spots[i]] = [spots[i], spots[k]]; }
+    for (const gap of [3, 2, 1]) for (const i of spots) {
+      if (piles.length >= wantPiles) break;
+      if (clearAt(i, gap)) addPile(i);
     }
     for (let k = 0; k < W * H / 70; k++) {
       const x = 4 + Math.floor(R() * (W - 8)), y = 4 + Math.floor(R() * (H - 8));
@@ -306,63 +383,7 @@
       objects.push({ t: 'tuft', x, y, v: Math.floor(R() * 4) });   // 밟고 지나갈 수 있는 작은 눈 둔덕
     }
 
-    return finish(piles);
-
-    function photoWorld(layout) {
-      const { x: fx, y: fy, w: fw, h: fh, gates } = layout.frame;
-      const inPhoto = (x, y) => x >= fx && x < fx + fw && y >= fy && y < fy + fh;
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (Math.min(x, y, W - 1 - x, H - 1 - y) < 2) { addSolid(x, y); continue; }
-        if (!inPhoto(x, y)) {
-          const side = x < fx ? fx - 2 : fx + fw + 1;
-          if (Math.abs(x - side) < 1.6 || gates.some(g => Math.abs(y - fy - g) < 2.7) && Math.abs(x - side) < 3) setG(x, y, 'd');
-          continue;
-        }
-        const kind = layout.sample(x - fx + 0.5, y - fy + 0.5);
-        if (kind === '#' || kind === '~') addSolid(x, y);
-        if (kind === '~' || kind === 'i') setG(x, y, 'i');
-        if (kind === 'd') setG(x, y, 'd');
-        if (kind === 'u') { bush[idx(x, y)] = 1; setG(x, y, 'g'); }
-      }
-      baseInfo.forEach(placeHQ);
-      for (const b of baseInfo) {
-        const side = b.x < fx ? fx - 2 : fx + fw + 1;
-        for (let x = Math.min(b.x, side); x <= Math.max(b.x, side); x++) for (let y = b.y + 6; y <= b.y + 8; y++) {
-          if (!solid[idx(x, y)] && ground[idx(x, y)] === 's') setG(x, y, 'd');
-        }
-      }
-      for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
-        const edge = Math.min(x, y, W - 1 - x, H - 1 - y);
-        if (inPhoto(x, y) || reserved[idx(x, y)] || ground[idx(x, y)] !== 's' || !free(x, y)) continue;
-        if (edge > 4 && (x < fx || x >= fx + fw)) continue;
-        if (hash(x, y, seed) < 0.19 && !solid[idx(x - 1, y)] && !solid[idx(x + 1, y)] && !solid[idx(x, y - 1)]) {
-          objects.push({ t: 'tree', x, y, v: hash(x, y, seed + 3) * 4 | 0 }); addSolid(x, y);
-        }
-      }
-      const reachable = new Uint8Array(W * H), q = [];
-      const start = baseInfo[0]?.spawn || { x: 9, y: 39 };
-      q.push(idx(start.x, start.y)); reachable[q[0]] = 1;
-      for (let i = 0; i < q.length; i++) for (const n of [q[i] - 1, q[i] + 1, q[i] - W, q[i] + W]) {
-        if (n < 0 || n >= solid.length || solid[n] || reachable[n]) continue;
-        reachable[n] = 1; q.push(n);
-      }
-      const piles = [], want = opt.piles || Math.round(fw * fh / 85);
-      const spots = q.filter(i => ground[i] === 's' && !keep[i] && Math.min(i % W, i / W | 0, W - 1 - i % W, H - 1 - (i / W | 0)) >= 5);
-      const addPile = i => {
-        const x = i % W, y = i / W | 0;
-        if (!piles.some(p => Math.abs(p.x - x) + Math.abs(p.y - y) < 3)) piles.push({ x, y, v: Math.floor(R() * 3) });
-      };
-      // Each team gets a reachable mound near its own start, then fill the whole clearing.
-      if (want >= baseInfo.length) for (const b of baseInfo) {
-        const nearest = spots.filter(i => !piles.some(p => Math.abs(p.x - i % W) + Math.abs(p.y - (i / W | 0)) < 3))
-          .reduce((best, i) => best == null || Math.hypot(i % W - b.x, (i / W | 0) - b.spawn.y) < Math.hypot(best % W - b.x, (best / W | 0) - b.spawn.y) ? i : best, null);
-        if (nearest != null) addPile(nearest);
-      }
-      for (let i = spots.length - 1; i >= 0 && piles.length < want; i--) {
-        const j = Math.floor(R() * (i + 1)); addPile(spots[j]); spots[j] = spots[i];
-      }
-      return { ...finish(piles), photo: { name: layout.name, ...layout.frame, lights: layout.lights, shadows: layout.shadows } };
-    }
+    return { ...finish(piles), scene, bridge };
 
     function finish(piles) {
       // y 순서로 정렬 (그리기 편하게)
@@ -377,5 +398,5 @@
     }
   }
 
-  return { generate, TILE, hash, noise, HQ, inHQ };
+  return { generate, scenes, winterSize, solidAt, feetBlocked, TILE, hash, noise, HQ, inHQ };
 });

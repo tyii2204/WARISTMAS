@@ -12,10 +12,9 @@
 const WorldGen = require('../public/js/worldgen');
 const Eco = require('./economy');
 const Combat = require('./combat');
-const Photos = require('./photo-layout');
+const Motion = require('../public/js/motion');
 
-const TICK_MS = 50;        // 20Hz 이동 계산
-const SNAP_EVERY = 3;      // 3틱마다(≈ 6.7Hz) 위치 전송 → 클라이언트가 부드럽게 보간
+const TICK_MS = 33;        // ~30Hz physics and position delivery
 const FOOT_W = 5, FOOT_H = 3;
 
 function colorOf(room, p, TEAMS, SOLO_HATS) {
@@ -35,8 +34,8 @@ function create(room, io, TEAMS, SOLO_HATS) {
     bases = players.map(p => ({ id: 'p' + p.userId, color: colorOf(room, p, TEAMS, SOLO_HATS), name: p.username }));
   }
   const seed = (Math.random() * 2 ** 31) | 0;
-  const photo = Photos.layout(Photos.names[seed % Photos.names.length]);
-  const world = WorldGen.generate(seed, bases, { w: 128, h: 78, photo, piles: room.cfg.gather.snowpileCount });
+  const scene = WorldGen.scenes[seed % WorldGen.scenes.length];
+  const world = WorldGen.generate(seed, bases, { ...WorldGen.winterSize(bases.length), scene, piles: room.cfg.gather.snowpileCount });
   bases.forEach((b, i) => { world.bases[i].name = b.name; });
   const g = room.game;
   g.world = world;
@@ -67,7 +66,7 @@ function broadcastPiles(room) { const io = room.game.io; if (io) io.to('room:' +
 function worldPayload(room) {
   const g = room.game, w = g.world;
   return {
-    seed: w.seed, w: w.w, h: w.h, ground: w.ground, solid: w.solid, bush: w.bush, objects: w.objects, bases: w.bases, photo: w.photo,
+    seed: w.seed, w: w.w, h: w.h, ground: w.ground, solid: w.solid, bush: w.bush, objects: w.objects, bases: w.bases, scene: w.scene, bridge: w.bridge,
     piles: g.piles.map(p => [p.id, p.x, p.y, p.v]), pileState: pilesPayload(room),
     colors: g.colors, mode: room.settings.mode, speed: (room.cfg.player && room.cfg.player.moveSpeed) || 80,
     digRange: room.cfg.gather.digRangePx, shopRange: room.cfg.shop.doorRangeTiles, lootRange: room.cfg.vault.lootRangePx,
@@ -76,21 +75,14 @@ function worldPayload(room) {
     tables: { grades: room.cfg.tables.grades, items: room.cfg.tables.items, junk: room.cfg.tables.junk, shovels: room.cfg.tables.shovels, upgrades: room.cfg.tables.upgrades, enchants: room.cfg.tables.enchants, traps: Eco.trapRows(room.cfg) },
     snowballs: (room.cfg.tables.snowballs || []).map(r => ({ ...r, speed: Math.round((Number(r.speed) || 260) * ballSpeedPct(room)) })), snowmanMax: Math.max(1, Number(room.cfg.snowman.hp) || 100),
     combat: { range: room.cfg.combat.throwRangePx, minRange: room.cfg.combat.throwMinRangePx, chargeSec: room.cfg.combat.chargeSec, ultRange: room.cfg.combat.ultRangePx, ultHit: room.cfg.combat.ultHitRadiusPx, hp: Math.max(1, Number(room.cfg.player.hp) || 100) },
-    stamina: { max: staMax(room), runMult: room.cfg.stamina.runMult, tackleCost: room.cfg.stamina.tackleCost }, trapMax: room.cfg.gather.trapMaxPerPlayer, bag: room.cfg.bag,
+    stamina: { max: staMax(room), runMult: room.cfg.stamina.runMult, tackleCost: room.cfg.stamina.tackleCost, slideSec: room.cfg.gather.tackleSlideSec, slideDist: room.cfg.gather.tackleDistPx }, trapMax: room.cfg.gather.trapMaxPerPlayer, bag: room.cfg.bag,
     coinflip: room.cfg.coinflip, upgradeMultiplier: room.cfg.combat.upgradeMultiplier, openInGather: room.cfg.shop.openInGather
   };
 }
 
 function ballSpeedPct(room) { return Math.max(0.2, (Number(room.cfg.combat.ballSpeedPct) || 100) / 100); }
 function staMax(room) { return Math.max(1, Number(room.cfg.stamina && room.cfg.stamina.max) || 100); }
-function isSolidPx(w, x, y) {
-  const tx = Math.floor(x / 16), ty = Math.floor(y / 16);
-  if (tx < 0 || ty < 0 || tx >= w.w || ty >= w.h) return true;
-  return w.solid.charCodeAt(ty * w.w + tx) === 49;
-}
-function blocked(w, x, y) {
-  return isSolidPx(w, x - FOOT_W, y - FOOT_H) || isSolidPx(w, x + FOOT_W, y - FOOT_H) || isSolidPx(w, x - FOOT_W, y) || isSolidPx(w, x + FOOT_W, y);
-}
+const isSolidPx = WorldGen.solidAt, blocked = WorldGen.feetBlocked;
 /** 발 위치(px)가 이 본부 안쪽 칸인지 (준비 단계에 밖으로 못 나가게) */
 function feetInHQ(base, x, y) {
   return [[-FOOT_W, -FOOT_H], [FOOT_W, -FOOT_H], [-FOOT_W, 0], [FOOT_W, 0]].every(([ox, oy]) => WorldGen.inHQ(base, Math.floor((x + ox) / 16), Math.floor((y + oy - 2) / 16)));
@@ -266,11 +258,11 @@ function tackle(room, uid, p) {
   let dx = Number(p.dx) || 0, dy = Number(p.dy) || 0;
   if (Math.hypot(dx, dy) < 0.1) { dx = s.ix; dy = s.iy; }
   if (Math.hypot(dx, dy) < 0.1) [dx, dy] = DIRV[s.dir] || DIRV[0];
-  const l = Math.hypot(dx, dy); dx /= l; dy /= l;
+  const l = Math.hypot(dx, dy); if (!Number.isFinite(l) || l < .01) return { ok: false }; dx /= l; dy /= l;
   if (s.dig) cancelDig(room, uid);
   s.st -= cost; s.stAt = t;
   const sec = Math.max(0.1, Number(ga.tackleSlideSec) || 0.35);
-  s.slide = { dx, dy, until: t + sec * 1000, sp: (Number(ga.tackleDistPx) || 48) / sec };
+  s.slide = { dx, dy, left: Number(ga.tackleDistPx) || 48, sp: (Number(ga.tackleDistPx) || 48) / sec };
   s.tackleCd = t + (Number(ga.tackleCooldownSec) || 0) * 1000;
   s.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 2 : 3) : (dy < 0 ? 1 : 0);
   g.fx = g.fx || []; g.fx.push({ k: 'slide', v: uid, x: Math.round(s.x), y: Math.round(s.y) });
@@ -392,6 +384,8 @@ function tick(room) {
   for (const [uid, s] of g.pos) {
     const p = room.players.get(uid);
     if (!p) { g.pos.delete(uid); continue; }
+    const startX = s.x, startY = s.y;
+    s.vx = 0; s.vy = 0;
     if (s.dig) {
       if (!p.connected || g.phase !== 'gather') cancelDig(room, uid);
       else if (now >= s.dig.endsAt) finishDig(room, uid);
@@ -401,17 +395,23 @@ function tick(room) {
     const bagMul = inv ? Eco.speedOfBag(room.cfg, inv) : 1;
     // 태클 미끄러지기: 입력 무시, 바라보는 쪽으로
     if (s.slide && move && !stopped) {
-      if (now >= s.slide.until) s.slide = null;
+      if (s.slide.left <= 0) s.slide = null;
       else {
-        const vx = s.slide.dx * s.slide.sp * dt, vy = s.slide.dy * s.slide.sp * dt;
-        const okX = !blockedFor(room, uid, s, s.x + vx, s.y), okY = !blockedFor(room, uid, s, s.x, s.y + vy);
-        if (okX) s.x += vx; if (okY) s.y += vy;
-        if (!okX && !okY) s.slide = null;
+        const travel = Math.min(s.slide.left, s.slide.sp * dt);
+        const vx = s.slide.dx * travel, vy = s.slide.dy * travel;
+        s.slide.left -= travel;
+        for (let moved = 0; moved < travel;) {
+          const step = Math.min(3, travel - moved) / travel;
+          if (blockedFor(room, uid, s, s.x + vx * step, s.y + vy * step)) { s.slide = null; break; }
+          s.x += vx * step; s.y += vy * step; moved += step * travel;
+          if (travel - moved < .00001) break;
+        }
         s.moving = true; s.running = false;
+        s.vx = (s.x - startX) / dt; s.vy = (s.y - startY) / dt;
         for (const [vid, v] of g.pos) {
           if (vid === uid || v.dead || now < (v.downUntil || 0)) continue;
           const vp = room.players.get(vid); if (!vp || baseIdOf(room, vp) === baseIdOf(room, p)) continue;
-          if (Math.hypot(v.x - s.x, v.y - s.y) > 12) continue;
+          if ((v.x - startX) * vx + (v.y - startY) * vy < -4 * travel || !Motion.sweptHit(startX, startY, s.x, s.y, v.x, v.y, 18, (x, y) => isSolidPx(w, x, y - 1))) continue;
           downed(room, vid, Number(room.cfg.gather.downedSec) || 4, uid, '태클에 맞아 쓰러졌어요');
           Eco.addStat(room, uid, 'tackles');
           g.fx = g.fx || []; g.fx.push({ k: 'tackle', v: vid, by: uid, x: Math.round(v.x), y: Math.round(v.y) });
@@ -423,10 +423,9 @@ function tick(room) {
     if (stopped && s.slide) s.slide = null;
     const mv = move && p.connected && (s.ix || s.iy) && !stopped;
     s.moving = !!mv;
-    // 기력: 달리면 줄고, 쉬면 조금 뒤부터 다시 참
-    const wantRun = mv && s.run && s.st > 0;
-    if (wantRun) { s.st = Math.max(0, s.st - (Number(sc.runCostPerSec) || 0) * dt); s.stAt = now; if (s.st <= 0) s.run = false; }
-    else if (now - (s.stAt || 0) >= (Number(sc.regenDelaySec) || 0) * 1000) s.st = Math.min(SMAX, s.st + (Number(sc.regenPerSec) || 0) * dt);
+    // Running is free. Only a tackle restarts the stamina recovery delay.
+    const wantRun = mv && s.run;
+    if (now - (s.stAt || 0) >= (Number(sc.regenDelaySec) || 0) * 1000) s.st = Math.min(SMAX, s.st + (Number(sc.regenPerSec) || 0) * dt);
     s.running = !!wantRun;
     s.mul = bagMul * Combat.speedMult(s, now) * (wantRun ? Number(sc.runMult) || 1.5 : 1);
     if (!mv) continue;
@@ -442,6 +441,7 @@ function tick(room) {
     else {
       for (const nud of [3, -3]) if (!blockedFor(room, uid, s, s.x + nud, s.y + vy) && Math.abs(s.ix) < 0.3) { s.x += Math.sign(nud) * speed * dt * 0.6; break; }
     }
+    s.vx = (s.x - startX) / dt; s.vy = (s.y - startY) / dt;
   }
   if (g.phase === 'gather' || g.phase === 'battle') trapTick(room, now);
   // 파낸 눈더미 다시 쌓이기
@@ -453,7 +453,7 @@ function tick(room) {
   // 전투: 눈덩이, 피해, 부활, 눈사람 녹기 (combat.js)
   if (g.phase === 'battle') Combat.tick(room, dt);
   g.tickN++;
-  if (g.tickN % SNAP_EVERY === 0) sendSnapshots(room);
+  sendSnapshots(room);
 }
 
 /** 벽 + 준비 단계에는 본부 밖으로 못 나감 (정문이 막힘) */
@@ -491,11 +491,11 @@ function snapshotFor(room, viewerId, spectator) {
     if (s.running) f |= GFLAG.run;
     if (s.slide) f |= GFLAG.slide;
     list.push([uid, Math.round(s.x * 10) / 10, Math.round(s.y * 10) / 10, s.dir, s.moving ? 1 : 0, bush ? 1 : 0, s.dig ? 1 : 0, inv ? inv.level : 1, sh,
-      f, s.hp != null && g.balls ? Math.round(s.hp / Combat.maxHp(room) * 100) : 100]);
+      f, s.hp != null && g.balls ? Math.round(s.hp / Combat.maxHp(room) * 100) : 100, Math.round(s.vx || 0), Math.round(s.vy || 0), s.hp != null && g.balls ? Math.round(s.hp) : Combat.maxHp(room)]);
   }
   const snap = { t, p: list, sm: g.snowmen };
   const me = g.pos.get(viewerId);
-  if (me) snap.my = { st: Math.round(me.st), mul: +(me.mul || 1).toFixed(3), cd: Math.max(0, (me.tackleCd || 0) - t) };
+  if (me) snap.my = { st: Math.round(me.st), mul: +(me.mul || 1).toFixed(3), cd: Math.max(0, (me.tackleCd || 0) - t), run: !!me.running };
   // 덫: 우리 팀 것은 또렷하게, 상대 팀 것은 아주 희미하게 보이도록 표시만 다르게 보냄
   if ((g.phase === 'gather' || g.phase === 'battle') && g.traps.length && (mySide != null || spectator)) snap.tr = g.traps.map(x => [x.id, x.x, x.y, x.type, (x.side === mySide || spectator) ? 1 : 0]);
   if (g.phase === 'battle' && g.balls) Object.assign(snap, Combat.snapExtra(room, viewerId));
@@ -512,7 +512,10 @@ function sendSnapshots(room) {
     const sk = io.sockets.sockets.get(sid);
     if (!sk || !sk.data.user) continue;
     const uid = sk.data.user.id;
-    sk.emit('game:snap', snapshotFor(room, uid, !room.players.has(uid)));
+    const snap = snapshotFor(room, uid, !room.players.has(uid));
+    // Do not let stale positions queue up behind a slow connection; keep action effects reliable.
+    const target = snap.fx?.length ? sk : sk.volatile;
+    target.emit('game:snap', snap);
   }
 }
 
