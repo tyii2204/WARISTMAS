@@ -22,7 +22,7 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       if (u) await p.addInitScript(t => localStorage.setItem('waristmas_token', t), u.token);
       await p.goto(base);
       const credits = p.locator('#btn-feedback + .main-credits');
-      await credits.waitFor(); assert.match(await credits.textContent(), /^제작자\s+정현준, 이성민, 김하진$/);
+      await credits.waitFor(); assert.match(await credits.textContent(), /^by\s+정현준, 이성민, 김하진$/);
     }));
     const visible = (page, text) => page.getByText(text, { exact: true }).waitFor({ timeout: 6000 });
     await mobile.getByRole('button', { name: '피드백/소감 보내기' }).click();
@@ -92,7 +92,8 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       }
       await mobile.locator('#btn-prepare-ready').click(); await main.waitForFunction(() => document.querySelector('#prepare-status').textContent.includes('모두 준비됐어요'));
       await main.locator('#btn-prepare-ready').click(); await main.waitForFunction(() => document.body.dataset.phase === 'battle');
-      await main.keyboard.press('e'); await main.locator('#modal-shop:not(.hidden)').waitFor();
+      await main.locator('#btn-battle-shop').waitFor(); assert.equal(await main.locator('#btn-act').isVisible(), false);
+      await main.locator('#btn-battle-shop').click(); await main.locator('#modal-shop:not(.hidden)').waitFor();
       assert.deepEqual(await main.locator('#shop-tabs button:visible').allTextContents(), ['눈덩이', '금고']);
       if (process.env.QA_SEEDED) assert.ok(await main.locator('[data-buy="basic"][data-ten]').isDisabled());
       await main.getByRole('button', { name: '금고', exact: true }).click();

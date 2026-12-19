@@ -703,14 +703,16 @@
       b.r(3, 16, 3, 7, P.wood[1]); b.r(26, 16, 3, 7, P.wood[1]);
     });
   }
-  // ----------------------------------------------------------- 4단계 전투 그림 (어드민 PNG ID: ball_basic ~ ball_electric, ball_ult, grave)
+  // ----------------------------------------------------------- 전투 그림 (어드민 PNG ID: ball_*, grave)
   const BALL_COL = {
     basic: [P.snow[0], P.snow[3], P.snow[5]],
     stone: [P.stone[4], P.stone[2], P.stone[1]],
     ice: [P.ice[4], P.ice[2], P.ice[0]],
     firework: ['#ffe37a', '#ef6a5e', '#9c2430'],
     magma: ['#ffd166', '#f07a2a', '#9c2c14'],
-    electric: ['#fffbd0', '#ffe14a', '#c9a11c'],
+    frost: ['#edffff', '#40d7fa', '#2657ad'],
+    santa: ['#f7fcff', '#91b4ff', '#c9437d'],
+    grinch: ['#f8ffd7', '#87da63', '#407858'],
     ult: [P.snow[0], P.ice[3], P.ice[1]]
   };
   /** 날아가는 눈덩이 (8x8, 궁극기는 12x12) */
@@ -722,7 +724,8 @@
       b.r(2, 2, 2, 2, c[0]); b.r(4, 5, 2, 1, c[2]); b.p(5, 4, c[2]);
       if (type === 'stone') { b.p(4, 3, P.stone[0]); b.p(2, 4, P.stone[1]); }
       if (type === 'firework') { b.p(4, 0, '#ffe37a'); b.p(5, 0, P.wood[2]); }
-      if (type === 'electric') { b.p(3, 3, '#ffffff'); b.p(4, 4, '#ffffff'); }
+      if (['frost', 'ice', 'santa'].includes(type)) { b.p(3, 0, c[0]); b.p(6, 3, c[0]); b.p(3, 3, '#ffffff'); b.p(4, 4, '#ffffff'); }
+      if (type === 'grinch') { b.p(2, 1, c[2]); b.p(5, 2, c[0]); b.p(4, 7, c[0]); }
       if (type === 'magma') { b.p(3, 4, '#ffe37a'); }
     });
   }
@@ -741,7 +744,7 @@
       b.r(7, 1, 2, 7, P.wood[2]); b.r(5, 3, 6, 2, P.wood[2]); b.r(7, 1, 1, 6, P.wood[3]);
     });
   }
-  const FX_COL = { basic: '#ffffff', stone: '#959db3', ice: '#9ccbe8', firework: '#ffd166', magma: '#f07a2a', electric: '#ffe14a', ult: '#bfe0f3' };
+  const FX_COL = { basic: '#ffffff', stone: '#a2abc9', ice: '#a9d0ff', firework: '#ffcc68', magma: '#ff8346', frost: '#60eaff', santa: '#c6acff', grinch: '#a9f87d', ult: '#9dddff' };
 
   /** 가방 아이콘 (어드민 PNG ID: bag) */
   function bagIcon() {

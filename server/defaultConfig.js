@@ -79,6 +79,7 @@ module.exports = {
         tackleDistPx: S('태클 미끄러지는 거리', 48, 8, 200, 1, 'px', '한 칸 = 16px'),
         tackleSlideSec: S('태클 미끄러지는 시간', 0.55, 0.1, 2, 0.05, '초'),
         tackleCooldownSec: S('태클 쿨타임', 4, 0, 30, 0.5, '초'),
+        tackleDropPct: S('태클로 떨어지는 가방 수량', 10, 0, 100, 1, '%', '확률이 아닌 수량 비율. 0%가 아니면 최소 1개.'),
         downedSec: S('빈사 상태 지속', 4, 0.5, 30, 0.5, '초', '태클·얼음 덫에 맞으면 못 움직이고 못 팜'),
         trapMaxPerPlayer: S('1인당 덫 설치 최대', 3, 0, 20, 1, '개'),
         trapDurationSec: S('덫 유지 시간', 90, 5, 600, 5, '초'),
@@ -96,7 +97,16 @@ module.exports = {
         tackleCost: S('태클 기력 소모', 35, 0, 500, 1, '점')
       }
     },
-    visuals: { label: '경기 화면', items: { depth: S('배경 피사계 심도', 10, 0, 100, 1, '%', '0은 끄기, 캐릭터와 화면 정보에는 적용되지 않아요') } },
+    visuals: { label: '경기 화면', items: {
+      depth: S('배경 피사계 심도', 10, 0, 100, 1, '%'), frost: S('가장자리 성에', 68, 0, 100, 1, '%'), blue: S('동결 파란빛', 22, 0, 100, 1, '%'),
+      lowThreshold: S('저체력 기준 (미만)', 10, 0, 100, 1, '%'), red: S('저체력 붉은빛', 42, 0, 100, 1, '%'), dim: S('저체력 어두움', 22, 0, 100, 1, '%'), dead: S('사망 어두움', 58, 0, 100, 1, '%')
+    } },
+    notices: { label: '전투 알림', items: {
+      ammoOn: S('탄약 보충 안내 (0 끄기 · 1 켜기)', 1, 0, 1), ammo: { type: 'text', label: '탄약 보충 문구', value: '눈덩이가 없어요! 삽을 들고 E 또는 파기로 눈을 캐면 기본탄을 보충할 수 있어요.' },
+      snowOn: S('눈사람 피해 안내 (0 끄기 · 1 켜기)', 1, 0, 1), snow: { type: 'text', label: '눈사람 피해 문구', desc: '{team}: 이름, {damage}: 피해량, {hp}: 남은 체력', value: '{team} 눈사람 −{damage} HP · 남은 체력 {hp}' },
+      ultOn: S('궁극기 충전 안내 (0 끄기 · 1 켜기)', 1, 0, 1), ult: { type: 'text', label: '궁극기 충전 문구', value: '궁극기가 충전됐어요! Q 또는 궁극기 버튼을 누르세요.' },
+      frozenOn: S('동결 안내 (0 끄기 · 1 켜기)', 1, 0, 1), frozen: { type: 'text', label: '동결 문구', value: '얼음에 갇혔어요!' }
+    } },
     bag: {
       label: '가방',
       items: {
@@ -127,7 +137,9 @@ module.exports = {
         ultChargePerSec: S('궁극기 게이지 자연 충전 (임시값)', 1, 0, 50, 0.5, '점/초', '전투 중 살아 있으면 차오름'),
         ultChargePerDamage: S('궁극기 게이지: 준 피해 1당 (임시값)', 1.5, 0, 20, 0.1, '점'),
         ultDamage: S('궁극기: 적 플레이어 피해 (임시값)', 35, 0, 500, 1, 'HP', '강화 배율이 곱해짐'),
-        ultStunSec: S('궁극기: 적 플레이어 기절 시간 (임시값)', 1.5, 0, 10, 0.1, '초'),
+        ultStunSec: S('궁극기 동결 시간', 1.5, 0, 10, 0.1, '초'),
+        iceWindow: S('얼음탄 연속 피격 제한 시간', 4, 0.5, 15, 0.1, '초'),
+        iceFreezeSec: S('얼음탄 동결 시간', 2, 0, 10, 0.1, '초'),
         ultSnowmanHeal: S('궁극기: 우리 눈사람 회복량 (임시값)', 8, 0, 100, 1, 'HP', '최대 HP를 넘지 않음'),
         ultSnowmanDamage: S('궁극기: 상대 눈사람 피해 (임시값)', 8, 0, 100, 1, 'HP', '0이면 상대 눈사람엔 효과 없음'),
         ultHitRadiusPx: S('궁극기 눈덩이 크기(맞는 판정) (임시값)', 14, 4, 40, 1, 'px', '팀원은 통과함'),
@@ -359,10 +371,10 @@ module.exports = {
       rows: [
         { id: 'basic', name: '기본 눈덩이', damage: 10, speed: 260, cooldown: 0.45, price: 60, ammo: 10, effectValue: 0, effectSec: 0, sound: 'crunch', desc: '시작과 부활 때 30개를 보급해요.' },
         { id: 'stone', name: '돌멩이 눈덩이', damage: 18, speed: 240, cooldown: 0.7, price: 95, ammo: 10, effectValue: 0, effectSec: 0, sound: 'thud', desc: '단단하고 아프다.' },
-        { id: 'ice', name: '얼음 눈덩이', damage: 12, speed: 280, cooldown: 0.6, price: 120, ammo: 10, effectValue: 40, effectSec: 2, sound: 'ice', desc: '맞으면 효과량% 감속.' },
+        { id: 'ice', name: '서리 눈덩이', damage: 12, speed: 280, cooldown: 0.6, price: 120, ammo: 10, effectValue: 40, effectSec: 2, sound: 'ice', desc: '맞으면 효과량% 감속.' },
         { id: 'firework', name: '폭죽 눈덩이', damage: 14, speed: 230, cooldown: 0.9, price: 180, ammo: 6, effectValue: 40, effectSec: 0, sound: 'pop', desc: '터지며 반경 효과량px 범위 피해.' },
         { id: 'magma', name: '마그마 눈덩이', damage: 8, speed: 240, cooldown: 0.8, price: 220, ammo: 6, effectValue: 3, effectSec: 4, sound: 'fire', desc: '초당 효과량 지속 데미지.' },
-        { id: 'electric', name: '전기 눈덩이', damage: 8, speed: 300, cooldown: 1.0, price: 270, ammo: 5, effectValue: 0, effectSec: 0.8, sound: 'zap', desc: '짧은 시간 기절.' }
+        { id: 'frost', name: '얼음 눈덩이', damage: 8, speed: 300, cooldown: 1.0, price: 270, ammo: 5, effectValue: 0, effectSec: 0, sound: 'snowLand', desc: '연속 두 번 맞으면 동결.' }
       ]
     },
     upgrades: {

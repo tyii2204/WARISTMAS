@@ -200,6 +200,7 @@
     s.on('chat', addChat);
     s.on('game:me', (me) => {
       const prev = state.me; state.me = me;
+      if (prev && me.gainSeq > prev.gainSeq && !flipBusy && !['result', 'final'].includes(state.room?.game?.phase)) Sfx.play('coin');
       if (prev && me.gold !== prev.gold) { const g = $('#hud-gold'); g.classList.remove('bump'); void g.offsetWidth; g.classList.add('bump'); }
       renderMe();
     });
@@ -542,11 +543,11 @@
     $('#btn-trap').classList.toggle('hidden', !fieldPh || !isPlayer || !trapCount());
     $('#me-sta').classList.toggle('hidden', !isPlayer || !['gather', 'prepare', 'battle'].includes(g.phase));
     if (!['gather', 'prepare', 'battle'].includes(g.phase)) $('#panel-board').classList.add('hidden');
-    if (!inBattle) { $('#dead-overlay').classList.add('hidden'); $('#boss-hud').classList.add('hidden'); $('#cargo-hud').classList.add('hidden'); WGame.toggleUlt(false); }
+    if (!inBattle) { $('#dead-overlay').classList.add('hidden'); $('#boss-hud').classList.add('hidden'); $('#cargo-hud').classList.add('hidden'); $('#battle-tint').removeAttribute('style'); if (!fieldPh) $('#battle-notices').replaceChildren(); ultReady = false; lastHp = null; WGame.toggleUlt(false); }
     renderSnow();
     if (!['gather', 'prepare', 'battle'].includes(g.phase)) closeModal('modal-shop');
     if (!$('#modal-shop').classList.contains('hidden')) renderShop();
-    Sfx.setMode(inBattle ? 'battle' : (g.phase === 'result' || g.phase === 'final') ? 'off' : 'game');
+    Sfx.setMode(inBattle ? (g.tiebreak && activeDuel ? 'duel' : 'battle') : (g.phase === 'result' || g.phase === 'final') ? 'off' : 'game');
     $('.game-center').classList.toggle('hidden', g.phase === 'result' || g.phase === 'final');
     renderResult();
     renderMe();
@@ -621,11 +622,30 @@
     const what = g.phase === 'final' ? '대기실로 돌아가요' : g.round >= g.totalRounds ? '최종 순위를 보여 줘요' : '다음 라운드가 시작돼요';
     $('#result-wait').textContent = amHost ? `버튼을 누르지 않으면 ${left} 뒤 자동으로 ${what}` : `방장(${host ? host.username : '-'})을 기다리는 중 · ${left} 뒤 자동으로 ${what}`;
   }
+  let incomeKey = '', incomeTimer;
+  function renderIncome(res) {
+    const p = res.players?.find(p => p.uid === state.user.id), box = $('#round-income');
+    box.classList.toggle('hidden', !p || state.role !== 'player');
+    if (!p || state.role !== 'player') return;
+    const target = Math.max(0, Math.round(p.earned)), key = `${state.room.id}:${res.round}:${p.uid}:${target}`;
+    if (incomeKey === key) return;
+    incomeKey = key; clearTimeout(incomeTimer);
+    let shown = 0;
+    const value = $('#round-income-value');
+    value.textContent = '0G'; $('#round-income-total').textContent = `${target.toLocaleString('ko-KR')}G`;
+    const step = () => {
+      if (incomeKey !== key || state.room?.game?.phase !== 'result' || state.screen !== 'game' || shown >= target) return;
+      shown = Math.min(target, shown + 100); value.textContent = `${shown.toLocaleString('ko-KR')}G`; Sfx.play('coin', { count: true });
+      if (shown < target) incomeTimer = setTimeout(step, Math.max(20, Math.min(64, 2300 / Math.ceil(target / 100))));
+    };
+    if (target) incomeTimer = setTimeout(step, 160);
+  }
   function renderRoundResult(g, me, last) {
     const res = g.results[g.results.length - 1]; if (!res) return;
     const max = (WGame.G.world && WGame.G.world.snowmanMax) || 100;
     $('#result-round').textContent = `${res.round} / ${g.totalRounds} 라운드`;
     $('#result-title').textContent = `${res.round}라운드 결과`;
+    renderIncome(res);
     const names = res.winners.map(id => `<b style="color:${sideCol(id)}">${esc(sideName(res, id))}</b>`).join(', ');
     const iWon = me && res.winners.includes(me);
     $('#result-win').innerHTML = (res.draw ? `공동 승리! ${names}` : `승리: ${names}`) + (res.tiebreak ? ' <span class="muted small">(단판 승부전)</span>' : '') +
@@ -670,6 +690,7 @@
       list.map(p => `<tr class="${cls(p)}">${name(p)}<td><b>${p.score.toLocaleString()}</b></td><td>${p.kills} / ${p.deaths}</td><td>${p.throws ? p.acc + '%' : '-'}</td><td>${p.dmg} / ${p.taken}</td><td>${p.tackles} / ${p.trapHits}</td><td>${G(p.digValue)}</td><td>${G(p.sold)}</td><td>${G(p.loot)}</td><td>${G(p.interest)}</td></tr>`).join('') + '</tbody>';
   }
   function renderFinal(g, me) {
+    $('#round-income').classList.add('hidden');
     const f = g.final; if (!f) return;
     $('#result-round').textContent = `${f.rounds}라운드 모두 끝`;
     $('#result-title').textContent = '최종 순위';
@@ -788,10 +809,10 @@
       return;
     }
     if (!['Space', 'KeyE', 'Escape'].includes(e.code)) return;
-    if (e.code === 'Space' && (battleShop() || document.activeElement.matches('button:focus-visible'))) return;
+    if (e.code === 'Space' && battleShop()) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (e.repeat) return;
-    if (e.code === 'Space') $('#shop-sellall').click(); else closeShop();
+    if (e.code === 'Space') { if (!flipBusy) $('#shop-sellall').click(); } else closeShop();
   }, true);
   $('#shop-sellall').addEventListener('click', () => act('sell', { all: true }));
   async function openShop() {
@@ -807,7 +828,7 @@
   async function act(name, payload) {
     const r = await emit('game:act', { name, ...(payload || {}) });
     if (!r.ok) { toast(r.error, true); Sfx.play('cancel'); } else if (r.msg) toast(r.msg);
-    if (r.ok) Sfx.play(({ sell: 'sell', upgrade: 'upgrade', ammo: 'buy', shovel: 'upgrade', buyTrap: 'buy', deposit: 'coin', withdraw: 'coin', flipCash: 'coin', flipStart: 'click' })[name] || 'click');
+    if (r.ok && !['sell', 'deposit', 'withdraw', 'flipCash'].includes(name)) Sfx.play(({ upgrade: 'upgrade', ammo: 'buy', shovel: 'upgrade', buyTrap: 'buy' })[name] || 'click');
     return r;
   }
 
@@ -937,7 +958,7 @@
       if (!r.ok) { flipBusy = false; spin.stop(); toast(r.error, true); return renderShop(); }
       await spin.land(r.result);
       flipLast = r.result; flipBusy = false; renderShop();
-      Sfx.play(r.win ? 'flipWin' : 'lose');
+      Sfx.play(r.win ? (r.auto ? 'coin' : 'flipWin') : 'lose');
       if (!r.win) toast(`${r.result === 'front' ? '앞면' : '뒷면'}! 아쉽게 ${r.lost.toLocaleString()}G를 잃었어요`, true);
       else if (r.auto) toast(`${r.streak}번 연속 성공! ${r.pot.toLocaleString()}G를 받았어요`);
       else toast(`맞혔어요! 지금 ${r.pot.toLocaleString()}G`);
@@ -978,7 +999,7 @@
   const ballURL = (id) => { if (!ballURLs.has(id)) ballURLs.set(id, Art.ballIcon(id).toDataURL()); return ballURLs.get(id); };
   function ballEffect(r) {
     const v = r.effectValue, s = r.effectSec;
-    return ({ ice: `맞으면 ${s}초 동안 ${v}% 느려짐`, firework: `터지면서 반경 ${v}px 범위 피해`, magma: `${s}초 동안 초당 ${v} 화상 피해`, electric: `${s}초 기절`, stone: '단단해서 아파요', basic: '시작과 부활 때 30개 보급' })[r.id] || r.desc || '';
+    return ({ ice: `맞으면 ${s}초 동안 ${v}% 느려짐`, frost: '연속 두 번 맞으면 동결', firework: `터지면서 반경 ${v}px 범위 피해`, magma: `${s}초 동안 초당 ${v} 화상 피해`, stone: '단단해서 아파요', basic: '시작과 부활 때 30개 보급' })[r.id] || r.desc || '';
   }
   const ballsList = () => ((WGame.G.world && WGame.G.world.snowballs) || []).slice(0, 6);
   function buildToolbar() {
@@ -994,7 +1015,7 @@
       s.addEventListener('click', () => { if (!trap) WGame.selectBall(b.id); else { WGame.G.trapSel = b.id; renderTools(); } }); tb.append(s);
     };
     ballsList().forEach((b, i) => slot(b, i + 1, false));
-    const shovel = document.createElement('div'); shovel.className = 'slot shovel-slot'; tb.append(shovel);
+    const shovel = document.createElement('button'); shovel.type = 'button'; shovel.className = 'slot shovel-slot'; shovel.setAttribute('aria-label', '삽으로 눈 파기'); shovel.addEventListener('click', () => WGame.digSnow()); tb.append(shovel);
     traps.forEach((b, i) => slot(b, i < 3 ? i + 7 : '', true)); tb.append(bagSlot);
     $('#throw-ico').style.backgroundImage = `url(${ballURL(WGame.G.ballSel)})`;
     markBallSel(WGame.G.ballSel); renderAmmo();
@@ -1029,7 +1050,20 @@
     }).join('');
     for (const b of w.bases) if (snowPrev[b.id] == null || Math.abs(snowPrev[b.id] - (sm[b.id] ?? max)) > 1) snowPrev[b.id] = sm[b.id] ?? max;
   }
-  let lastSnowDraw = 0, lastHp = null;
+  let lastSnowDraw = 0, lastHp = null, ultReady = false, activeDuel = false, previousAmmo = null;
+  const arenaNotice = (id, vars = {}) => {
+    const options = WGame.G.world?.notices;
+    if (!options?.[id + 'On'] || !options[id]) return;
+    const box = $('#battle-notices'), text = options[id].replace(/\{(\w+)\}/g, (raw, key) => Object.hasOwn(vars, key) ? String(vars[key]) : raw);
+    if (id === 'ammo' && box.lastElementChild?.textContent === text) return;
+    const el = document.createElement('div'); el.textContent = text; box.append(el);
+    while (box.children.length > 4) box.firstElementChild.remove();
+    setTimeout(() => el.remove(), 3400);
+  };
+  function snowNotice(side, damage) {
+    if (!side || !(damage > 0)) return;
+    arenaNotice('snow', { team: WGame.G.world.bases.find(b => b.id === side)?.name || '팀', damage, hp: +(WGame.G.snowmen[side] || 0).toFixed(1) });
+  }
   function onBattle(s) {
     if ($('#game-admin').open) renderDummyTools(s.dummies || []);
     if (s.my) {
@@ -1048,15 +1082,31 @@
     $('#boss-hud').classList.toggle('hidden', !s.boss);
     if (s.boss) { const b = s.boss; $('#boss-name').textContent = b.type === 'santa' ? '산타' : '그린치'; $('#boss-hud').classList.toggle('enraged', b.phase === 2); $('#boss-hp').textContent = `${Math.ceil(b.hp)} / ${b.max}${b.phase === 2 ? ' · 2페이즈' : ''}`; $('#boss-progress').max = b.max; $('#boss-progress').value = b.hp; }
     if (s.my && !s.me && state.room.game.phase === 'gather') { $('#me-hp-fill').style.width = `${s.my.hp / s.my.max * 100}%`; $('#me-hp-num').textContent = s.my.hp; }
-    const m = s.me; if (!m) return;
+    const phase = state.room.game.phase;
+    if (phase === 'battle') {
+      activeDuel = s.tb?.length === 2 && state.room.players.filter(p => p.connected && s.tb.includes(state.room.mode === 'team' ? p.team : 'p' + p.userId)).length === 2;
+      Sfx.setMode(activeDuel ? 'duel' : 'battle');
+    } else { activeDuel = false; previousAmmo = null; }
+    const m = s.me, v = WGame.G.world?.visuals || {}, tint = $('#battle-tint');
+    const freeze = !m?.dead && (m?.frozen || s.my?.waterIceMs > 0);
+    const ratio = m?.hpRatio ?? (s.my ? s.my.hp / s.my.max : 1);
+    const low = !m?.dead && ['gather', 'battle'].includes(phase) && ratio * 100 < (v.lowThreshold ?? 10);
+    const tintStyle = `--frost:${freeze ? (v.frost ?? 68) / 100 : 0};--cold:${freeze ? (v.blue ?? 22) / 100 : 0};--danger-red:${low ? (v.red ?? 42) / 100 : 0};--dim:${m?.dead ? (v.dead ?? 58) / 100 : low ? (v.dim ?? 22) / 100 : 0}`;
+    if (tint.dataset.style !== tintStyle || !tint.hasAttribute('style')) { tint.dataset.style = tintStyle; tint.style.cssText = tintStyle; }
+    if (!m) return;
+    const ammo = m.ammo?.[WGame.G.ballSel] || 0;
+    if (previousAmmo?.id === WGame.G.ballSel && previousAmmo.n > 0 && !ammo) arenaNotice('ammo');
+    previousAmmo = { id: WGame.G.ballSel, n: ammo };
     const cargo = $('#cargo-hud'); cargo.classList.toggle('hidden', !m.cargo);
     if (m.cargo) cargo.textContent = `${m.cargo.toLocaleString()}G 운반 중 · 내 본부로 돌아가세요`;
     const pct = Math.max(0, m.hp / m.max * 100);
     $('#me-hp-fill').style.width = pct + '%'; $('#me-hp-num').textContent = m.hp;
     $('#me-hp').classList.toggle('low', pct <= 30);
-    if (lastHp != null && m.hp < lastHp) { Sfx.play('hurt'); const e = $('#me-hp'); e.classList.remove('hurt'); void e.offsetWidth; e.classList.add('hurt'); }
+    if (lastHp != null && m.hp < lastHp) { const e = $('#me-hp'); e.classList.remove('hurt'); void e.offsetWidth; e.classList.add('hurt'); }
     lastHp = m.hp;
     const up = Math.min(1, m.ult / m.ultMax);
+    if (up >= 1 && !ultReady) { arenaNotice('ult'); Sfx.play('charged'); }
+    ultReady = up >= 1;
     $('#ult-ring').style.setProperty('--fill', (up * 360).toFixed(1) + 'deg');
     $('#ult-pct').textContent = Math.floor(up * 100) + '%';
     $('#btn-ult').classList.toggle('ready', up >= 1);
@@ -1071,9 +1121,12 @@
   const nameOfUid = (id) => { const p = state.room && state.room.players.find(q => q.userId === id); return p ? p.username : '?'; };
   function feed(f) {
     const box = $('#kill-feed'), d = document.createElement('div');
+    if (f.k === 'freeze') { if (f.v === state.user.id) arenaNotice('frozen'); return; }
+    if (f.k === 'smDamage' || (f.k === 'boom' && f.amt < 0)) { snowNotice(f.side, f.damage ?? -f.amt); return; }
+    if (f.k === 'kill') snowNotice(f.side, f.melt);
     if (f.k === 'boss') { bigBanner(f.type === 'santa' ? '산타 출현!' : '그린치 출현!', '맵 중앙 부근에서 보스를 찾아요', 3200); Sfx.play('tiebreak'); return; }
     if (f.k === 'bossrage') { bigBanner(f.type === 'santa' ? '산타가 화났어요!' : '그린치가 화났어요!', '2페이즈 · 눈덩이가 더 세지고 빨라져요', 2500); Sfx.play('tiebreak'); return; }
-    if (f.k === 'bosswin') { toast(`${f.type === 'santa' ? '산타' : '그린치'} 처치! ${f.side === mySide() ? `우리 팀 보상 ${f.amt.toLocaleString()}G` : '다른 팀이 보상을 받았어요'}`); return; }
+    if (f.k === 'bosswin') { if (f.type === 'santa' && f.side === mySide() && f.amt > 0) Sfx.play('coin'); toast(`${f.type === 'santa' ? '산타' : '그린치'} 처치! ${f.side === mySide() ? `우리 팀 보상 ${f.amt.toLocaleString()}G` : '다른 팀이 보상을 받았어요'}`); return; }
     if (f.k === 'intrusion') { toast('침입 감지! 누군가 우리 금고를 열고 있어요', true); return; }
     if (f.k === 'cargo') { toast(`${f.amt.toLocaleString()}G를 내 본부까지 운반하세요`); return; }
     if (f.k === 'kill') {
@@ -1129,7 +1182,7 @@
   }
   $('#btn-ult').addEventListener('click', () => {
     const m = WGame.G.bm; if (!m || m.ult < m.ultMax) return toast('궁극기 게이지가 아직 덜 찼어요', true);
-    WGame.toggleUlt(); if (WGame.G.ultMode) toast('조준해서 던지세요. 우리 눈사람은 회복, 적은 피해+기절이에요');
+    WGame.toggleUlt(); if (WGame.G.ultMode) toast('조준해서 던지세요. 우리 눈사람은 회복, 적은 피해와 동결이에요');
   });
   $('#btn-throw').addEventListener('click', () => WGame.throwFacing());
   const coinURL = (side) => Art.coin(side).toDataURL();
@@ -1144,20 +1197,26 @@
   // 행동 버튼(파기/상점)은 서 있는 곳에 따라 바뀜
   setInterval(() => {
     if (state.screen !== 'game') return;
-    const n = WGame.nearInfo(), b = $('#btn-act');
-    b.classList.toggle('hidden', !n);
+    const n = WGame.nearInfo(), b = $('#btn-act'), battleSupply = battleShop() && WGame.insideHQ() && state.role === 'player' && WGame.G.bm && !WGame.G.bm.dead && !WGame.G.bm.elim && !WGame.G.meStun && !WGame.G.meDown;
+    $('#btn-battle-shop').classList.toggle('hidden', !battleSupply);
+    $('#btn-pickup').classList.toggle('hidden', !WGame.nearDrop());
+    b.classList.toggle('hidden', !n || (battleShop() && n.kind === 'shop'));
     if (n) { $('#act-label').textContent = n.label; b.classList.toggle('shop', n.kind === 'shop'); b.classList.toggle('busy', n.kind === 'digging'); }
     if (!$('#modal-shop').classList.contains('hidden') && !(battleShop() ? WGame.insideHQ() && !WGame.G.bm?.dead && !WGame.G.bm?.elim && !WGame.G.meStun && !WGame.G.meDown : WGame.inShopZone())) { closeShop(); toast('상점을 닫았어요'); }
   }, 150);
   $('#btn-act').addEventListener('click', () => WGame.interact());
+  $('#btn-battle-shop').addEventListener('click', openShop);
+  $('#btn-pickup').addEventListener('click', WGame.pickup);
   WGame.G.hooks = {
     onDug: (d) => {
       if (d.kind === 'empty') { Sfx.play('empty'); return toast(`${d.name || '그냥 눈'}… 꽝이에요`); }
       Sfx.play('dug', { level: d.kind === 'item' ? Math.max(0, tables().grades.findIndex(x => x.id === d.grade)) : 0 });
       const g = d.kind === 'item' ? gradeRow(d.grade) : null;
+      if (d.grade === 'angel') Sfx.play('angel');
       toast(`${g ? g.name + ' ' : ''}${josa(entryName(d), '을', '를')} 얻었어요!`);
     },
     onMsg: (m, err) => toast(m, err),
+    onEmpty: () => arenaNotice('ammo'),
     onBag: () => toggleBag(),
     onShop: openShop,
     onBattle, onFeed: feed,
@@ -1228,7 +1287,13 @@
     timer.classList.toggle('urgent', danger);
     const warning = $('#end-warning'), count = $('#end-count');
     warning.classList.toggle('hidden', !danger || !message); if (danger && warning.textContent !== message) warning.textContent = message;
-    count.classList.toggle('hidden', !danger || left > 5000); if (danger && left <= 5000) count.textContent = Math.ceil(left / 1000);
+    const finalBeat = danger && left <= 5000 ? String(Math.ceil(left / 1000)) : '';
+    count.classList.toggle('hidden', !finalBeat);
+    if (finalBeat && (count.textContent !== finalBeat || !count.dataset.beat)) {
+      count.textContent = finalBeat;
+      if (r.game.phase === 'battle') Sfx.play('finalBeat', { beat: Number(finalBeat) });
+    }
+    count.dataset.beat = finalBeat;
     renderResultWait();
   }, 250);
 

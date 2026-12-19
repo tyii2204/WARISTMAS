@@ -12,7 +12,7 @@ const DEFAULTS = require('./defaultConfig');
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // 저장된 설정의 버전. 규칙이 크게 바뀌면 올리고, 아래 migrate 에서 한 번만 고칩니다.
-const VERSION = 9;
+const VERSION = 10;
 
 /** 6: 강화·삽 1~10단계, 삽 인챈트(행운·속도), 전투 2분 30초, 눈더미 표시 없앰 */
 function migrate(saved) {
@@ -48,6 +48,13 @@ function migrate(saved) {
   if ((saved.version || 0) < 9) {
     const slide = saved.settings?.gather?.items?.tackleSlideSec;
     if (slide?.value === 0.35) slide.value = 0.55;
+  }
+  if ((saved.version || 0) < 10) {
+    const frost = DEFAULTS.tables.snowballs.rows.find(r => r.id === 'frost');
+    const rows = saved.tables?.snowballs?.rows;
+    if (Array.isArray(rows)) saved.tables.snowballs.rows = rows.flatMap(r => r.id === 'electric'
+      ? (rows.some(x => x.id === 'frost') ? [] : [{ ...frost, damage: r.damage, speed: r.speed, cooldown: r.cooldown, price: r.price, ammo: r.ammo }])
+      : [r.id === 'ice' && r.name === '얼음 눈덩이' ? { ...r, name: '서리 눈덩이' } : r]);
   }
   saved.version = VERSION;
   return saved;

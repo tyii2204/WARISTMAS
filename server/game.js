@@ -53,6 +53,7 @@ function create(room, io, TEAMS, SOLO_HATS) {
   players.forEach(p => { g.names[p.userId] = p.username; g.colors[p.userId] = colorOf(room, p, TEAMS, SOLO_HATS); Eco.invOf(room, p.userId); });
   g.piles = world.piles.map((p, id) => ({ id, x: p.x, y: p.y, v: p.v, full: true, digBy: null, respawnAt: 0 }));
   g.traps = []; g.trapSeq = 1;
+  g.drops = []; g.dropSeq = 1;
   resetPiles(room);
   spawnAll(room);
   clearInterval(room.timers.tick);
@@ -77,7 +78,7 @@ function worldPayload(room) {
     snowballs: (room.cfg.tables.snowballs || []).map(r => ({ ...r, speed: Math.round((Number(r.speed) || 260) * ballSpeedPct(room)) })), snowmanMax: Math.max(1, Number(room.cfg.snowman.hp) || 100),
     combat: { range: room.cfg.combat.throwRangePx, minRange: room.cfg.combat.throwMinRangePx, chargeSec: room.cfg.combat.chargeSec, ultRange: room.cfg.combat.ultRangePx, ultHit: room.cfg.combat.ultHitRadiusPx, hp: Math.max(1, Number(room.cfg.player.hp) || 100) },
     stamina: { max: staMax(room), runMult: room.cfg.stamina.runMult, runCost: room.cfg.stamina.runCost, tackleCost: room.cfg.stamina.tackleCost, tackleCooldownSec: room.cfg.gather.tackleCooldownSec, slideSec: room.cfg.gather.tackleSlideSec, slideDist: room.cfg.gather.tackleDistPx }, trapMax: room.cfg.gather.trapMaxPerPlayer, bag: room.cfg.bag,
-    coinflip: room.cfg.coinflip, growth: room.cfg.growth, growthLabels: Eco.GROWTH, warning: room.cfg.phase.warning, battleIntro: room.cfg.phase.battleIntro, depth: room.cfg.visuals?.depth ?? 10, autoDeposit: room.cfg.vault.autoDeposit, openInGather: room.cfg.shop.openInGather
+    coinflip: room.cfg.coinflip, growth: room.cfg.growth, growthLabels: Eco.GROWTH, warning: room.cfg.phase.warning, battleIntro: room.cfg.phase.battleIntro, depth: room.cfg.visuals?.depth ?? 10, visuals: room.cfg.visuals, notices: room.cfg.notices, autoDeposit: room.cfg.vault.autoDeposit, openInGather: room.cfg.shop.openInGather
   };
 }
 
@@ -134,6 +135,7 @@ function onPhase(room, phase) {
   if (phase !== 'battle' && g.balls) Combat.stop(room);
   for (const s of g.pos.values()) { s.ix = 0; s.iy = 0; s.moving = false; s.dig = null; s.slide = null; s.downUntil = 0; s.stuckUntil = 0; s.waterFreezeUntil = 0; s.st = staMax(room); s.run = s.running = s.runSpent = false; }
   g.traps = [];   // 단계가 바뀌면 깔린 덫은 모두 사라짐 (채집 덫 → 준비, 전투 덫 → 결과)
+  g.drops = [];
   if (phase === 'gather') {
     g.night = Math.random() < 0.5;   // 라운드마다 아침/밤 무작위
     g.rstats = new Map();
@@ -177,6 +179,14 @@ function pilePx(p) { return { x: p.x * 16 + 8, y: p.y * 16 + 10 }; }
 
 function startDig(room, uid, payload) {
   const g = room.game;
+  if (g.phase === 'battle') {
+    const s = g.pos.get(uid), t = Date.now(), inv = Eco.invOf(room, uid);
+    if (!s || Combat.frozen(s, t) || Combat.elimOf(room, uid) || t < s.downUntil || t < s.stuckUntil || s.dig || s.slide || s.loot || WorldGen.inWater(g.world, s.x, s.y)) return { ok: false, error: '지금은 눈을 팔 수 없어요' };
+    if (inv.ammo.basic > 0) return { ok: false, error: '기본 눈덩이를 다 쓰면 눈을 파서 보충할 수 있어요' };
+    const sec = Math.max(.6, Eco.digSecOf(room.cfg, inv));
+    s.dig = { ammo: true, endsAt: t + sec * 1000, sec }; s.ix = s.iy = 0;
+    return { ok: true, sec };
+  }
   if (g.phase !== 'gather') return { ok: false, error: '눈더미는 채집 시간에만 팔 수 있어요' };
   const s = g.pos.get(uid); if (!s) return { ok: false };
   const range = room.cfg.gather.digRangePx;
@@ -213,7 +223,14 @@ function cancelDig(room, uid, why) {
 
 function finishDig(room, uid) {
   const g = room.game, s = g.pos.get(uid), pile = g.piles[s.dig.pileId];
+  const ammo = s.dig.ammo;
   s.dig = null;
+  if (ammo) {
+    const inv = Eco.invOf(room, uid), n = Math.max(0, 5 - (inv.ammo.basic || 0));
+    inv.ammo.basic += n;
+    g.fx.push({ k: 'dig', v: uid, x: s.x, y: s.y });
+    socketOf(room, uid)?.emit('game:dug', { ammo: n }); sendMe(room, uid); return;
+  }
   if (!pile || !pile.full) return;
   pile.full = false; pile.digBy = null;
   pile.respawnAt = Date.now() + room.cfg.gather.snowpileRespawnSec * 1000;
@@ -291,6 +308,32 @@ function downed(room, vid, sec, byUid, why) {
   if (v.dig) cancelDig(room, vid, why);
   if (v.loot) Combat.lootCancel(room, vid, why);
 }
+function spill(room, uid, s) {
+  const inv = Eco.invOf(room, uid), pct = room.cfg.gather.tackleDropPct ?? 10;
+  let total = Eco.bagCount(inv);
+  if (!total || pct <= 0) return;
+  const items = [], n = Math.min(total, Math.max(1, Math.floor(total * pct / 100)));
+  for (let i = 0; i < n; i++) {
+    let pick = Math.floor(Math.random() * total--);
+    const entry = inv.bag.find(e => (pick -= e.n) < 0);
+    items.push({ kind: entry.kind, id: entry.id, grade: entry.grade }); entry.n--;
+  }
+  inv.bag = inv.bag.filter(e => e.n > 0); s.bagValue = Eco.bagValue(room.cfg, inv);
+  room.game.drops.push({ id: room.game.dropSeq++, x: Math.round(s.x), y: Math.round(s.y), items });
+  sendMe(room, uid);
+}
+function pickup(room, uid, p) {
+  const g = room.game, s = g.pos.get(uid), t = Date.now();
+  if (!s || !['gather', 'battle'].includes(g.phase) || Combat.frozen(s, t) || t < s.downUntil || t < s.stuckUntil || t < (s.waterFreezeUntil || 0) || s.slide || Combat.elimOf(room, uid)) return { ok: false, error: '지금은 주울 수 없어요' };
+  const drop = g.drops.find(d => d.id === Number(p.id));
+  if (!drop || !Motion.sweptHit(s.x, s.y, s.x, s.y, drop.x, drop.y, 28, (x, y) => isSolidPx(g.world, x, y - 2))) return { ok: false, error: '물건 가까이 가야 해요' };
+  const inv = Eco.invOf(room, uid), n = Math.min(drop.items.length, Eco.bagCap(room.cfg, inv) - Eco.bagCount(inv));
+  if (n <= 0) return { ok: false, error: '가방이 가득 찼어요' };
+  for (const entry of drop.items.splice(0, n)) Eco.addToBag(inv, entry);
+  if (!drop.items.length) g.drops = g.drops.filter(d => d !== drop);
+  s.bagValue = Eco.bagValue(room.cfg, inv);
+  return { ok: true, count: n };
+}
 function placeTrap(room, uid, p) {
   const g = room.game, s = g.pos.get(uid), inv = Eco.invOf(room, uid), ga = room.cfg.gather;
   if (g.phase !== 'gather' && g.phase !== 'battle') return { ok: false, error: '덫은 채집·전투 시간에만 깔 수 있어요' };
@@ -353,7 +396,7 @@ function board(room, uid) {
 }
 
 const ACTIONS = {
-  tackle, trap: placeTrap, board: (room, uid) => board(room, uid), buyTrap: Eco.buyTrap,
+  tackle, pickup, trap: placeTrap, board: (room, uid) => board(room, uid), buyTrap: Eco.buyTrap,
   throw: (room, uid, p) => Combat.throwBall(room, uid, p),
   ult: (room, uid, p) => Combat.ultimate(room, uid, p),
   loot: (room, uid) => Combat.lootStart(room, uid),
@@ -425,7 +468,7 @@ function tick(room) {
     const startX = s.x, startY = s.y;
     s.vx = 0; s.vy = 0;
     if (s.dig) {
-      if (!p.connected || g.phase !== 'gather') cancelDig(room, uid);
+      if (!p.connected || (g.phase !== 'gather' && !(g.phase === 'battle' && s.dig.ammo))) cancelDig(room, uid);
       else if (now >= s.dig.endsAt) finishDig(room, uid);
     }
     const stopped = Combat.frozen(s, now) || now < (s.downUntil || 0) || now < (s.stuckUntil || 0) || now < (s.waterFreezeUntil || 0);
@@ -466,6 +509,7 @@ function tick(room) {
           const vp = room.players.get(vid); if (!vp || baseIdOf(room, vp) === baseIdOf(room, p)) continue;
           if ((v.x - startX) * vx + (v.y - startY) * vy < -4 * travel || !Motion.sweptHit(startX, startY, s.x, s.y, v.x, v.y, 18, (x, y) => isSolidPx(w, x, y - 1))) continue;
           downed(room, vid, Number(room.cfg.gather.downedSec) || 4, uid, '태클에 맞아 쓰러졌어요');
+          spill(room, vid, v);
           Eco.addStat(room, uid, 'tackles');
           g.fx = g.fx || []; g.fx.push({ k: 'tackle', v: vid, by: uid, x: Math.round(v.x), y: Math.round(v.y) });
           s.slide = null; break;
@@ -560,6 +604,7 @@ function snapshotFor(room, viewerId, spectator) {
   }
   const snap = { t, p: list, sm: g.snowmen };
   const me = g.pos.get(viewerId);
+  if (g.drops?.length) snap.dr = g.drops.filter(d => spectator || !me || Math.hypot(d.x - me.x, d.y - me.y) < 420).map(d => [d.id, d.x, d.y, d.items.length]);
   if (me) { const max = Combat.maxHp(room, viewerId); snap.my = { st: Math.round(me.st), hp: Math.round(me.hp ?? max), max, mul: +(me.mul || 1).toFixed(3), cd: Math.max(0, (me.tackleCd || 0) - t), run: !!me.running, waterIceMs: Math.max(0, (me.waterFreezeUntil || 0) - t) }; }
   // 덫: 우리 팀 것은 또렷하게, 상대 팀 것은 아주 희미하게 보이도록 표시만 다르게 보냄
   if ((g.phase === 'gather' || g.phase === 'battle') && g.traps.length && (mySide != null || spectator)) snap.tr = g.traps.map(x => [x.id, x.x, x.y, x.type, (x.side === mySide || spectator) ? 1 : 0]);
