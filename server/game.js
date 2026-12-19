@@ -369,6 +369,7 @@ const SHOP_ACTIONS = new Set(['sell', 'upgrade', 'ammo', 'buyTrap', 'flipStart',
 const NO_ME = new Set(['dig', 'digCancel', 'shopCheck', 'throw', 'ult', 'loot', 'lootCancel', 'tackle', 'board']);
 function adminAction(room, uid, p) {
   if (p.action === 'boss') return Combat.spawnBoss(room, p.kind);
+  if (['dummySpawn', 'dummyHp', 'dummyRemove'].includes(p.action)) return Combat.practiceDummy(room, uid, p);
   if (p.action === 'gold') {
     const g = room.game; g.unlimited ||= new Set();
     if (!g.unlimited.delete(uid)) g.unlimited.add(uid);

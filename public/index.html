@@ -11,7 +11,7 @@
 <meta property="og:description" content="겨울 마을에서 친구들과 함께 즐기는 실시간 눈싸움 게임이에요.">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=winter11">
+<link rel="stylesheet" href="/css/style.css?v=winter12">
 </head>
 <body>
 <canvas id="bg" aria-hidden="true"></canvas>
@@ -28,6 +28,7 @@
         <button id="btn-start" class="btn btn-primary btn-xl">게임 시작</button>
         <button id="btn-login" class="btn btn-glass btn-xl">로그인</button>
         <button class="btn btn-glass" id="btn-feedback" type="button">피드백/소감 보내기</button>
+        <p class="main-credits"><span>만든 사람</span> <strong>정현준, 이성민, 김하진</strong></p>
       </div>
       <div id="main-char" class="main-char glass">
         <canvas id="main-char-cv" width="48" height="44" role="img" aria-label="내 캐릭터 외형"></canvas>
@@ -184,6 +185,17 @@
       <button id="btn-admin-skip" type="button" class="btn btn-glass">다음 단계로 넘기기</button>
       <button id="btn-admin-gold" type="button" class="btn btn-glass" aria-pressed="false">골드 무한 (상점)</button>
       <div id="admin-boss-tools"><button type="button" class="btn btn-glass" data-boss="grinch">그린치 출현</button> <button type="button" class="btn btn-glass" data-boss="santa">산타 출현</button></div>
+      <form class="dummy-tools hidden" id="dummy-tools" autocomplete="off">
+        <fieldset><legend>연습 더미봇</legend>
+          <label for="dummy-hp">체력 (HP)</label>
+          <input id="dummy-hp" name="hp" type="number" inputmode="numeric" min="1" max="10000" value="100" required>
+          <button type="submit" class="btn btn-primary">내 위치에 더미봇 설치</button>
+          <label for="dummy-select">설치한 더미</label>
+          <select id="dummy-select" name="dummy"><option value="">설치한 더미가 없어요</option></select>
+          <div class="dummy-actions"><button id="dummy-update" type="button" class="btn btn-glass" disabled>체력 적용</button> <button id="dummy-remove" type="button" class="btn btn-glass" disabled>더미 제거</button></div>
+          <p id="dummy-status" role="status"></p>
+        </fieldset>
+      </form>
       <a href="/admin" target="_blank" rel="noopener" class="btn btn-glass">어드민 열기 (새 탭)</a>
       <p>경기는 계속 진행돼요. 전체 설정은 새 탭에서 열 수 있어요.</p>
     </dialog>
@@ -351,12 +363,12 @@
 <script src="/js/art-core.js"></script>
 <script src="/js/avatar.js?v=winter10"></script>
 <script src="/js/art.js?v=winter10"></script>
-<script src="/js/boss-art.js?v=winter11"></script>
+<script src="/js/boss-art.js?v=winter12"></script>
 <script src="/js/art-world.js?v=winter9"></script>
 <script src="/js/winter-light.js?v=winter11"></script>
 <script src="/js/scene.js?v=winter9"></script>
 <script src="/js/audio.js"></script>
-<script src="/js/game.js?v=winter11"></script>
-<script src="/js/app.js?v=winter11"></script>
+<script src="/js/game.js?v=winter12"></script>
+<script src="/js/app.js?v=winter12"></script>
 </body>
 </html>
