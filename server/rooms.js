@@ -103,7 +103,7 @@ function sanitizeSettings(input, cfg, prev) {
   const base = prev || {
     mode: 'solo', rounds: r.defaultRounds, maxPlayers: r.soloMaxPlayers,
     teamCount: 2, teamSize: r.teamMaxPerTeam,
-    gatherSec: cfg.phase.gatherSec, battleSec: cfg.phase.battleSec, prepareSec: cfg.phase.prepareSec, transferSec: cfg.gather.transferSec
+    gatherSec: cfg.phase.gatherSec, battleSec: cfg.phase.battleSec, prepareSec: cfg.phase.prepareSec
   };
   const s = { ...base };
   if (input.mode === 'solo' || input.mode === 'team') s.mode = input.mode;
@@ -114,7 +114,6 @@ function sanitizeSettings(input, cfg, prev) {
   if (input.gatherSec !== undefined) s.gatherSec = clampInt(input.gatherSec, 30, 900, s.gatherSec);
   if (input.battleSec !== undefined) s.battleSec = clampInt(input.battleSec, 30, 900, s.battleSec);
   if (input.prepareSec !== undefined) s.prepareSec = clampInt(input.prepareSec, 10, 600, s.prepareSec);
-  if (input.transferSec !== undefined) { const t = Number(input.transferSec); if (Number.isFinite(t)) s.transferSec = Math.min(60, Math.max(0, t)); }
   return s;
 }
 
@@ -691,10 +690,11 @@ function gameAction(user, name, payload) {
     return { ok: true };
   }
   if (room.tutorial && room.tutorial.step === 'bag' && name === 'tutorialBag') { tutorialStep(room, 'board'); return { ok: true }; }
+  if (room.tutorial && room.tutorial.step === 'board' && name === 'tutorialBoardDone' && room.tutorial.boardOpened) { tutorialStep(room, 'sell'); setPhase(room, 'prepare', 0); return { ok: true }; }
   const result = Game.action(room, user.id, name, payload);
   if (room.tutorial && result.ok) {
     const step = room.tutorial.step;
-    if (step === 'board' && name === 'board') { tutorialStep(room, 'sell'); setPhase(room, 'prepare', 0); }
+    if (step === 'board' && name === 'board') room.tutorial.boardOpened = true;
     if (step === 'sell' && name === 'sell') tutorialStep(room, 'buy');
     if (step === 'buy' && name === 'ammo') tutorialStep(room, 'upgrade');
     if (step === 'upgrade' && name === 'upgrade') tutorialStep(room, 'deposit');

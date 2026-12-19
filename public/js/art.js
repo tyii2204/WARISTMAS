@@ -664,8 +664,9 @@
       b.r(v ? 14 : 0, 0, 2, 96, P.snow[2]);
     });
   }
-  function vault(color, level = 1) {
-    const local = cached(`vault_${color}_${level}`, 32, 30, (b) => {
+  function vault(color, interest = 1, security = 1) {
+    const key = `${color}_${interest}_${security}`;
+    const local = cached(`vault_${key}`, 32, 30, (b) => {
       b.r(1, 2, 30, 26, '#3a3f56'); b.r(1, 2, 30, 4, '#5b6280'); b.r(27, 6, 4, 22, '#2a2e3e');
       b.r(4, 8, 22, 18, '#4a5068'); b.r(4, 8, 22, 2, '#6c7392');
       // 다이얼
@@ -673,14 +674,21 @@
       b.r(14, 16, 3, 3, P.gold[2]); b.p(15, 17, '#ffffff');
       b.r(22, 13, 2, 9, P.stone[4]); b.r(5, 27, 4, 3, '#22232f'); b.r(23, 27, 4, 3, '#22232f');
       b.r(1, 1, 30, 2, color); b.r(1, 0, 30, 1, shade(color, 1.3));
-      // 골드 더미
-      b.r(3, 0, 5, 2, P.gold[2]); b.p(4, 0, P.gold[3]);
-      const metal = ['#687187','#8e735d','#aebed4','#89ccf0','#ffd672','#bdb0ff','#6ee6dc','#ffd982','#ffa2de','#defcff'][level - 1] || '#687187';
-      b.r(1, 6, 2, 20, metal); b.r(26, 7, 2, 19, metal); b.r(4, 24, 22, 2, metal);
-      for (let j = 0; j < level - 1; j++) b.r(4 + j * 2, 5, 1, 2, j % 2 ? metal : '#eefaff');
-      if (level >= 7) { b.r(12, 11, 6, 1, metal); b.r(12, 22, 6, 1, metal); }
+      const gold = interest >= 7 ? '#ffdc79' : interest >= 4 ? '#e0a44d' : '#ad7340';
+      for (let j = 0; j < interest; j++) { const x = 2 + (j % 5) * 3, y = j < 5 ? 28 : 25; b.r(x,y,5,2,'#a86822'); b.r(x,y-1,4,1,'#ffde68'); b.p(x+1,y-1,'#fff4b8'); }
+      if (interest >= 4) { b.r(5, 8, 1, 16, gold); b.r(6, 8, 15, 1, gold); b.r(6, 23, 15, 1, gold); }
+      if (interest >= 7) { b.r(7, 2, 14, 3, '#b56f32'); b.r(8, 1, 12, 2, gold); b.r(11, 0, 6, 1, '#fff6b3'); }
+      if (interest === 10) { b.r(10, 19, 2, 3, '#ffdc79'); b.r(19, 19, 2, 3, '#ffdc79'); b.r(12, 24, 6, 2, '#fff0a0'); }
+      if (security > 1) {
+        const steel = security >= 7 ? '#a2d4f2' : security >= 4 ? '#8295b6' : '#6e7f9a';
+        b.r(1, 7, security >= 4 ? 4 : 2, 17, steel); b.r(25, 7, security >= 4 ? 5 : 3, 17, steel);
+        for (let j = 1; j < security; j++) b.r(28 - ((j - 1) % 3) * 2, 7 + Math.floor((j - 1) / 3) * 6, 1, 2, '#e3f5ff');
+        if (security >= 4) { b.r(3, 14, 7, 4, '#263752'); b.r(3, 14, 7, 1, steel); b.r(6, 12, 9, 2, '#c4d4e9'); }
+        if (security >= 7) { b.r(19, 16, 8, 5, '#263752'); b.r(19, 16, 8, 1, steel); b.r(22, 17, 3, 2, '#80f5ff'); b.r(23, 4, 6, 3, '#a3374d'); b.r(24, 3, 4, 2, '#ff6268'); }
+        if (security === 10) { b.r(24, 1, 3, 2, '#fff1df'); b.r(1, 10, 1, 11, '#8dfaff'); b.r(30, 10, 1, 11, '#8dfaff'); }
+      }
     });
-    return cached(`large_vault_${color}_${level}`, 42, 39, (_, ctx) => { ctx.imageSmoothingEnabled = false; ctx.drawImage(local, 0, 0, 42, 39); }, false);
+    return cached(`large_vault_${key}`, 42, 39, (_, ctx) => { ctx.imageSmoothingEnabled = false; ctx.drawImage(local, 0, 0, 42, 39); }, false);
   }
   function counter() {
     return cached('counter', 48, 40, (b) => {
@@ -1061,7 +1069,7 @@
       case 'hqfront': return { img: hqFront(o.color), dx: 0, dy: -32, foot: 16 };
       case 'hqback': return { img: hqBack(o.color), dx: 0, dy: -26, foot: 16 };
       case 'hqside': return { img: hqSide(o.v || 0), dx: 0, dy: 0, foot: 0 };
-      case 'vault': return { img: vault(o.color, o.level), dx: -5, dy: -23, shadow: [21, 36, 18, 2] };
+      case 'vault': return { img: vault(o.color, ...(o.vaultLooks || [])), dx: -5, dy: -23, shadow: [21, 36, 18, 2] };
       case 'counter': return { img: counter(), dx: 0, dy: -24 };
       case 'maptable': return { img: maptable(), dx: 0, dy: -8, shadow: [16, 22, 14, 2] };
       case 'crate': return { img: crate(o.v || 0), dx: 0, dy: -2 };
@@ -1129,7 +1137,7 @@
     ctx.restore();
   }
   /** 삽 단계 → 날 색 */
-  function shovelGrade(lv) { return lv >= 10 ? 'angel' : lv >= 8 ? 'legend' : lv >= 6 ? 'epic' : lv >= 4 ? 'rare' : 'common'; }
+  function shovelGrade(lv) { return lv >= 8 ? 'legend' : lv >= 6 ? 'epic' : lv >= 4 ? 'rare' : 'common'; }
   /** 덫 아이콘 (16x16): 얼음 덫 / 눈 구덩이 */
   function trapIcon(type) {
     if (overrides[type]) return overrides[type];

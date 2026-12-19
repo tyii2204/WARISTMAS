@@ -84,7 +84,10 @@ async function walk(page, player, points, stop = () => false) {
     await p.locator('#btn-bag').click(); await step(3); await p.locator('#bag-list .bp').first().waitFor();
     await p.locator('#panel-bag [data-closepanel]').click();
     await p.locator('#hud-minimap').click(); assert.equal(await p.locator('#panel-board').isVisible(), false);
-    await p.locator('#hud-minimap').click(); await p.locator('#hud-team').click(); await step(4);
+    await p.locator('#hud-minimap').click(); await p.locator('#hud-team').click();
+    await p.locator('#panel-board .bd-pl').first().waitFor(); await step(3);
+    assert.equal(await p.locator('#panel-board .bd-bag, #panel-board img').count(), 0);
+    await p.locator('#panel-board [data-closepanel]').click(); await step(4);
     const beforeSale = inv.gold, estimate = Eco.meView(room, uid).bagValue;
     await p.locator('#btn-prepare-shop').click(); await p.locator('#shop-sellall').click(); await step(5);
     assert.equal(inv.gold - beforeSale, estimate);
@@ -120,7 +123,7 @@ async function walk(page, player, points, stop = () => false) {
     await p.getByText('훈련 완료', { exact: true }).waitFor();
     assert.equal(inv.gold, beforeLoot + amount);
     assert.equal(Profile.get(uid).xp, 1400);
-    await p.locator('#btn-game-leave').click(); await p.locator('#btn-tutorial').waitFor();
+    await p.locator('#btn-game-menu').click(); await p.locator('#btn-game-leave').click(); await p.locator('#btn-tutorial').waitFor();
     assert.deepEqual(errors, []);
     console.log('locked outfit rejected; profile survives reload; full private morning tutorial, vault spending and no XP verified');
   } finally { await browser.close(); }

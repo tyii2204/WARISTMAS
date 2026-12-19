@@ -12,7 +12,19 @@ const DEFAULTS = require('./defaultConfig');
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // 저장된 설정의 버전. 규칙이 크게 바뀌면 올리고, 아래 migrate 에서 한 번만 고칩니다.
-const VERSION = 11;
+const VERSION = 12;
+const oldBands = (items) => [{ max: items.firstMax.value, points: items.firstPoints.value }, { max: items.secondMax.value, points: items.secondPoints.value }, { max: null, points: items.lastPoints.value }];
+function bandErrors(bands) {
+  if (!Array.isArray(bands) || bands.length < 1 || bands.length > 20) return ['승점 구간은 1개부터 20개까지 설정할 수 있어요.'];
+  let previous = -1;
+  return bands.flatMap((r, i) => {
+    if (!r || !Number.isInteger(r.points) || r.points < 0 || r.points > 100) return [`${i + 1}번째 구간: 승점을 0~100 사이 정수로 입력해 주세요.`];
+    if (i === bands.length - 1) return r.max === null ? [] : ['마지막 구간에는 상한을 넣지 않아요.'];
+    if (!Number.isInteger(r.max) || r.max <= previous || r.max > 10000001) return [`${i + 1}번째 구간: 상한을 이전보다 큰 정수로 입력해 주세요(최대 10,000,001점).`];
+    previous = r.max;
+    return [];
+  });
+}
 
 /** 6: 강화·삽 1~10단계, 삽 인챈트(행운·속도), 전투 2분 30초, 눈더미 표시 없앰 */
 function migrate(saved) {
@@ -61,6 +73,7 @@ function migrate(saved) {
     if (guide?.dig?.value === '눈더미 옆에서 E 키 또는 파기 버튼으로 선물을 캐요.') guide.dig.value = DEFAULTS.settings.tutorial.items.dig.value;
     if (guide?.attack?.value === '연습 눈사람을 겨냥해 눈덩이를 던져요. 터치는 오른쪽 조준 막대를 밀었다 떼요.') guide.attack.value = DEFAULTS.settings.tutorial.items.attack.value;
   }
+  if ((saved.version || 0) < 12 && saved.settings?.tutorial?.items?.board?.value === '왼쪽 위 팀원 상태바를 눌러 상황판을 열어요.') saved.settings.tutorial.items.board.value = DEFAULTS.settings.tutorial.items.board.value;
   saved.version = VERSION;
   return saved;
 }
@@ -69,7 +82,7 @@ function migrate(saved) {
 function mergeWithDefaults(saved) {
   const merged = clone(DEFAULTS);
   merged.version = VERSION;
-  if (!saved) return merged;
+  if (!saved) { merged.settings.ranking.bands = oldBands(merged.settings.ranking.items); return merged; }
   saved = migrate(saved);
   for (const [sk, sec] of Object.entries(merged.settings)) {
     const sSec = saved.settings && saved.settings[sk];
@@ -85,6 +98,8 @@ function mergeWithDefaults(saved) {
       tbl.rows = saved.tables[tk].rows;
     }
   }
+  const bands = saved.settings?.ranking?.bands;
+  merged.settings.ranking.bands = bandErrors(bands).length ? oldBands(merged.settings.ranking.items) : bands;
   const basic = merged.tables.snowballs.rows.find(r => r.id === 'basic');
   if (basic?.desc === '시작과 부활 때 30개를 보급해요.') basic.desc = DEFAULTS.tables.snowballs.rows[0].desc;
   return merged;
@@ -116,6 +131,7 @@ function getValues() {
     for (const [ik, it] of Object.entries(sec.items)) out[sk][ik] = it.value;
   }
   for (const [tk, tbl] of Object.entries(cfg.tables)) out.tables[tk] = clone(tbl.rows);
+  out.ranking.bands = clone(cfg.settings.ranking.bands);
   return out;
 }
 
@@ -180,8 +196,12 @@ function validate(incoming) {
   const b = next.settings.bag.items;
   if (!(b.lightMax.value <= b.normalMax.value && b.normalMax.value <= b.heavyMax.value)) errors.push('가방 무게 기준은 가벼움 ≤ 보통 ≤ 무거움 순이어야 합니다');
   const c = next.settings.combat.items;
-  const scoreBands = next.settings.ranking.items;
-  if (Object.values(scoreBands).some(x => !Number.isInteger(x.value)) || scoreBands.firstMax.value >= scoreBands.secondMax.value) errors.push('승점 구간은 정수로 입력하고, 둘째 상한을 첫 상한보다 높게 정해 주세요.');
+  const ranking = incoming.settings?.ranking;
+  if (ranking) {
+    const bands = Object.hasOwn(ranking, 'bands') ? ranking.bands : oldBands(next.settings.ranking.items);
+    const issues = bandErrors(bands); errors.push(...issues);
+    if (!issues.length) next.settings.ranking.bands = bands.map(({ max, points }) => ({ max, points }));
+  }
   if (Object.entries(next.settings.cosmetics.items).some(([k, v]) => k.endsWith('Admin') && ![0, 1].includes(v.value))) errors.push('관리자 전용 칭호는 0 또는 1로 입력해 주세요.');
   const support = Array.from({ length: 8 }, (_, i) => next.settings.reward.items[`support${i + 1}`].value);
   if (support.some((gold, i) => !Number.isInteger(gold) || (i > 0 && gold < support[i - 1]))) errors.push('지원금은 정수로 입력하고, 순위가 내려갈수록 같거나 높게 지정해 주세요.');

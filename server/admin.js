@@ -37,6 +37,10 @@ router.get('/feedback', (req, res) => {
 
 // ---- 수치 ----
 router.get('/config', (req, res) => res.json({ ok: true, config: config.getConfig() }));
+router.get('/hud-preview', (req, res) => {
+  const phase = ['gather', 'prepare', 'battle'].includes(req.query.phase) ? req.query.phase : 'battle';
+  res.set('Cache-Control', 'no-store').json({ ok: true, ...require('./game').hudPreview(config.getValues(), phase, rooms.TEAMS) });
+});
 router.post('/config', (req, res) => res.json(config.saveConfig(req.body.config || {}, req.user.username, String(req.body.summary || '수치 수정').slice(0, 80))));
 router.post('/config/reset', (req, res) => res.json(config.resetToDefaults(req.user.username)));
 router.get('/config/log', (req, res) => res.json({ ok: true, log: config.listLog(100) }));

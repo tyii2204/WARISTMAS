@@ -53,7 +53,7 @@ function start(room, H) {
     const inv = Eco.invOf(room, uid);
     if (g.round === 1) inv.ammo.basic = Math.max(inv.ammo.basic || 0, 30);
     Object.assign(s, { hp: maxHp(room, uid), dead: false, respawnAt: 0, stunUntil: 0, slowUntil: 0, slowPct: 0, burn: null, invulnUntil: 0, cdUntil: 0, ult: 0, kills: 0, deaths: 0 });
-    s.dig = null; s.loot = null; s.vaultTraps = new Set();
+    s.dig = null; s.snowDig = false; s.loot = null; s.vaultTraps = new Set();
   }
   g.combatH = H;  // game.js 의 도우미 (막힘 판정, 부활 위치, 진영 ID)
   if (room.tutorial) {
@@ -740,7 +740,7 @@ function snapExtra(room, viewerId) {
   if (s && g.phase === 'battle') {
     const inv = g.inv.get(viewerId);
     out.me = { hp: Math.round(s.hp), hpRatio: s.hp / maxHp(room, viewerId), max: maxHp(room, viewerId), ult: Math.floor(s.ult), ultMax: room.cfg.combat.ultChargeNeeded, dead: !!s.dead, frozen: !s.dead && t < s.freezeUntil, respawnIn: s.dead && isFinite(s.respawnAt) ? Math.max(0, s.respawnAt - t) : null, elim: elimOf(room, viewerId), cd: Math.max(0, s.cdUntil - t), slow: speedMult(s, t), ammo: inv ? inv.ammo : {}, k: s.kills, d: s.deaths, cargo: s.cargo?.amount || 0,
-      loot: s.loot ? { endsAt: s.loot.endsAt, sec: s.loot.sec, side: s.loot.side } : null };
+      snowDig: !!s.snowDig, loot: s.loot ? { endsAt: s.loot.endsAt, sec: s.loot.sec, side: s.loot.side } : null };
   }
   return out;
 }

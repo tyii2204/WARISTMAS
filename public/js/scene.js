@@ -5,8 +5,9 @@
 (function () {
   const cv = document.getElementById('bg');
   // 서버가 다시 켜지는 중이라 그림 파일을 못 받았으면 배경만 건너뛴다(게임·어드민은 그대로 동작).
-  if (!cv || typeof WorldGen === 'undefined' || typeof Art === 'undefined') return;
+  if (!cv || typeof WorldGen === 'undefined' || typeof Art === 'undefined' || window !== parent && new URLSearchParams(location.search).has('hud-preview')) return;
   const ctx = cv.getContext('2d');
+  const snow = document.getElementById('bg-snow'), snowCtx = snow.getContext('2d');
   const T = 16;
   const COLORS = ['#f5c542', '#43b35a', '#3d7ff0', '#e5483f'];
   const world = WorldGen.generate(20251225, COLORS.slice(0, 2).map((c, i) => ({ id: 'b' + i, color: c })), { ...WorldGen.winterSize(2), scene: 'plaza' });
@@ -34,6 +35,7 @@
 
   function resize() {
     cv.width = window.innerWidth; cv.height = window.innerHeight;
+    snow.width = cv.width; snow.height = cv.height;
     zoom = Math.max(2, Math.round(Math.min(cv.width / 400, cv.height / 240)));
     view.width = Math.ceil(cv.width / zoom); view.height = Math.ceil(cv.height / zoom);
     floor.width = shadows.width = view.width; floor.height = shadows.height = view.height;
@@ -113,14 +115,14 @@
     v.globalCompositeOperation = 'screen'; v.globalAlpha = .19;
     for (const [x, y, color, r] of lights) if (x + r > 0 && x - r < VW && y + r > 0 && y - r < VH) v.drawImage(Art.lightSprite(color, r), x - r, y - r, r * 2, r * 2);
     v.globalAlpha = 1; v.globalCompositeOperation = 'source-over';
-    v.fillStyle = '#fff';
+    snowCtx.clearRect(0, 0, snow.width, snow.height); snowCtx.fillStyle = '#fff';
     flakes.forEach(f => {
       if (animate) { f.y += f.v * dt; f.x = (f.x + (Math.sin(t + f.ph) * 6 - 3) * dt + VW) % VW; if (f.y > VH) Object.assign(f, fl(false)); }
       if (world.bases.some(b => WorldGen.inHQ(b, Math.floor((f.x + cx) / T), Math.floor((f.y + cy) / T)))) return;
-      v.globalAlpha = f.s === 2 ? .95 : .7;
-      v.fillRect(Math.round(f.x), Math.round(f.y), f.s, f.s);
+      snowCtx.globalAlpha = f.s === 2 ? .95 : .7;
+      snowCtx.fillRect(Math.round(f.x) * zoom, Math.round(f.y) * zoom, f.s * zoom, f.s * zoom);
     });
-    v.globalAlpha = 1;
+    snowCtx.globalAlpha = 1;
     if (!view.width || !view.height || !cv.width || !cv.height) return;   // 창 크기가 0일 때
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(view, 0, 0, VW * zoom, VH * zoom);

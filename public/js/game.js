@@ -237,7 +237,7 @@
     aimEl.classList.toggle('cancel', !!(a.left && d <= AIM_IN));
   }
   {
-    const isUi = (el) => el && el.closest && el.closest('button, input, .glass, .modal, .hud-act, a, .joystick');
+    const isUi = (el) => el?.closest('button, input, label, select, summary, dialog, .glass, .modal, .hud-act, a, .joystick, #game-emotes');
     const scr = document.getElementById('screen-game');
     const begin = (t, ult) => { if (!ult && !chargeStart()) return false; G.aimTouch = { id: t.identifier, sx: t.clientX, sy: t.clientY, x: t.clientX, y: t.clientY, left: false, ult }; aimShow(G.aimTouch); return true; };
     scr.addEventListener('touchstart', (e) => {
@@ -372,7 +372,7 @@
   const joyEl = document.getElementById('joystick'), knob = document.getElementById('joy-knob');
   if (joyEl) {
     const R = 60, M = R * 0.84, sprintAt = R * 1.34, limit = R * 1.4;
-    const isUi = (el) => el && el.closest && el.closest('button, input, .glass, .modal, .hud-act, a');
+    const isUi = (el) => el?.closest('button, input, label, select, summary, dialog, .glass, .modal, .hud-act, a, #game-emotes');
     const place = (x, y) => { joyEl.style.left = (x - R) + 'px'; joyEl.style.top = (y - R) + 'px'; joyEl.style.bottom = 'auto'; };
     const start = (e) => {
       if (G.joy || !active()) return;
@@ -455,7 +455,7 @@
     if (phase === 'battle' && !meBlocked()) { const l = nearestLoot(); if (l) return { kind: 'loot', label: '금고 털기', loot: l }; }
     if (phase === 'gather') { const p = nearestPile(); if (p) return { kind: 'dig', label: '파기', pile: p }; }
     if (phase === 'battle' && !meBlocked() && !G.meDown && insideHQ()) return { kind: 'shop', label: '보급 상점' };
-    if (phase === 'battle' && G.bm && !meBlocked() && !G.meDown && !WorldGen.inWater(G.world, G.me.x, G.me.y)) return { kind: G.bm.ammo?.basic ? 'ammoFull' : 'ammoDig', label: '눈 파기' };
+    if (phase === 'battle' && canDigAmmo()) return { kind: 'ammoDig', label: '눈 파기' };
     const shopOk = phase === 'prepare' || (phase === 'gather' && G.world.openInGather);
     if (G.my && G.my.down) return null;
     if (shopOk && inShopZone()) return { kind: 'shop', label: '상점' };
@@ -479,6 +479,7 @@
       G.keys.clear();
     });
   }
+  function canDigAmmo() { return !!(G.me && G.world && G.bm && !meBlocked() && !G.meDown && !G.my?.waterIceMs && !G.bm.loot && (G.bm.snowDig || !G.bm.ammo?.basic) && !WorldGen.inWater(G.world, G.me.x, G.me.y)); }
   /** 내 옆에 있는 (털 수 있는) 탈락 팀 금고 */
   function nearestLoot() {
     if (!G.me || !G.loots || !G.loots.length) return null;
@@ -493,12 +494,13 @@
   // ---------------------------------------------------------- 미니맵
   function buildMini(w) {
     const c = Art.mk(w.w, w.h), x = c.getContext('2d'), img = x.createImageData(w.w, w.h);
-    const col = { s: [212, 228, 242], g: [157, 190, 188], d: [181, 151, 130], c: [213, 165, 112], i: [140, 196, 230], h: [166, 131, 103], b: [243, 222, 211] };
+    const col = { s: [208, 230, 230], g: [157, 189, 173], d: [182, 157, 120], c: [224, 179, 123], i: [110, 186, 222], h: [160, 131, 103], b: [248, 215, 157] };
     for (let i = 0; i < w.w * w.h; i++) {
       let c3 = col[w.ground[i]] || col.s;
-      if (w.bush[i] === '1') c3 = [96, 160, 110];
-      if (w.solid[i] === '1') c3 = w.ground[i] === 'i' ? [74, 145, 183] : [52, 108, 86];
-      img.data.set([...c3, 255], i * 4);
+      if (w.bush[i] === '1') c3 = [78, 135, 108];
+      if (w.solid[i] === '1') c3 = w.ground[i] === 'i' ? [58, 126, 170] : [36, 77, 72];
+      const grain = (i * 17 + Math.floor(i / w.w) * 11) % 13 - 6;
+      img.data.set([c3[0] + grain, c3[1] + grain, c3[2] + grain, 255], i * 4);
     }
     x.putImageData(img, 0, 0);
     w.objects.forEach(o => { if (o.t === 'cabin') { x.fillStyle = o.color; x.fillRect(o.x - 1, o.y - 2, 6, 4); } });
@@ -515,22 +517,27 @@
     mmc.drawImage(G.mini, 0, 0, mm.width, mm.height);
     // 기지 이름 + 눈사람 HP
     w.bases.forEach(b => {
-      const x = b.x * sx, y = b.y * sy;
+      const x = Math.round((b.x + .5) * sx), y = Math.round((b.y + .5) * sy);
       const home = b.id === myBase()?.id;
-      mmc.fillStyle = b.color; mmc.strokeStyle = home ? '#fff3c6' : '#1b1530'; mmc.lineWidth = home ? 4 : 2;
-      mmc.beginPath(); mmc.rect(x - 7, y - 7, 14, 12); mmc.fill(); mmc.stroke();
-      if (big) { mmc.font = 'bold 22px sans-serif'; mmc.textAlign = 'center'; mmc.fillStyle = '#fff'; mmc.strokeText(b.name || '', x, y - 14); mmc.fillText(b.name || '', x, y - 14); }
+      mmc.fillStyle = home ? '#fff0c5' : '#152a3b'; mmc.fillRect(x - 9, y - 6, 18, 14);
+      mmc.fillStyle = b.color; mmc.fillRect(x - 6, y - 3, 12, 8); mmc.fillRect(x - 4, y - 7, 8, 4);
+      mmc.fillStyle = '#16293d'; mmc.fillRect(x - 2, y + 1, 4, 4);
+      if (big) { mmc.font = 'bold 22px Galmuri11, sans-serif'; mmc.textAlign = 'center'; mmc.strokeStyle = '#132437'; mmc.lineWidth = 5; mmc.fillStyle = '#fff4db'; mmc.strokeText(b.name || '', x, y - 14); mmc.fillText(b.name || '', x, y - 14); }
     });
     // 화면 범위
-    mmc.strokeStyle = 'rgba(255,255,255,.8)'; mmc.lineWidth = 2;
-    mmc.strokeRect(G.cam.x / T * sx, G.cam.y / T * sy, view.width / T * sx, view.height / T * sy);
+    const cam = [G.cam.x / T * sx, G.cam.y / T * sy, view.width / T * sx, view.height / T * sy];
+    mmc.strokeStyle = '#132d4677'; mmc.lineWidth = 5; mmc.strokeRect(...cam);
+    mmc.strokeStyle = '#fff6e0'; mmc.lineWidth = 2; mmc.strokeRect(...cam);
     people.forEach(p => {
       const x = p.x / T * sx, y = p.y / T * sy, me = p.me;
-      mmc.fillStyle = p.color; mmc.strokeStyle = me ? '#fff' : '#1b1530'; mmc.lineWidth = me ? 3 : 2;
-      mmc.beginPath(); mmc.arc(x, y, me ? 6 : 5, 0, 7); mmc.fill(); mmc.stroke();
+      mmc.fillStyle = p.color; mmc.strokeStyle = me ? '#fff4bd' : '#152336'; mmc.lineWidth = me ? 3 : 2;
+      mmc.beginPath();
+      if (me) { mmc.moveTo(x,y-8); mmc.lineTo(x+7,y); mmc.lineTo(x,y+8); mmc.lineTo(x-7,y); mmc.closePath(); }
+      else mmc.rect(x-3,y-3,6,6);
+      mmc.fill(); mmc.stroke();
     });
   }
-  function toggleBigMap() { const b = document.getElementById('hud-minimap'); b.classList.toggle('big'); }
+  function toggleBigMap() { const b = document.getElementById('hud-minimap'), big = b.classList.toggle('big'); b.setAttribute('aria-pressed', String(big)); b.setAttribute('aria-label', big ? '큰 지도 닫기' : '큰 지도 열기'); }
   // 미니맵과 M 키는 큰 지도, 팀 상황판은 왼쪽 팀원 상태바.
   const mmBox = document.getElementById('hud-minimap'); if (mmBox) mmBox.addEventListener('click', toggleBigMap);
 
@@ -570,11 +577,12 @@
     if (!active() || !view.width || !view.height || !cv.width) { if (alarmBanner.textContent) alarmBanner.textContent = ''; Sfx.setSiren(false); return; }
     const st = G.getState(), meId = st.user && st.user.id, isSpec = st.role === 'spectator';
     const phase = st.room && st.room.game && st.room.game.phase;
+    const demoAlarm = G.testAlarm?.until > now ? G.testAlarm : null;
     const alarms = phase === 'battle' && now - G.alarmReceivedAt < 1000 ? G.alarms : [];
-    const banner = alarms.some(a => a.notice) ? '금고 털림!' : '';
+    const banner = demoAlarm ? demoAlarm.siren ? '본부 경보! · 시험' : '금고 털림! · 시험' : alarms.some(a => a.notice) ? '금고 털림!' : '';
     if (alarmBanner.textContent !== banner) { alarmBanner.textContent = banner; if (banner) Sfx.play('vaultAlarm'); }
     const siren = G.me && alarms.find(a => a.siren && G.world.bases.some(b => b.id === a.side && feetInHQ(b, G.me.x, G.me.y)));
-    Sfx.setSiren(!!siren);
+    Sfx.setSiren(!!siren || !!demoAlarm?.siren);
     const canMove = !isSpec && (phase === 'gather' || phase === 'prepare' || phase === 'battle');
     if (!isSpec) readInput();
 
@@ -629,7 +637,11 @@
     for (let r = r0; r <= r1; r++) for (const o of G.rows[r]) {
       if (o.wx < cx - 130 || o.wx > cx + VW + 130) continue;
       if (o.t === 'snowman') o.melt = 1 - (G.snowmen[o.team] ?? smMax()) / smMax();
-      if (o.t === 'vault') o.level = G.vaultLooks?.[o.hq] || 1;
+      if (o.t === 'vault') {
+        const next = G.vaultLooks?.[o.hq];
+        if (next && o.vaultLooks && next.some((lv, i) => lv > o.vaultLooks[i])) { o.glintAt = now; o.glintGold = next[0] > o.vaultLooks[0]; }
+        o.vaultLooks = next;
+      }
       const foot = o.t === 'tree' || o.t === 'fenceH' ? 9 : (o.t === 'cabin' || o.t === 'bigtree') ? 32 : T;
       draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o, sp: Art.objectSprite(o, t) });
     }
@@ -732,6 +744,12 @@
         const pad = softened ? 4 : 0;
         vctx.drawImage(softened || image, x + shk - pad, y - pad);
         vctx.globalAlpha = 1;
+        if (o.t === 'vault' && !reduceMotion.matches && now - o.glintAt < 1000) {
+          const f = (now - o.glintAt) / 1000;
+          vctx.fillStyle = o.glintGold ? '#ffe985' : '#9ff4ff'; vctx.globalAlpha = 1 - f;
+          for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5; vctx.fillRect(Math.round(x + 21 + Math.cos(a) * (8 + f * 35)), Math.round(y + 14 + Math.sin(a) * (8 + f * 24) - f * 13), 2, 2); }
+          vctx.globalAlpha = 1;
+        }
         if (o.t === 'cabin') smoke(x + 54, y, t, o.x);
         if (o.t === 'snowman') hpBar(x + (sp.bar ? sp.bar[0] : 10), y + (sp.bar ? sp.bar[1] : -4), (G.snowmen[o.team] ?? smMax()) / smMax(), o.color);
       } else {
@@ -760,6 +778,15 @@
         if (p.fl & FL.slide) vctx.restore();
         if (up.angel && !p.bush) {
           const sparkleTime = reduceMotion.matches ? 0 : t;
+          const x = Math.round(dx0), y = Math.round(dy0);
+          for (let j = 1; j < p.angels; j++) {
+            const span = 10 + j * 2, h = Math.round(4 * Math.sin(sparkleTime * 2 + j));
+            vctx.fillStyle = ['#ffe4a0', '#acf4e6', '#bdc4ff', '#ffc3e5'][j - 1];
+            for (const side of [-1, 1]) {
+              vctx.fillRect(x + side * span, y - 14 - j * 2 + h, 2, 5);
+              vctx.fillRect(x + side * (span - 2), y - 11 - j * 2 + h, 2, 3);
+            }
+          }
           Art.angelRing(vctx, p.x - cx, Math.round(p.y - cy - 36), sparkleTime, p.angels);
           for (let j = 0; j < p.angels * 5; j++) { const a = sparkleTime * (1 + j % 2) + j * 2.39, r = 8 + j % 6 + p.angels; vctx.fillStyle = `hsl(${(j * 61 + sparkleTime * 72) % 360} 100% 74%)`; const px = Math.round(dx0 + Math.cos(a) * r), py = Math.round(dy0 - 12 + Math.sin(a) * (5 + j % 7)); vctx.fillRect(px, py, 2, 2); if (p.angels >= 3 && j % 4 === 0) { vctx.fillRect(px - 1, py + 1, 4, 1); vctx.fillRect(px + 1, py - 1, 1, 4); } }
         }
@@ -1042,8 +1069,8 @@
     return row ? gradeRow(row.grade) : null;
   }
   function digSwing(p, cx, cy, t) {
-    const lv = Math.floor((p.sg || 4) / 4), ang = (p.sg % 4) > 0;
-    const img = Art.shovelIcon(ang ? 'angel' : Art.shovelGrade(lv));
+    const lv = Math.floor((p.sg || 4) / 4);
+    const img = Art.shovelIcon(Art.shovelGrade(lv));
     const ph = Math.sin(t * 14), x = Math.round(p.x - cx + (p.dir === 2 ? -14 : 2)), y = Math.round(p.y - cy - 16 + ph * 3);
     vctx.drawImage(img, x, y);
     if (ph > 0.7) { vctx.fillStyle = '#ffffff'; vctx.fillRect(x + (p.dir === 2 ? 0 : 12), y + 14, 2, 2); vctx.fillRect(x + (p.dir === 2 ? -3 : 15), y + 11, 1, 1); }
@@ -1541,5 +1568,5 @@
     const aim = best ? aimFrom(best[1], best[2] - 9) : { ...faceDir(), dist: range };
     throwAt(aim);
   }
-  window.WGame = { bind, onWorld, G, toggleBigMap, interact, nearInfo, nearDrop, pickup, digSnow, inShopZone, insideHQ, selectBall, toggleUlt, ballRow, throwFacing, tackle, placeTrap };
+  window.WGame = { bind, onWorld, G, toggleBigMap, interact, nearInfo, nearDrop, pickup, digSnow, canDigAmmo, inShopZone, insideHQ, selectBall, toggleUlt, ballRow, throwFacing, tackle, placeTrap };
 })();
