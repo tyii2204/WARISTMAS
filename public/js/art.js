@@ -894,10 +894,11 @@
   // ----------------------------------------------------------- 캐릭터 (16x24, 4방향 x 걷기 4프레임)
   /**
    * dir: 0 아래, 1 위, 2 왼쪽, 3 오른쪽   frame: 0~3 (0,2 = 서기 / 1,3 = 발 뻗기)
-   * hat: 팀 색. 모자 색만 팀에 따라 바뀌고 나머지는 모두 같음.
+   * hat: 경기에서 배정된 팀 색 (모자·목도리·옷의 포인트).
    */
-  function character(hat = '#e5483f', dir = 0, frame = 0) {
-    const key = `char_${hat}_${dir}_${frame}`;
+  function character(hat = '#e5483f', dir = 0, frame = 0, outfit) {
+    if (overrides.char && outfit && Avatar.key(outfit) === '0000') outfit = null;
+    const key = outfit ? `outfit_${hat}_${dir}_${frame}_${Avatar.key(outfit)}` : `char_${hat}_${dir}_${frame}`;
     return cached(key, 20, 28, (b) => {
       const ox = 2, oy = 2;                 // 외곽선 여유
       const side = dir >= 2, flip = dir === 2;
@@ -907,7 +908,10 @@
       const bob = frame % 2 === 1 ? 1 : 0;   // 걸을 때 몸이 살짝 내려감
       const step = frame === 1 ? 1 : frame === 3 ? -1 : 0;
       const hatC = [shade(hat, 1.3), hat, shade(hat, 0.78), shade(hat, 0.58)];
-      const sk = P.skin, hr = P.hair, ct = P.coat;
+      const sk = P.skin, hr = P.hair;
+      const ct = outfit?.coat === 1 ? ['#14282a','#263c37','#35534c','#597164','#829882'] : outfit?.coat === 2 ? ['#302437','#50394a','#684c5d','#986f73','#bc9292'] : P.coat;
+      const scarf = outfit ? hatC[2] : '#4a5a8c', scarfHi = outfit ? hatC[0] : '#5f72aa';
+      const glove = outfit ? hatC[3] : P.red[2], gloveHi = outfit ? hatC[1] : P.red[3];
       // --- 다리/부츠
       if (!side) {
         const lY = step === 1 ? -1 : 0, rY = step === -1 ? -1 : 0;
@@ -927,23 +931,30 @@
         rx(4, bY + 3, 8, 1, ct[2]);                // 퀼팅 줄
         if (dir === 0) { rx(7, bY + 1, 2, 6, ct[2]); px(7, bY + 2, P.gold[2]); px(7, bY + 5, P.gold[2]); }
         // 목도리
-        rx(4, bY, 8, 2, '#4a5a8c'); rx(4, bY, 8, 1, '#5f72aa');
-        if (dir === 0) { rx(9, bY + 2, 2, 3, '#4a5a8c'); px(9, bY + 4, '#33406a'); }
-        else { rx(5, bY + 2, 2, 3, '#4a5a8c'); }
+        if (outfit?.scarf !== 2) {
+          const tail = dir === 0 ? 9 : 5, stripes = outfit?.scarf === 1;
+          rx(4, bY, 8, 2, scarf); rx(4, bY, 8, 1, scarfHi);
+          rx(tail, bY + 2, stripes ? 3 : 2, stripes ? 5 : 3, scarf);
+          if (stripes) { rx(tail, bY + 3, 3, 1, '#f2e4cd'); rx(tail, bY + 5, 3, 1, '#f2e4cd'); }
+        }
         // 팔 + 벙어리장갑 (걸을 때 앞뒤로 흔들림)
         const aL = step === 1 ? 1 : step === -1 ? -1 : 0;
         rx(2, bY + 1 + aL, 2, 5, ct[2]); rx(12, bY + 1 - aL, 2, 5, ct[2]);
         px(2, bY + 1 + aL, ct[3]); px(13, bY + 1 - aL, ct[1]);
-        rx(2, bY + 6 + aL, 2, 2, P.red[2]); rx(12, bY + 6 - aL, 2, 2, P.red[2]);
-        px(2, bY + 6 + aL, P.red[3]);
+        rx(2, bY + 6 + aL, 2, 2, glove); rx(12, bY + 6 - aL, 2, 2, glove);
+        px(2, bY + 6 + aL, gloveHi);
       } else {
         rx(5, bY, 7, 8, ct[3]); rx(5, bY, 2, 8, ct[4]); rx(10, bY, 2, 8, ct[2]);
         rx(5, bY + 7, 7, 1, ct[1]); rx(5, bY + 3, 7, 1, ct[2]);
-        rx(5, bY, 7, 2, '#4a5a8c'); rx(5, bY, 7, 1, '#5f72aa'); rx(4, bY + 1, 2, 4, '#4a5a8c');
+        if (outfit?.scarf !== 2) {
+          rx(5, bY, 7, 2, scarf); rx(5, bY, 7, 1, scarfHi); rx(4, bY + 1, 2, 4, scarf);
+          if (outfit?.scarf === 1) rx(4, bY + 3, 2, 1, '#f2e4cd');
+        }
         const sw = step;
         rx(7 + sw, bY + 2, 3, 5, ct[2]); px(7 + sw, bY + 2, ct[3]);
-        rx(7 + sw, bY + 6, 3, 2, P.red[2]); px(7 + sw, bY + 6, P.red[3]);
+        rx(7 + sw, bY + 6, 3, 2, glove); px(7 + sw, bY + 6, gloveHi);
       }
+      if (outfit) { rx(side ? 9 : (dir === 1 ? 7 : 5), bY + 5, 2, 2, hatC[1]); if (outfit.coat === 1 && dir === 0) rx(7, bY + 5, 2, 1, '#dfba80'); }
       // --- 머리 (큰 머리 = 귀여운 비율)
       const hY = 2 + bob;
       if (dir === 0) {
@@ -965,6 +976,15 @@
         px(13, hY + 7, sk[1]);                                  // 코
         rx(11, hY + 8, 2, 1, '#ff9c9c');
       }
+      if (outfit?.style === 1) {
+        if (side) { rx(2, hY + 7, 3, 8, hr[1]); px(2, hY + 14, hr[2]); }
+        else { rx(2, hY + 7, 2, 8, hr[1]); rx(12, hY + 7, 2, 8, hr[0]); px(2, hY + 14, hatC[1]); px(13, hY + 14, hatC[1]); }
+      }
+      if (outfit?.hat === 2) {
+        rx(5, hY + 1, 6, 2, hr[1]); rx(4, hY + 2, 8, 2, hr[1]); rx(5, hY + 2, 3, 1, hr[2]);
+        if (outfit.style === 1 && dir !== 1) px(side ? 7 : 4, hY + 4, hatC[0]);
+        return;
+      }
       // --- 비니 모자 (팀 색) + 방울
       const capW = side ? 11 : 12, capX = side ? 3 : 2;
       for (let y = 0; y < 5; y++) {
@@ -977,15 +997,20 @@
         }
       }
       rx(capX, hY + 3, capW, 2, '#f4f8fd'); rx(capX, hY + 4, capW, 1, '#c9d7ea');   // 하얀 접단
+      if (outfit?.hat === 1) {
+        rx(capX, hY + 3, 3, 6, hatC[2]); rx(capX + 1, hY + 5, 1, 4, '#e9d9b7');
+        if (!side) { rx(capX + capW - 3, hY + 3, 3, 6, hatC[2]); px(capX + capW - 2, hY + 8, '#e9d9b7'); }
+        return;
+      }
       const pomX = side ? 4 : 7;
       rx(pomX, hY - 3, 3, 3, '#ffffff'); px(pomX + 2, hY - 1, '#c9d7ea'); px(pomX, hY - 3, '#ffffff');
     });
   }
 
   /** 캐릭터 그림자 + 스프라이트 (발 위치 기준) */
-  function drawCharacter(ctx, x, y, hat, dir, frame, alpha = 1) {
+  function drawCharacter(ctx, x, y, hat, dir, frame, alpha = 1, outfit) {
     shadowBlob(ctx, Math.round(x), Math.round(y), 5, 2, 0.25 * alpha);
-    const s = character(hat, dir, frame);
+    const s = character(hat, dir, frame, outfit);
     if (alpha < 1) { ctx.save(); ctx.globalAlpha = alpha; }
     ctx.drawImage(s, Math.round(x - s.width / 2), Math.round(y - s.height + 2));
     if (alpha < 1) ctx.restore();
@@ -1027,24 +1052,24 @@
 
   // ----------------------------------------------------------- 6단계: 팀 색 테두리 · 엔젤 링 · 강화 빛 · 덫
   /** 캐릭터 모양 그대로 한 가지 색으로 칠한 그림 (팀 색 테두리, 맞을 때 빨간 깜빡임) */
-  function silhouette(hat, dir, frame, color) {
-    const key = `sil_${hat}_${dir}_${frame}_${color}`;
+  function silhouette(hat, dir, frame, color, outfit) {
+    const key = `sil_${hat}_${dir}_${frame}_${color}_${outfit ? Avatar.key(outfit) : ''}`;
     if (cache.has(key)) return cache.get(key);
-    const src = character(hat, dir, frame), cv = mk(src.width, src.height), x = cv.getContext('2d');
+    const src = character(hat, dir, frame, outfit), cv = mk(src.width, src.height), x = cv.getContext('2d');
     x.drawImage(src, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, cv.width, cv.height);
     cache.set(key, cv); return cv;
   }
   /** 팀 색 테두리를 두른 캐릭터 */
-  function drawOutlined(ctx, x, y, hat, dir, frame, color, alpha = 1) {
-    const s = character(hat, dir, frame), o = silhouette(hat, dir, frame, color);
+  function drawOutlined(ctx, x, y, hat, dir, frame, color, alpha = 1, outfit) {
+    const s = character(hat, dir, frame, outfit), o = silhouette(hat, dir, frame, color, outfit);
     const X = Math.round(x - s.width / 2), Y = Math.round(y - s.height + 2);
     shadowBlob(ctx, Math.round(x), Math.round(y), 5, 2, 0.25 * alpha);
     ctx.save(); ctx.globalAlpha = alpha * 0.95;
     ctx.drawImage(o, X - 1, Y); ctx.drawImage(o, X + 1, Y); ctx.drawImage(o, X, Y - 1); ctx.drawImage(o, X, Y + 1);
     ctx.globalAlpha = alpha; ctx.drawImage(s, X, Y); ctx.restore();
   }
-  function tintOver(ctx, x, y, hat, dir, frame, color, a) {
-    const s = character(hat, dir, frame), o = silhouette(hat, dir, frame, color);
+  function tintOver(ctx, x, y, hat, dir, frame, color, a, outfit) {
+    const s = character(hat, dir, frame, outfit), o = silhouette(hat, dir, frame, color, outfit);
     ctx.save(); ctx.globalAlpha = a; ctx.drawImage(o, Math.round(x - s.width / 2), Math.round(y - s.height + 2)); ctx.restore();
   }
   /** 강화 단계(1~10) 빛: 단계가 오를수록 진해지고, 10단계는 엔젤 */

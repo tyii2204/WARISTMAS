@@ -63,8 +63,10 @@
 
   function onWorld(w) {
     G.world = w; G.colors = w.colors || {}; G.speed = w.speed || 80; G.me = null; G.snaps = [];
+    resize();
     G.solid = w.solid; G.bushMap = w.bush;
     G.ground = Art.renderGround(w);
+    if (w.photo) PhotoArt.paint(G.ground, w.photo, T);
     G.mini = buildMini(w);
     G.objects = w.objects.map(o => ({ ...o, wx: o.x * T, wy: o.y * T }));
     G.trees = G.objects.filter(o => o.t === 'tree' || o.t === 'bigtree' || o.t === 'cabin');
@@ -428,7 +430,7 @@
     for (let i = 0; i < w.w * w.h; i++) {
       let c3 = col[w.ground[i]] || col.s;
       if (w.bush[i] === '1') c3 = [96, 160, 110];
-      if (w.solid[i] === '1') c3 = [52, 108, 86];
+      if (w.solid[i] === '1') c3 = w.ground[i] === 'i' ? [74, 145, 183] : [52, 108, 86];
       img.data.set([...c3, 255], i * 4);
     }
     x.putImageData(img, 0, 0);
@@ -493,6 +495,7 @@
     cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr);
     // 화면에 가로 약 420px(=타일 26칸) 정도 보이도록 정수 배율
     G.zoom = Math.max(2, Math.round(Math.min(W / 420, Hh / 250)));
+    if (G.world?.photo) G.zoom = 2;
     view.width = Math.ceil(W / G.zoom); view.height = Math.ceil(Hh / G.zoom);
   }
   window.addEventListener('resize', resize); resize();
@@ -532,8 +535,8 @@
 
     const people = interpolated();
     if (phase === 'battle') { const mine = G.snaps.length && G.snaps[G.snaps.length - 1].p.find(q => q[0] === meId); G.meStun = !!(mine && (mine[9] & FL.stun)); } else G.meStun = false;
-    const nameOf = {}, hatOf = {};
-    (st.room ? st.room.players : []).forEach(p => { nameOf[p.userId] = p.username; });
+    const nameOf = {}, outfits = {};
+    (st.room ? st.room.players : []).forEach(p => { nameOf[p.userId] = p.username; outfits[p.userId] = p.outfit; });
     people.forEach(p => { if (p.id === meId && G.me) Object.assign(p, { x: G.me.x, y: G.me.y, dir: G.me.dir, moving: G.me.moving && !(p.fl & (FL.dead | FL.stun)), me: true, dig: !!G.dig }); p.color = G.colors[p.id] || '#ccc'; p.name = nameOf[p.id] || '?'; });
     if (!isSpec && G.me && !people.some(p => p.me)) people.push({ id: meId, x: G.me.x, y: G.me.y, dir: G.me.dir, moving: G.me.moving, me: true, color: G.colors[meId] || '#ccc', name: nameOf[meId] });
 
@@ -560,10 +563,10 @@
 
     // 화면 안 오브젝트 + 사람을 y 순서로
     const t = now / 1000;
-    const r0 = Math.max(0, Math.floor(cy / T) - 2), r1 = Math.min(w.h - 1, Math.floor((cy + VH) / T) + 6);
+    const r0 = Math.max(0, Math.floor(cy / T) - 7), r1 = Math.min(w.h - 1, Math.floor((cy + VH) / T) + 7);
     const draw = [];
     for (let r = r0; r <= r1; r++) for (const o of G.rows[r]) {
-      if (o.wx < cx - 80 || o.wx > cx + VW + 40) continue;
+      if (o.wx < cx - 130 || o.wx > cx + VW + 130) continue;
       if (o.t === 'snowman') o.melt = 1 - (G.snowmen[o.team] ?? smMax()) / smMax();
       const foot = (o.t === 'cabin' || o.t === 'bigtree') ? 32 : T;
       draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o });
@@ -574,7 +577,8 @@
     const night = G.forceNight != null ? !!G.forceNight : !!(st.room && st.room.game && st.room.game.night);
     G.night = night;
     const lights = [];
-    if (!night) castShadows(draw, cx, cy, t);
+    const sun = night ? null : daylight(st.room?.game, st.clockSkew || 0);
+    if (sun) castShadows(draw, cx, cy, t, sun, w.photo, meId, people, outfits);
 
     // 나무 뒤에 있는 사람 → 그 나무를 반투명하게
     const behind = new Set();
@@ -612,9 +616,9 @@
         const enemy = !p.me && !allyOf(p.id) && !isSpec;
         const dx0 = p.x - cx + shake, dy0 = p.y - cy;
         if (p.fl & FL.slide) { vctx.save(); vctx.translate(Math.round(dx0), Math.round(dy0)); vctx.rotate((p.dir === 2 ? -1 : 1) * 0.9); vctx.translate(-Math.round(dx0), -Math.round(dy0)); }
-        if (enemy && phase !== 'prepare') Art.drawOutlined(vctx, dx0, dy0, p.color, p.dir, a.f, p.color, alpha);
-        else Art.drawCharacter(vctx, dx0, dy0, p.color, p.dir, a.f, alpha);
-        if (hurtK < 1 && Math.floor(now / 70) % 2 === 0) Art.tintOver(vctx, dx0, dy0, p.color, p.dir, a.f, '#ff3b3b', 0.65 * (1 - hurtK));
+        if (enemy && phase !== 'prepare') Art.drawOutlined(vctx, dx0, dy0, p.color, p.dir, a.f, p.color, alpha, outfits[p.id]);
+        else Art.drawCharacter(vctx, dx0, dy0, p.color, p.dir, a.f, alpha, outfits[p.id]);
+        if (hurtK < 1 && Math.floor(now / 70) % 2 === 0) Art.tintOver(vctx, dx0, dy0, p.color, p.dir, a.f, '#ff3b3b', 0.65 * (1 - hurtK), outfits[p.id]);
         if (p.fl & FL.slide) { vctx.restore(); if (Math.random() < 0.6) G.digFx.push({ x: p.x, y: p.y, t0: now, small: 1 }); }
         if (up.angel && !p.bush) Art.angelRing(vctx, p.x - cx, Math.round(p.y - cy - 36), t);
         statusFx(p, cx, cy, t);
@@ -673,10 +677,11 @@
 
     // 아침/밤 조명
     if (night) {
+      for (const [x, y, r] of w.photo?.lights || []) lights.push([x * T - cx, y * T - cy, '#ffc785', r * T]);
       ppl.forEach(p => { if (!(p.fl & FL.dead) && (p.me || allyOf(p.id) || isSpec)) lights.push([p.x - cx, p.y - cy - 10, p.me ? '#dfe8ff' : '#b9c8ff', p.me ? 58 : 40]); });
       (G.fxLights || []).forEach(L => lights.push([L[0] - cx, L[1] - cy, L[2], L[3]]));
       nightLight(lights, VW, VH, t);
-    } else dayGrade(VW, VH);
+    } else dayGrade(VW, VH, sun, cx, cy);
     G.fxLights = [];
 
     // 눈 내림 + 은은한 겨울 색조
@@ -691,7 +696,7 @@
     });
     vctx.globalAlpha = 1;
     const vg = vctx.createRadialGradient(VW / 2, VH / 2, Math.min(VW, VH) * 0.35, VW / 2, VH / 2, Math.max(VW, VH) * 0.75);
-    vg.addColorStop(0, 'rgba(40,50,110,0)'); vg.addColorStop(1, 'rgba(30,36,90,.28)');
+    vg.addColorStop(0, 'rgba(40,50,110,0)'); vg.addColorStop(1, night ? 'rgba(30,36,90,.28)' : 'rgba(37,56,87,.12)');
     vctx.fillStyle = vg; vctx.fillRect(0, 0, VW, VH);
 
     // 확대해서 실제 화면에
@@ -708,22 +713,43 @@
   const shadowCv = Art.mk(4, 4), sctx = shadowCv.getContext('2d');
   const lightCv = Art.mk(4, 4), lctx = lightCv.getContext('2d');
   function fit(c, w, h) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
-  /** 아침: 왼쪽 위 해 → 오른쪽 아래로 길게 눕는 그림자 (겹쳐도 진해지지 않게 한 장에 모아 그림) */
-  function castShadows(draw, cx, cy, t) {
+  function daylight(game, skew) {
+    const p = game?.sunriseAt ? Math.max(0, Math.min(1, (Date.now() + skew - game.sunriseAt) / (game.sunSpan || 300000))) : 0.35;
+    const elevation = Math.sin(Math.PI * (0.08 + p * 0.84));
+    const angle = 0.48 + p * (Math.PI - 0.96), stretch = 0.34 + (1 - elevation) * 1.55;
+    return { x: Math.cos(angle) * stretch, y: Math.sin(angle) * stretch * 0.64, elevation };
+  }
+  function castShadows(draw, cx, cy, t, sun, photo, meId, people, outfits) {
     fit(shadowCv, view.width, view.height); sctx.clearRect(0, 0, shadowCv.width, shadowCv.height);
+    const fir = PhotoArt.fir(0);
+    if (fir && photo) for (const [tx, ty, rx, ht] of photo.shadows) {
+      const x = tx * T - cx, y = ty * T - cy, h = ht * T;
+      if (x < -h - 90 || y < -h - 90 || x > view.width + h + 90 || y > view.height + 30) continue;
+      sctx.save(); sctx.translate(x, y); sctx.scale(rx * 2 * T / fir.width, h / fir.height);
+      Art.castShadow(sctx, fir, -fir.width / 2, 0, fir.height, sun.x * h / fir.height * fir.width / (rx * 2 * T), sun.y, 0.66);
+      sctx.restore();
+    }
+    const me = people.find(p => p.id === meId);
+    for (const o of G.roofs) {
+      const b = G.world.bases.find(b => b.id === o.hq);
+      if (me && b && WorldGen.inHQ(b, Math.floor(me.x / T), Math.floor((me.y - 2) / T))) continue;
+      const sp = Art.objectSprite(o, t), x = o.wx + sp.dx - cx, y = o.wy + sp.dy - cy;
+      if (x < -320 || x > view.width + 200 || y < -270 || y > view.height + 100) continue;
+      Art.castShadow(sctx, sp.img, x, y + sp.img.height, sp.img.height, sun.x, sun.y, 1);
+    }
     for (const d of draw) {
       if (d.o) {
         const sp = Art.objectSprite(d.o, t); if (!sp || !sp.cast) continue;
         const x0 = d.o.wx + sp.dx - cx, y0 = d.o.wy + sp.dy - cy;
-        Art.castShadow(sctx, sp.img, x0, y0 + sp.cast, sp.cast, 0.55, 0.3, 1);
+        Art.castShadow(sctx, sp.img, x0, y0 + sp.cast, sp.cast, sun.x, sun.y, 1);
       } else {
         const p = d.p; if ((p.fl & FL.dead) || p.bush) continue;
-        const a = G.anim[p.id] || { f: 0 }, img = Art.character(p.color, p.dir, a.f), fr = img.height - 3;
+        const a = G.anim[p.id] || { f: 0 }, img = Art.character(p.color, p.dir, a.f, outfits[p.id]), fr = img.height - 3;
         const X = Math.round(p.x - cx - img.width / 2), Y = Math.round(p.y - cy - img.height + 2);
-        Art.castShadow(sctx, img, X, Y + fr, fr, 0.55, 0.3, 1);
+        Art.castShadow(sctx, img, X, Y + fr, fr, sun.x, sun.y, 1);
       }
     }
-    vctx.globalAlpha = 0.2; vctx.drawImage(shadowCv, 0, 0); vctx.globalAlpha = 1;
+    vctx.globalAlpha = 0.42 - sun.elevation * 0.08; vctx.drawImage(shadowCv, 0, 0); vctx.globalAlpha = 1;
   }
   /** 밤: 어두운 남색을 곱하고 가로등·창문·내 주변만 따뜻하게 밝힘 */
   function nightLight(lights, VW, VH, t) {
@@ -745,10 +771,34 @@
     }
     vctx.globalCompositeOperation = 'source-over'; vctx.globalAlpha = 1;
   }
-  /** 아침: 살짝 따뜻한 햇빛 색 */
-  function dayGrade(VW, VH) {
-    vctx.globalCompositeOperation = 'soft-light'; vctx.globalAlpha = 0.32; vctx.fillStyle = '#ffd7a0'; vctx.fillRect(0, 0, VW, VH);
-    vctx.globalCompositeOperation = 'source-over'; vctx.globalAlpha = 1;
+  function dayGrade(VW, VH, sun, cx, cy) {
+    vctx.save();
+    const high = sun.elevation;
+    const gold = `255,${Math.round(200 + high * 42)},${Math.round(122 + high * 88)}`;
+    vctx.globalCompositeOperation = 'soft-light';
+    vctx.fillStyle = `rgba(${gold},${0.42 - high * 0.14})`; vctx.fillRect(0, 0, VW, VH);
+    vctx.globalCompositeOperation = 'screen';
+    const x = VW * (0.5 - 0.40 * sun.x), y = -VH * (0.08 + high * 0.16);
+    const g = vctx.createRadialGradient(x, y, 0, x, y, Math.max(VW, VH) * 1.16);
+    g.addColorStop(0, `rgba(${gold},.70)`);
+    g.addColorStop(0.38, `rgba(${gold},${0.19 + high * 0.13})`);
+    g.addColorStop(1, `rgba(217,237,255,${high * 0.10})`);
+    vctx.fillStyle = g; vctx.fillRect(0, 0, VW, VH);
+    // Broad shafts are anchored to the scenery and aligned with the cast shadows.
+    const lean = Math.max(-3.2, Math.min(3.2, sun.x / sun.y));
+    const step = 118, origin = cy * lean - cx;
+    vctx.transform(1, 0, lean, 1, 0, 0);
+    const first = Math.floor((-Math.max(0, lean * VH) - origin) / step) - 1;
+    const last = Math.ceil((VW - Math.min(0, lean * VH) - origin) / step);
+    for (let i = first; i <= last; i++) {
+      const p = origin + i * step, narrow = i % 2 !== 0, width = narrow ? 24 : 55;
+      const ray = vctx.createLinearGradient(p, 0, p + width, 0);
+      ray.addColorStop(0, `rgba(${gold},0)`);
+      ray.addColorStop(0.43, `rgba(${gold},${(narrow ? 0.21 : 0.39) - high * 0.09})`);
+      ray.addColorStop(1, `rgba(${gold},0)`);
+      vctx.fillStyle = ray; vctx.fillRect(p, 0, width, VH);
+    }
+    vctx.restore();
   }
 
   // ---------------------------------------------------------- 6단계 그리기: 발자국 · 덫 · 눈 흩날림 · 금고 털기 원

@@ -435,9 +435,14 @@
 
   // ----------------------------------------------------------- 오브젝트 → 그림 + 그림자 + 불빛
   const WARM = '#ffc27a';
+  const treeOverrides = new Set();
   function objectSprite(o, t = 0) {
     switch (o.t) {
-      case 'tree': return { img: tree(o.v, o.deco), dx: -11, dy: -39, cast: 53, lights: o.deco ? [[19, 26, '#ffb36b', 26]] : null };
+      case 'tree': {
+        const photo = treeOverrides.has('tree') || treeOverrides.has(`tree_${o.v}`) ? null : window.PhotoArt?.fir(o.v);
+        if (photo) return { img: photo, dx: 8 - Math.round(photo.width / 2), dy: 15 - photo.height, cast: photo.height - 2 };
+        return { img: tree(o.v, o.deco), dx: -11, dy: -39, cast: 53, lights: o.deco ? [[19, 26, '#ffb36b', 26]] : null };
+      }
       case 'bush': return { img: bush(o.v), dx: -6, dy: -9, cast: 22 };
       case 'rock': return o.big ? { img: boulder(o.v), dx: -5, dy: -7, cast: 20 } : { img: rock(o.v), dx: -1, dy: -2, cast: 14 };
       case 'tuft': return { img: mound(o.v), dx: -1, dy: 4 };
@@ -458,6 +463,9 @@
   }
 
   const oldOverride = Old.override;
-  function override(name, img) { oldOverride(name, img); A.override(name, img); }
+  function override(name, img) {
+    if (name === 'tree' || name.startsWith('tree_')) treeOverrides.add(name);
+    oldOverride(name, img); A.override(name, img);
+  }
   Object.assign(Old, { override, bigTree, renderGround, tree, bush, rock, pile, hole, snowman, lamp, gift, fence, hqFront, hqRoof, hqBack, hqSide, objectSprite, castShadow: A.castShadow, lightSprite: A.lightSprite, silhouetteOf: A.silhouetteOf });
 })();

@@ -12,6 +12,7 @@
 const WorldGen = require('../public/js/worldgen');
 const Eco = require('./economy');
 const Combat = require('./combat');
+const Photos = require('./photo-layout');
 
 const TICK_MS = 50;        // 20Hz 이동 계산
 const SNAP_EVERY = 3;      // 3틱마다(≈ 6.7Hz) 위치 전송 → 클라이언트가 부드럽게 보간
@@ -24,9 +25,6 @@ function colorOf(room, p, TEAMS, SOLO_HATS) {
 function baseIdOf(room, p) { return room.settings.mode === 'team' ? p.team : 'p' + p.userId; }
 function baseOf(room, uid) { const p = room.players.get(uid); const w = room.game.world; return p && w.bases.find(b => b.id === baseIdOf(room, p)); }
 
-/** 인원이 많을수록 맵을 키움 (2단계보다 넓이 약 절반) */
-function mapSize(n) { return n <= 2 ? { w: 84, h: 60 } : n <= 4 ? { w: 96, h: 70 } : n <= 6 ? { w: 104, h: 78 } : { w: 112, h: 84 }; }
-
 function create(room, io, TEAMS, SOLO_HATS) {
   const players = [...room.players.values()];
   let bases;
@@ -36,9 +34,9 @@ function create(room, io, TEAMS, SOLO_HATS) {
   } else {
     bases = players.map(p => ({ id: 'p' + p.userId, color: colorOf(room, p, TEAMS, SOLO_HATS), name: p.username }));
   }
-  const size = mapSize(bases.length);
   const seed = (Math.random() * 2 ** 31) | 0;
-  const world = WorldGen.generate(seed, bases, { ...size, piles: room.cfg.gather.snowpileCount });
+  const photo = Photos.layout(Photos.names[seed % Photos.names.length]);
+  const world = WorldGen.generate(seed, bases, { w: 128, h: 78, photo, piles: room.cfg.gather.snowpileCount });
   bases.forEach((b, i) => { world.bases[i].name = b.name; });
   const g = room.game;
   g.world = world;
@@ -69,7 +67,7 @@ function broadcastPiles(room) { const io = room.game.io; if (io) io.to('room:' +
 function worldPayload(room) {
   const g = room.game, w = g.world;
   return {
-    seed: w.seed, w: w.w, h: w.h, ground: w.ground, solid: w.solid, bush: w.bush, objects: w.objects, bases: w.bases,
+    seed: w.seed, w: w.w, h: w.h, ground: w.ground, solid: w.solid, bush: w.bush, objects: w.objects, bases: w.bases, photo: w.photo,
     piles: g.piles.map(p => [p.id, p.x, p.y, p.v]), pileState: pilesPayload(room),
     colors: g.colors, mode: room.settings.mode, speed: (room.cfg.player && room.cfg.player.moveSpeed) || 80,
     digRange: room.cfg.gather.digRangePx, shopRange: room.cfg.shop.doorRangeTiles, lootRange: room.cfg.vault.lootRangePx,

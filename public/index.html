@@ -2,17 +2,17 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0d1630">
 <title>WARISTMAS</title>
+<link rel="preload" as="image" href="/art/winter-home.webp">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/css/style.css?v=photo1">
 </head>
 <body>
-<!-- 배경: 눈 내리는 도트 겨울 마을 (js/scene.js 가 그림) -->
-<canvas id="bg"></canvas>
+<div id="bg" class="winter-backdrop" aria-hidden="true"></div>
 
 <div id="app">
 
@@ -27,11 +27,10 @@
         <button id="btn-login" class="btn btn-glass btn-xl">로그인</button>
       </div>
       <div id="main-char" class="main-char glass">
-        <canvas id="main-char-cv" width="60" height="44"></canvas>
+        <canvas id="main-char-cv" width="48" height="44" role="img" aria-label="내 캐릭터 외형"></canvas>
         <div class="mc-info">
           <div class="mc-name" id="mc-name">손님</div>
-          <div class="muted small">모자 색은 게임마다 팀 색으로 바뀌어요</div>
-          <div class="mc-hats" id="mc-hats"></div>
+          <button id="btn-avatar" class="btn btn-glass" type="button">캐릭터 꾸미기</button>
         </div>
       </div>
       <div id="main-user" class="main-user hidden">
@@ -40,8 +39,29 @@
         <button id="btn-logout" class="link">로그아웃</button>
       </div>
     </div>
-    <div class="version">v0.6</div>
+    <div class="version">v0.8</div>
   </section>
+
+  <dialog id="avatar-dialog" class="avatar-dialog" aria-labelledby="avatar-title">
+    <form id="avatar-form" autocomplete="off">
+      <header><h2 id="avatar-title">캐릭터 꾸미기</h2><button id="avatar-close" type="button" class="btn btn-icon" aria-label="닫기">×</button></header>
+      <div class="avatar-editor">
+        <div class="avatar-stage">
+          <canvas id="avatar-preview" width="64" height="64" role="img" aria-label="선택한 캐릭터 미리보기"></canvas>
+          <button id="avatar-turn" type="button" class="btn btn-glass">방향 돌리기</button>
+        </div>
+        <div class="avatar-fields">
+          <label>외형<select name="style"></select></label>
+          <label>모자<select name="hat"></select></label>
+          <label>목도리<select name="scarf"></select></label>
+          <label>옷<select name="coat"></select></label>
+        </div>
+      </div>
+      <fieldset class="avatar-colors"><legend>팀 색 미리보기</legend><div id="avatar-colors"></div></fieldset>
+      <p>경기에서는 배정된 팀 색으로 포인트가 바뀌어요.</p>
+      <button class="btn btn-primary avatar-save" type="submit">외형 저장</button>
+    </form>
+  </dialog>
 
   <!-- ============ 2. 방 목록 ============ -->
   <section id="screen-rooms" class="screen">
@@ -296,13 +316,14 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/js/pixel.js"></script>
-<script src="/js/worldgen.js"></script>
+<script src="/js/worldgen.js?v=photo1"></script>
 <script src="/js/art-core.js"></script>
-<script src="/js/art.js"></script>
-<script src="/js/art-world.js"></script>
-<script src="/js/scene.js"></script>
+<script src="/js/avatar.js"></script>
+<script src="/js/art.js?v=photo1"></script>
+<script src="/js/art-world.js?v=photo1"></script>
+<script src="/js/art-photo.js"></script>
 <script src="/js/audio.js"></script>
-<script src="/js/game.js"></script>
-<script src="/js/app.js"></script>
+<script src="/js/game.js?v=photo2"></script>
+<script src="/js/app.js?v=photo1"></script>
 </body>
 </html>

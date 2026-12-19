@@ -103,7 +103,7 @@ io.on('connection', (socket) => {
 
   on('rooms:list', () => ({ ok: true, rooms: rooms.listRooms() }));
   on('room:create', (p) => rooms.createRoom(user, p));
-  on('room:join', (p) => rooms.joinRoom(user, String(p.roomId)));
+  on('room:join', (p) => rooms.joinRoom(user, String(p.roomId), p.outfit));
   on('room:spectate', (p) => rooms.spectate(user, String(p.roomId)));
   on('room:leave', () => rooms.leave(user));
   on('room:rejoin', () => rooms.rejoin(user));

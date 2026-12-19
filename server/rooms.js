@@ -18,6 +18,7 @@
 const crypto = require('crypto');
 const config = require('./config');
 const Game = require('./game');
+const Avatar = require('../public/js/avatar');
 
 const TEAMS = [
   { id: 'yellow', name: '옐로', color: '#f5c542' },
@@ -63,7 +64,7 @@ function fullState(room) {
     limits: settingLimits(room.cfg),
     teams: room.settings.mode === 'team' ? TEAMS.slice(0, room.settings.teamCount) : [],
     players: [...room.players.values()].map(p => ({
-      userId: p.userId, username: p.username, team: p.team, hat: p.hat, ready: p.ready,
+      userId: p.userId, username: p.username, team: p.team, hat: p.hat, ready: p.ready, outfit: p.outfit,
       connected: p.connected, isHost: p.userId === room.hostId,
       reconnectLeft: p.connected ? 0 : Math.max(0, Math.ceil((p.graceUntil - now()) / 1000))
     })),
@@ -71,7 +72,7 @@ function fullState(room) {
     countdownEndsAt: room.countdownEndsAt || null,
     game: room.game ? {
       round: room.game.round, totalRounds: room.settings.rounds, phase: room.game.phase, night: !!room.game.night,
-      phaseEndsAt: room.game.phaseEndsAt, prepareReady: [...room.game.prepareReady],
+      phaseEndsAt: room.game.phaseEndsAt, sunriseAt: room.game.sunriseAt, sunSpan: room.game.sunSpan, prepareReady: [...room.game.prepareReady],
       results: room.game.results, final: room.game.final || null, tiebreak: room.game.phase === 'battle' && !!room.game.tiebreak
     } : null,
     serverNow: now()
@@ -173,12 +174,12 @@ function createRoom(user, input) {
     game: null, timers: {}, createdAt: now()
   };
   rooms.set(room.id, room);
-  const res = joinRoom(user, room.id);
+  const res = joinRoom(user, room.id, input.outfit);
   if (!res.ok) rooms.delete(room.id);
   return res.ok ? { ok: true, roomId: room.id } : res;
 }
 
-function joinRoom(user, roomId) {
+function joinRoom(user, roomId, outfit) {
   const room = rooms.get(roomId);
   if (!room) return { ok: false, error: '방이 없습니다' };
   const m = membership.get(user.id);
@@ -187,7 +188,7 @@ function joinRoom(user, roomId) {
   if (room.status !== 'lobby') return { ok: false, error: '이미 게임 중인 방입니다. 관전으로 들어가세요' };
   if (room.players.size >= maxPlayersOf(room)) return { ok: false, error: '방이 꽉 찼습니다' };
 
-  const player = { userId: user.id, username: user.username, team: null, hat: null, ready: false, connected: true, graceUntil: 0 };
+  const player = { userId: user.id, username: user.username, team: null, hat: null, outfit: Avatar.clean(outfit), ready: false, connected: true, graceUntil: 0 };
   assignTeamFor(room, player);
   room.players.set(user.id, player);
   membership.set(user.id, { roomId, role: 'player' });
@@ -475,6 +476,8 @@ function setPhase(room, phase, sec) {
 function nextRound(room) {
   room.game.round += 1;
   room.game.prepareReady = new Set();
+  room.game.sunriseAt = now();
+  room.game.sunSpan = (room.settings.gatherSec + room.settings.battleSec + 30) * 1000;
   setPhase(room, 'gather', room.settings.gatherSec);
 }
 

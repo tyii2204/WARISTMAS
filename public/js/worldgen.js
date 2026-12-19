@@ -81,11 +81,19 @@
     // 2) 기지(본부) 자리
     const order = SLOT_ORDER[Math.min(8, Math.max(1, bases.length))] || SLOT_ORDER[8];
     const baseInfo = bases.map((b, k) => {
+      if (opt.photo) {
+        const side = k % 2, rank = Math.floor(k / 2), count = Math.ceil((bases.length - side) / 2);
+        const bx = side ? W - 10 : 9;
+        const by = count === 1 ? 35 : Math.round(15 + rank * 49 / (count - 1));
+        return { id: b.id, color: b.color, x: bx, y: by, snowman: { x: bx + 3, y: by + 5 }, spawn: { x: bx, y: by + 4 }, door: { x: bx, y: by + 2 } };
+      }
       const [fx, fy] = SLOT_POS[order[k % order.length]];
       const bx = Math.max(9, Math.min(W - 10, Math.round(fx * W)));
       const by = Math.max(10, Math.min(H - 9, Math.round(fy * H)));
       return { id: b.id, color: b.color, x: bx, y: by, snowman: { x: bx + 3, y: by + 5 }, spawn: { x: bx, y: by + 4 }, door: { x: bx, y: by + 2 } };
     });
+
+    if (opt.photo) return photoWorld(opt.photo);
 
     // 3) 가운데 광장: 큰 트리 둘레 원형 길 (8단계 — 참고 그림처럼 길이 트리로 모임)
     const plazaRx = 6.2, plazaRy = 4.6;
@@ -158,7 +166,7 @@
     }
 
     // 5) 본부 (크고 안에 들어갈 수 있는 건물) + 앞마당 + 눈사람 + 깃발
-    baseInfo.forEach(b => {
+    function placeHQ(b) {
       const L = b.x + HQ.left, Tp = b.y + HQ.top;
       // 앞마당 (치운 눈)
       for (let y = -1; y <= 6; y++) for (let x = -7; x <= 7; x++) {
@@ -202,7 +210,8 @@
       objects.push({ t: 'flag', x: b.x - 3, y: b.y + 4, team: b.id, color: b.color });
       addSolid(b.x - 3, b.y + 4, 1, 1);
       objects.push({ t: 'deco', v: 'logs', x: b.x + 6, y: b.y + 1 }); addSolid(b.x + 6, b.y + 1);
-    });
+    }
+    baseInfo.forEach(placeHQ);
 
     // 6) 광장 한가운데 큰 크리스마스트리 + 둘레 울타리 + 선물
     objects.push({ t: 'bigtree', x: cx - 1, y: cy - 1 });
@@ -297,15 +306,75 @@
       objects.push({ t: 'tuft', x, y, v: Math.floor(R() * 4) });   // 밟고 지나갈 수 있는 작은 눈 둔덕
     }
 
-    // y 순서로 정렬 (그리기 편하게)
-    objects.sort((a, b) => a.y - b.y || a.x - b.x);
-    return {
-      seed, w: W, h: H, tile: TILE,
-      ground: ground.join(''),
-      solid: Array.from(solid).join(''),
-      bush: Array.from(bush).join(''),
-      objects, bases: baseInfo, piles
-    };
+    return finish(piles);
+
+    function photoWorld(layout) {
+      const { x: fx, y: fy, w: fw, h: fh, gates } = layout.frame;
+      const inPhoto = (x, y) => x >= fx && x < fx + fw && y >= fy && y < fy + fh;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (Math.min(x, y, W - 1 - x, H - 1 - y) < 2) { addSolid(x, y); continue; }
+        if (!inPhoto(x, y)) {
+          const side = x < fx ? fx - 2 : fx + fw + 1;
+          if (Math.abs(x - side) < 1.6 || gates.some(g => Math.abs(y - fy - g) < 2.7) && Math.abs(x - side) < 3) setG(x, y, 'd');
+          continue;
+        }
+        const kind = layout.sample(x - fx + 0.5, y - fy + 0.5);
+        if (kind === '#' || kind === '~') addSolid(x, y);
+        if (kind === '~' || kind === 'i') setG(x, y, 'i');
+        if (kind === 'd') setG(x, y, 'd');
+        if (kind === 'u') { bush[idx(x, y)] = 1; setG(x, y, 'g'); }
+      }
+      baseInfo.forEach(placeHQ);
+      for (const b of baseInfo) {
+        const side = b.x < fx ? fx - 2 : fx + fw + 1;
+        for (let x = Math.min(b.x, side); x <= Math.max(b.x, side); x++) for (let y = b.y + 6; y <= b.y + 8; y++) {
+          if (!solid[idx(x, y)] && ground[idx(x, y)] === 's') setG(x, y, 'd');
+        }
+      }
+      for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
+        const edge = Math.min(x, y, W - 1 - x, H - 1 - y);
+        if (inPhoto(x, y) || reserved[idx(x, y)] || ground[idx(x, y)] !== 's' || !free(x, y)) continue;
+        if (edge > 4 && (x < fx || x >= fx + fw)) continue;
+        if (hash(x, y, seed) < 0.19 && !solid[idx(x - 1, y)] && !solid[idx(x + 1, y)] && !solid[idx(x, y - 1)]) {
+          objects.push({ t: 'tree', x, y, v: hash(x, y, seed + 3) * 4 | 0 }); addSolid(x, y);
+        }
+      }
+      const reachable = new Uint8Array(W * H), q = [];
+      const start = baseInfo[0]?.spawn || { x: 9, y: 39 };
+      q.push(idx(start.x, start.y)); reachable[q[0]] = 1;
+      for (let i = 0; i < q.length; i++) for (const n of [q[i] - 1, q[i] + 1, q[i] - W, q[i] + W]) {
+        if (n < 0 || n >= solid.length || solid[n] || reachable[n]) continue;
+        reachable[n] = 1; q.push(n);
+      }
+      const piles = [], want = opt.piles || Math.round(fw * fh / 85);
+      const spots = q.filter(i => ground[i] === 's' && !keep[i] && Math.min(i % W, i / W | 0, W - 1 - i % W, H - 1 - (i / W | 0)) >= 5);
+      const addPile = i => {
+        const x = i % W, y = i / W | 0;
+        if (!piles.some(p => Math.abs(p.x - x) + Math.abs(p.y - y) < 3)) piles.push({ x, y, v: Math.floor(R() * 3) });
+      };
+      // Each team gets a reachable mound near its own start, then fill the whole clearing.
+      if (want >= baseInfo.length) for (const b of baseInfo) {
+        const nearest = spots.filter(i => !piles.some(p => Math.abs(p.x - i % W) + Math.abs(p.y - (i / W | 0)) < 3))
+          .reduce((best, i) => best == null || Math.hypot(i % W - b.x, (i / W | 0) - b.spawn.y) < Math.hypot(best % W - b.x, (best / W | 0) - b.spawn.y) ? i : best, null);
+        if (nearest != null) addPile(nearest);
+      }
+      for (let i = spots.length - 1; i >= 0 && piles.length < want; i--) {
+        const j = Math.floor(R() * (i + 1)); addPile(spots[j]); spots[j] = spots[i];
+      }
+      return { ...finish(piles), photo: { name: layout.name, ...layout.frame, lights: layout.lights, shadows: layout.shadows } };
+    }
+
+    function finish(piles) {
+      // y 순서로 정렬 (그리기 편하게)
+      objects.sort((a, b) => a.y - b.y || a.x - b.x);
+      return {
+        seed, w: W, h: H, tile: TILE,
+        ground: ground.join(''),
+        solid: Array.from(solid).join(''),
+        bush: Array.from(bush).join(''),
+        objects, bases: baseInfo, piles
+      };
+    }
   }
 
   return { generate, TILE, hash, noise, HQ, inHQ };

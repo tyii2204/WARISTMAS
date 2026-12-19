@@ -78,24 +78,46 @@
   }
 
   // ---------------------------------------------------------- 메인: 내 캐릭터 미리보기
+  let savedAvatar = {};
+  try { savedAvatar = JSON.parse(localStorage.getItem('waristmas_avatar')) || {}; } catch (_) { /* restore defaults */ }
+  let outfit = Avatar.clean(savedAvatar), accent = Avatar.accents.includes(savedAvatar.accent) ? savedAvatar.accent : Avatar.accents[0];
   (function mainChar() {
-    const cv = $('#main-char-cv'), c = cv.getContext('2d');
-    const hats = ['#e5483f', '#f5c542', '#43b35a', '#3d7ff0', '#9a6b4f'];
-    let hat = hats[0], dir = 0, f = 0, walk = true;
-    $('#mc-hats').innerHTML = hats.map((h, i) => `<button style="background:${h}" class="${i ? '' : 'on'}" data-h="${h}"></button>`).join('');
-    $$('#mc-hats button').forEach(b => b.addEventListener('click', () => { hat = b.dataset.h; $$('#mc-hats button').forEach(x => x.classList.toggle('on', x === b)); }));
-    cv.addEventListener('click', () => { dir = (dir + 1) % 4; });
-    let tile = null;
-    setInterval(() => {
-      if (state.screen !== 'main') return;
-      if (!tile) { tile = Art.renderGround({ w: 4, h: 3, ground: 'ssgsbbbbssds', seed: 3 }); }
-      c.imageSmoothingEnabled = false;
-      c.drawImage(tile, 2, 2, 60, 44, 0, 0, 60, 44);
-      c.drawImage(Art.tree(1, 1), -10, -16);
-      c.drawImage(Art.bush(1), 44, 24);
-      f = (f + 1) % 4;
-      Art.drawCharacter(c, 32, 38, hat, dir, walk ? f : 0);
-    }, 160);
+    const dialog = $('#avatar-dialog'), form = $('#avatar-form'), canvas = $('#avatar-preview');
+    let dir = 0, draftAccent = accent;
+    const readLook = () => Avatar.clean(Object.fromEntries(Object.keys(Avatar.options).map(k => [k, Number(form.elements[k].value)])));
+    function paint(cv, look, color, facing) {
+      const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(cv.width / 2, Math.round(cv.height * 0.75));
+      if (cv === canvas) ctx.scale(1.4, 1.4);
+      Art.drawCharacter(ctx, 0, 0, color, facing, 0, 1, look); ctx.restore();
+    }
+    const renderMain = () => paint($('#main-char-cv'), outfit, accent, 0);
+    function renderDraft() {
+      paint(canvas, readLook(), draftAccent, dir);
+      $$('#avatar-colors button').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.accent === draftAccent)));
+    }
+    for (const [key, names] of Object.entries(Avatar.options)) names.forEach((name, i) => form.elements[key].add(new Option(name, String(i))));
+    ['빨강', '노랑', '초록', '파랑', '보라'].forEach((name, i) => {
+      const btn = document.createElement('button'), chip = document.createElement('span');
+      btn.type = 'button'; btn.className = 'avatar-swatch'; btn.dataset.accent = Avatar.accents[i]; btn.setAttribute('aria-label', name);
+      chip.style.backgroundColor = btn.dataset.accent; btn.append(chip); $('#avatar-colors').append(btn);
+      btn.addEventListener('click', () => { draftAccent = btn.dataset.accent; renderDraft(); });
+    });
+    $('#btn-avatar').addEventListener('click', () => {
+      Object.entries(outfit).forEach(([key, i]) => { form.elements[key].value = i; });
+      dir = 0; draftAccent = accent; renderDraft(); dialog.showModal();
+    });
+    $('#avatar-close').addEventListener('click', () => dialog.close());
+    $('#avatar-turn').addEventListener('click', () => { dir = (dir + 1) % 4; renderDraft(); });
+    form.addEventListener('change', renderDraft);
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      outfit = readLook(); accent = draftAccent;
+      try { localStorage.setItem('waristmas_avatar', JSON.stringify({ ...outfit, accent })); }
+      catch (_) { toast('이 브라우저에는 외형을 저장할 수 없어요. 이번 접속에만 적용돼요.', true); }
+      renderMain(); dialog.close();
+    });
+    renderMain();
   })();
 
   let authMode = 'login';
@@ -215,7 +237,7 @@
       </div>`;
     }).join('');
     list.querySelectorAll('[data-join]').forEach(b => b.addEventListener('click', async () => {
-      const r = await emit('room:join', { roomId: b.dataset.join });
+      const r = await emit('room:join', { roomId: b.dataset.join, outfit });
       if (!r.ok) toast(r.error, true);
     }));
     list.querySelectorAll('[data-watch]').forEach(b => b.addEventListener('click', async () => {
@@ -270,7 +292,7 @@
   });
   $('#room-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const payload = { ...form, name: $('#rf-name').value };
+    const payload = { ...form, name: $('#rf-name').value, ...(roomModalMode === 'create' ? { outfit } : {}) };
     const r = await emit(roomModalMode === 'create' ? 'room:create' : 'room:settings', payload);
     if (!r.ok) return $('#room-error').textContent = r.error;
     closeModal('modal-room');
@@ -296,7 +318,7 @@
     const canKick = r.hostId === state.user.id && !me && r.status === 'lobby';
     const stateText = !p.connected ? `연결 끊김 (${p.reconnectLeft}초)` : p.isHost ? '방장' : p.ready ? '준비완료' : '대기 중';
     return `<div class="pcard ${me ? 'me' : ''} ${p.connected ? '' : 'off'}" data-uid="${p.userId}">
-      <canvas data-hat="${p.hat}" width="16" height="32"></canvas>
+      <canvas data-player="${esc(p.userId)}" width="20" height="32" aria-hidden="true"></canvas>
       <div style="min-width:0">
         <div class="pc-name">${p.isHost ? '<span class="pc-crown">♛</span>' : ''}${esc(p.username)}${me ? ' (나)' : ''}</div>
         <div class="pc-state ${p.ready && !p.isHost ? 'ready' : ''}">${stateText}</div>
@@ -306,9 +328,11 @@
   }
 
   function paintCharacters(root) {
-    root.querySelectorAll('canvas[data-hat]').forEach(cv => {
-      const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, 16, 32);
-      Pixel.draw(ctx, 'player', 0, 0, 1, { hat: hatColor(cv.dataset.hat) });
+    const players = new Map(state.room.players.map(p => [String(p.userId), p]));
+    root.querySelectorAll('canvas[data-player]').forEach(cv => {
+      const p = players.get(cv.dataset.player); if (!p) return;
+      const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, 20, 32);
+      Art.drawCharacter(ctx, 10, 29, hatColor(p.hat), 0, 0, 1, p.outfit);
     });
   }
 
