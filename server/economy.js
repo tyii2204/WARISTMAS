@@ -137,7 +137,7 @@ function sell(room, uid, p) {
     e.n -= n; count += n;
   }
   inv.bag = inv.bag.filter(b => b.n > 0);
-  inv.gold += total; inv.earned += total;
+  credit(inv, total, true);
   addStat(room, uid, 'sold', total);
   return ok({ gold: total, count, msg: `${count}개를 팔아 ${total}G를 받았어요` });
 }
@@ -219,19 +219,25 @@ function flipGuess(room, uid, p) {
   const result = win ? side : (side === 'front' ? 'back' : 'front');
   if (!win) { inv.flip = null; return ok({ win, result, pot: 0, streak: f.streak, lost: f.pot }); }
   f.streak += 1; f.pot = Math.round(f.pot * cf.multiplier);
-  if (f.streak >= cf.maxStreak) { const got = f.pot; inv.gold += got; inv.flip = null; return ok({ win, result, pot: got, streak: f.streak, auto: true }); }
+  if (f.streak >= cf.maxStreak) { const got = f.pot; settleFlip(room, uid, inv); return ok({ win, result, pot: got, streak: f.streak, auto: true }); }
   return ok({ win, result, pot: f.pot, streak: f.streak });
 }
 function flipCash(room, uid) {
   const inv = invOf(room, uid); const f = inv.flip;
   if (!f) return no('받을 판돈이 없어요');
-  inv.gold += f.pot; inv.flip = null;
+  settleFlip(room, uid, inv);
   return ok({ got: f.pot, msg: `${f.pot}G를 받았어요` });
 }
 /** 준비 단계가 끝날 때 멈추지 않은 뽑기는 자동으로 받기 */
+function settleFlip(room, uid, inv) {
+  const f = inv.flip;
+  credit(inv, f.pot, false);
+  addStat(room, uid, 'flipProfit', Math.max(0, f.pot - (f.coupon ? 0 : f.stake)));
+  inv.flip = null;
+}
 function settleFlips(room) {
   if (!room.game || !room.game.inv) return;
-  for (const inv of room.game.inv.values()) if (inv.flip) { inv.gold += inv.flip.pot; inv.flip = null; }
+  for (const [uid, inv] of room.game.inv) if (inv.flip) settleFlip(room, uid, inv);
 }
 
 // ---------------------------------------------------------- 금고 (자금 관리)
@@ -263,7 +269,7 @@ function withdraw(room, uid, p, done) {
   const finish = () => {
     v.pending -= amt;
     if (!room.game || v.gold < amt) return;
-    v.gold -= amt; inv.gold += amt;
+    v.gold -= amt; credit(inv, amt, false);
     vaultLog(v, `${pl.username} 님이 ${amt}G 꺼냄`);
     if (done) done();
   };
@@ -274,7 +280,13 @@ function withdraw(room, uid, p, done) {
 }
 
 // ---------------------------------------------------------- 5단계: 기록 · 보상 분배 · 라운드 사이 이어가기
-const STAT_KEYS = ['kills', 'deaths', 'dug', 'sold', 'loot', 'reward', 'killGold', 'lootN', 'throws', 'hits', 'dmg', 'taken', 'smDmg', 'smHeal', 'tackles', 'trapHits', 'digValue', 'interest', 'lost'];
+const STAT_KEYS = ['kills', 'deaths', 'dug', 'sold', 'loot', 'reward', 'killGold', 'lootN', 'throws', 'hits', 'dmg', 'taken', 'smDmg', 'smHeal', 'tackles', 'trapHits', 'digValue', 'interest', 'lost', 'flipProfit'];
+function credit(inv, amt, earned) {
+  if (!(amt > 0)) return;
+  inv.gold += amt;
+  if (earned) inv.earned += amt;
+  inv.gainSeq = (inv.gainSeq || 0) + 1;
+}
 function blankStat() { const o = {}; STAT_KEYS.forEach(k => { o[k] = 0; }); return o; }
 /** 이번 라운드(rstats)와 게임 전체(tstats) 기록에 더하기 */
 function addStat(room, uid, key, n = 1) {
@@ -291,7 +303,7 @@ function payShare(room, uids, total, statKey, first) {
   const each = Math.floor(total / uids.length); let rest = total - each * uids.length;
   for (const uid of uids) {
     let amt = each; if (rest > 0 && (uid === first || first == null)) { amt += rest; rest = 0; }
-    const inv = invOf(room, uid); inv.gold += amt; inv.earned += amt;
+    const inv = invOf(room, uid); credit(inv, amt, true);
     addStat(room, uid, statKey, amt);
   }
   return uids;
@@ -363,7 +375,7 @@ function meView(room, uid) {
     ? [...room.players.values()].filter(p => p.team === vid).map(p => ({ name: p.username, gold: invOf(room, p.userId).gold, me: p.userId === uid }))
     : [];
   return {
-    gold: inv.gold, earned: inv.earned, bagCap: bagCap(cfg, inv), unlimited: !!room.game.unlimited?.has(uid),
+    gold: inv.gold, earned: inv.earned, gainSeq: inv.gainSeq || 0, bagCap: bagCap(cfg, inv), unlimited: !!room.game.unlimited?.has(uid),
     bag: inv.bag.map(b => ({ ...b, price: unitPrice(cfg, b, false), w: itemWeight(cfg, b), coupon: junkEffect(cfg, b.id) === 'coupon' })),
     weight: +bagWeight(cfg, inv).toFixed(1), tier: weightTier(cfg, weightForTier(cfg, inv)), bagValue: bagValue(cfg, inv),
     growth: { ...inv.growth, ...v.growth }, luckPct: luckOf(cfg, inv), speedPct: speedPctOf(cfg, inv), digSec: digSecOf(cfg, inv),
@@ -377,6 +389,6 @@ function meView(room, uid) {
 
 module.exports = {
   rollDrop, newInv, bagCount, bagCap, invOf, digSecOf, luckOf, addToBag, gradeOf, powerOf, unitPrice, bagWeight, weightTier, speedOfBag, bagValue, trapRows, vaultIdOf,
-  sell, buyUpgrade, buyAmmo, buyTrap, loseUnsold, autoDeposit, applyInterest, flipStart, flipGuess, flipCash, settleFlips, deposit, withdraw, meView, GROWTH, level, bonus, peak, vaultView, interestPct, vaultOpenSeconds,
+  credit, sell, buyUpgrade, buyAmmo, buyTrap, loseUnsold, autoDeposit, applyInterest, flipStart, flipGuess, flipCash, settleFlips, deposit, withdraw, meView, GROWTH, level, bonus, peak, vaultView, interestPct, vaultOpenSeconds,
   addStat, statOf, payShare, carryOver, vaultOf, vaultLog, blankStat
 };

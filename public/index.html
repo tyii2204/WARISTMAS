@@ -11,7 +11,7 @@
 <meta property="og:description" content="겨울 마을에서 친구들과 함께 즐기는 실시간 눈싸움 게임이에요.">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=winter21">
+<link rel="stylesheet" href="/css/style.css?v=winter22">
 </head>
 <body>
 <canvas id="bg" aria-hidden="true"></canvas>
@@ -28,7 +28,7 @@
         <button id="btn-start" class="btn btn-primary btn-xl">게임 시작</button>
         <button id="btn-login" class="btn btn-glass btn-xl">로그인</button>
         <button class="btn btn-glass" id="btn-feedback" type="button">피드백/소감 보내기</button>
-        <p class="main-credits"><span>제작자</span> <strong>정현준, 이성민, 김하진</strong></p>
+        <p class="main-credits"><span>by</span> <strong>정현준, 이성민, 김하진</strong></p>
       </div>
       <div id="main-char" class="main-char glass">
         <canvas id="main-char-cv" width="48" height="44" role="img" aria-label="내 캐릭터 외형"></canvas>
@@ -44,7 +44,7 @@
       </div>
     </div>
     <button id="btn-scene-motion" class="btn btn-glass scene-motion" type="button" aria-pressed="false">배경 움직임 멈추기</button>
-    <div class="version">v0.9</div>
+    <div class="version">v0.10</div>
   </section>
 
   <dialog id="avatar-dialog" class="avatar-dialog" aria-labelledby="avatar-title">
@@ -128,6 +128,7 @@
   <!-- ============ 4. 게임 화면 (1단계: 진행 흐름 확인용) ============ -->
   <section id="screen-game" class="screen">
     <canvas id="world"></canvas>
+    <div id="battle-tint" aria-hidden="true"></div>
     <div id="aimstick" class="aimstick" aria-hidden="true"><div class="aim-in"></div><div id="aim-knob" class="aim-knob"></div></div>
     <div id="joystick" class="joystick"><div id="joy-knob" class="joy-knob"></div></div>
     <div class="hud-top glass">
@@ -140,6 +141,8 @@
       <button class="sound-btn" type="button" aria-label="소리 설정" aria-haspopup="dialog" title="소리 (음소거·볼륨)"><span class="snd-ico" aria-hidden="true">♪</span></button>
     </div>
     <div class="hud-team glass" id="hud-team"></div>
+    <button id="btn-battle-shop" class="btn btn-glass hidden" type="button">보급 상점 <kbd>E</kbd></button>
+    <div id="battle-notices" role="status" aria-live="polite"></div>
     <div id="end-warning" class="end-warning hidden" role="status"></div><div id="end-count" class="end-count hidden" aria-hidden="true"></div>
     <div id="boss-hud" class="boss-hud glass hidden"><b id="boss-name"></b><span id="boss-hp"></span><progress id="boss-progress" aria-label="보스 체력"></progress></div>
     <div id="cargo-hud" class="cargo-hud glass hidden" role="status"></div>
@@ -164,9 +167,10 @@
       </div>
     </div>
     <div class="hud-act" id="hud-act">
-      <button id="btn-ult" class="act-btn ult-btn hidden" aria-label="궁극기" title="궁극기 큰 눈덩이 (Q · 오른쪽 클릭) — 우리 눈사람 회복, 적 피해+기절"><span class="bag-ring" id="ult-ring"></span><span class="ult-ico">❄</span><span class="ult-pct" id="ult-pct">0%</span><kbd>Q</kbd></button>
+      <button id="btn-ult" class="act-btn ult-btn hidden" aria-label="궁극기" title="궁극기 큰 눈덩이 (Q · 오른쪽 클릭) — 우리 눈사람 회복, 적 피해+동결"><span class="bag-ring" id="ult-ring"></span><span class="ult-ico">❄</span><span class="ult-pct" id="ult-pct">0%</span><kbd>Q</kbd></button>
       <button id="btn-throw" class="act-btn act-main throw-btn hidden" aria-label="던지기"><span class="bag-ring" id="throw-ring"></span><span class="bag-ico" id="throw-ico"></span><span class="act-lbl">던지기</span><kbd>F</kbd></button>
       <button id="btn-act" class="act-btn act-main hidden"><span class="act-lbl" id="act-label">파기</span><kbd>E</kbd></button>
+      <button id="btn-pickup" class="act-btn act-main hidden" type="button"><span class="act-lbl">줍기</span><kbd>F</kbd></button>
       <button id="btn-tackle" class="act-btn tackle-btn hidden" aria-label="태클" title="슬라이딩 태클 (스페이스)"><span class="act-ico" aria-hidden="true">💨</span><span class="act-lbl">태클</span><kbd>␣</kbd><span id="tackle-time" aria-hidden="true"></span></button>
       <button id="btn-trap" class="act-btn trap-btn hidden" aria-label="덫 깔기" title="덫 깔기 (T)"><span class="trap-ico" id="trap-ico"></span><span class="act-cnt" id="trap-cnt">0</span><kbd>T</kbd></button>
     </div>
@@ -210,6 +214,7 @@
           <div class="result-round" id="result-round"></div>
           <h2 id="result-title">라운드 결과</h2>
           <div class="result-win" id="result-win"></div>
+          <div class="round-income hidden" id="round-income"><span>이번 라운드에 번 골드</span><strong id="round-income-value" aria-hidden="true">0G</strong><span class="sr-only" id="round-income-total"></span></div>
         </div>
         <div class="result-body">
           <section>
@@ -240,7 +245,7 @@
 <div id="sound-pop" class="sound-pop glass hidden" role="dialog" aria-label="소리 설정">
   <div class="sp-row"><b>소리</b><button id="snd-mute" class="btn btn-glass btn-sm" type="button">음소거</button></div>
   <label class="sp-vol">볼륨 <input id="snd-vol" type="range" min="0" max="100" step="5" aria-label="볼륨"><span id="snd-vol-num"></span></label>
-  <label class="sp-chk"><input id="snd-music" type="checkbox"> 배경음악 (징글벨)</label>
+  <label class="sp-chk"><input id="snd-music" type="checkbox"> 배경음악</label>
   <label class="sp-chk"><input id="snd-sfx" type="checkbox"> 효과음</label>
   <p id="snd-admin" class="muted small hidden"></p>
 </div>
@@ -363,13 +368,13 @@
 <script src="/js/motion.js?v=winter9"></script>
 <script src="/js/art-core.js"></script>
 <script src="/js/avatar.js?v=winter10"></script>
-<script src="/js/art.js?v=winter10"></script>
+<script src="/js/art.js?v=winter22"></script>
 <script src="/js/boss-art.js?v=winter12"></script>
 <script src="/js/art-world.js?v=winter9"></script>
-<script src="/js/winter-light.js?v=winter11"></script>
+<script src="/js/winter-light.js?v=winter22"></script>
 <script src="/js/scene.js?v=winter9"></script>
-<script src="/js/audio.js?v=winter17"></script>
-<script src="/js/game.js?v=winter19"></script>
-<script src="/js/app.js?v=winter20"></script>
+<script src="/js/audio.js?v=winter22"></script>
+<script src="/js/game.js?v=winter22"></script>
+<script src="/js/app.js?v=winter22"></script>
 </body>
 </html>

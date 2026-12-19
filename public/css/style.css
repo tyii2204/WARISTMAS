@@ -90,7 +90,7 @@ button, input, select { font-family: inherit; font-size: inherit; color: inherit
 .logo-sub { color: var(--gold); letter-spacing: 6px; font-size: 16px; text-shadow: 0 2px 0 rgba(0,0,0,.4); }
 .main-buttons { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
 .main-user { display: flex; gap: 12px; align-items: center; padding: 8px 14px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-.version { position: absolute; right: 16px; bottom: 12px; font-size: 11px; color: var(--muted); opacity: .7; }
+.version { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); padding: 4px 7px; border-radius: 5px; font-size: 11px; color: #e8f4ff; background: #192842ed; }
 
 /* ---------- 상단바 ---------- */
 .topbar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
@@ -229,7 +229,23 @@ button, input, select { font-family: inherit; font-size: inherit; color: inherit
 .joy-knob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,.55); box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 @media (pointer: coarse) { .joystick { display: block; } .game-chat { display: none; } }
 .main-char { display: flex; align-items: center; gap: 14px; padding: 10px 16px; margin-top: 14px; }
-.main-char canvas { width: 96px; height: 88px; image-rendering: pixelated; border-radius: 8px; background: linear-gradient(#253857, #617990); }
+.main-char canvas { width: 96px; height: 88px; image-rendering: pixelated; }
+#screen-game > #battle-tint { position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 42%, rgb(206 244 255 / var(--frost, 0)) 100%),
+    radial-gradient(ellipse at center, transparent 31%, rgb(186 33 51 / var(--danger-red, 0)) 100%),
+    linear-gradient(rgb(44 147 240 / var(--cold, 0)), rgb(44 147 240 / var(--cold, 0))),
+    linear-gradient(rgb(8 12 30 / var(--dim, 0)), rgb(8 12 30 / var(--dim, 0))); }
+#battle-tint::before { content: ''; position: absolute; inset: 0; opacity: var(--frost, 0); mask-image: radial-gradient(ellipse, transparent 55%, #000 110%);
+  background: repeating-linear-gradient(42deg, transparent 0 34px, #e2faff55 35px, transparent 37px 61px), repeating-linear-gradient(125deg, transparent 0 59px, #b3e5ff55 60px, transparent 62px 95px); }
+#screen-game #btn-battle-shop { position: absolute; z-index: 6; top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: 50%; transform: translateX(-50%); min-height: 44px; padding: 6px 18px; color: #f4fbff; font-size: 17px; border-color: #92dcff; background: #233b59f5; white-space: nowrap; }
+#btn-battle-shop kbd { font-size: 11px; margin-inline-start: 6px; }
+#btn-battle-shop:focus-visible, #btn-pickup:focus-visible { outline: 2px solid #ffe09c; outline-offset: 3px; }
+#screen-game:has(#btn-battle-shop:not(.hidden)) .boss-hud { top: calc(max(12px, env(safe-area-inset-top)) + 108px); }
+#screen-game #battle-notices { position: absolute; z-index: 8; bottom: max(146px, 22vh); left: 50%; transform: translateX(-50%); width: min(390px, 72vw); display: grid; gap: 4px; pointer-events: none; }
+#battle-notices div { margin: auto; text-align: center; padding: 6px 12px; background: #152740f2; border: 1px solid #8dccf3aa; border-radius: 8px; font-size: 13px; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.round-income { display: grid; justify-items: center; gap: 3px; padding: 10px 16px; border: 1px solid #f5d17a72; border-radius: 12px; background: #392d22; color: #ffe49a; font-size: 13px; }
+.round-income strong { font-size: clamp(26px, 6vw, 46px); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.round-income .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .mc-info { display: grid; gap: 4px; text-align: left; }
 .avatar-dialog { color: #f3f7ff; color-scheme: dark; background: #152442; border: 1px solid #8198bd; border-radius: 16px; padding: clamp(14px, 4vw, 24px); width: min(480px, calc(100% - 22px)); max-height: calc(100% - 22px); overflow: auto; overscroll-behavior: contain; box-shadow: 0 18px 60px #081229b0; }
 .avatar-dialog::backdrop { background: #090f23a6; backdrop-filter: blur(4px); }

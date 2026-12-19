@@ -41,6 +41,19 @@
 5. **중요**: 계정과 수치가 저장되는 DB 파일이 지워지지 않게 **Persistent Disk**를 붙이고(예: `/var/data`), 환경변수 `DATA_DIR=/var/data`를 넣습니다. 디스크가 없으면 재배포할 때 계정이 사라집니다. 무료 요금제에는 디스크가 없을 수 있으니 요금을 확인하세요.
    - Railway도 같은 방식입니다(Volume을 붙이고 DATA_DIR 지정).
 
+## Fly.io에 GitHub 자동 배포하기
+
+1. 기존 Fly.io 앱 `waristmas`에 배포할 때는 이미 연결된 `data` 영구 디스크를 그대로 사용합니다. 새 앱을 따로 만들 때만 앱과 도쿄 리전(`nrt`)의 `data` 디스크를 한 개 준비합니다.
+   ```sh
+   fly apps create <앱이름>
+   fly volumes create data --region nrt --size 1 --app <앱이름>
+   ```
+2. Fly.io 앱의 비밀 설정에 `ADMIN_USERNAME`과 `ADMIN_PASSWORD`를 등록합니다. 기존 운영 계정, 설정, 스프라이트까지 유지하려면 첫 접속을 열기 전에 기존 저장 폴더를 백업하고 새 디스크의 `/data`로 옮깁니다. SQLite는 실행 중인 파일만 그대로 복사하지 말고 일관된 백업을 만들어 복원합니다.
+3. `fly tokens create deploy --app <앱이름> --expiry 2160h`로 해당 앱 전용 배포 키를 만듭니다. GitHub 저장소의 **Settings → Secrets and variables → Actions**에서, `Variables`에는 `FLY_APP_NAME`(Fly.io 앱 이름), `Secrets`에는 `FLY_API_TOKEN`(배포 키)을 등록합니다. 키가 만료되기 전에 교체합니다.
+4. 배포 설정이 `main`에 들어가면 GitHub Actions가 게임 규칙 테스트를 통과한 변경만 Fly.io에 배포합니다. **Actions → Fly.io deploy → Run workflow**에서 `main`을 골라 다시 실행할 수도 있습니다.
+
+WARISTMAS는 방과 진행 중인 경기를 한 서버의 메모리에 보관하므로 Fly Machine을 한 대만 유지합니다. 배포 중 접속이 잠시 끊기고 진행 중인 방은 사라지지만, 계정·설정·스프라이트는 영구 디스크에 남습니다. Fly.io 배포는 Render나 기존 BAZE 게시 주소를 변경하지 않습니다. [Fly.io 공식 자동 배포 가이드](https://fly.io/docs/launch/continuous-deployment-with-github-actions/)
+
 ## 폴더 구조 (파일별 역할)
 ```
 server/

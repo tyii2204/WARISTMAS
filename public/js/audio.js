@@ -81,7 +81,11 @@
     dig: (t) => { noise(t, 0.09, 0.35, 'lowpass', 900); noise(t + 0.12, 0.08, 0.25, 'lowpass', 700); },
     dug: (t, o) => { const lv = Math.max(0, Math.min(4, (o && o.level) || 0)); arp(['C6', 'E6', 'G6', 'C7', 'E7'].slice(0, 2 + lv), t, 0.07, 0.5, 0.18); jingle(t, 0.08); },
     empty: (t) => tone('triangle', 330, t, 0.18, 0.12, null, 220),
-    coin: (t) => { tone('square', 988, t, 0.08, 0.07); tone('square', 1319, t + 0.07, 0.28, 0.07); },
+    coin: (t, o) => { const g = o.count ? .064 : .13; bell(1661, t, .09, g); bell(2637, t + .019, .13, g * .8); noise(t, .036, g * .38, 'highpass', 5900); },
+    noAmmo: (t) => { tone('square', 408, t, .075, .07); tone('square', 318, t + .11, .085, .07); },
+    ultHit: (t) => { bell(1319, t, .28, .18); bell(1976, t + .045, .47, .19); noise(t, .13, .22, 'highpass', 2800); },
+    angel: (t) => { arp(['C5', 'G5', 'B5', 'E6', 'G6', 'C7'], t, .074, .8, .16); for (const n of ['C4', 'E4', 'G4', 'B4']) tone('sine', freq(n), t, .95, .045); jingle(t + .34, .12); },
+    finalBeat: (t, o) => { const n = ['C7', 'G6', 'E6', 'D6', 'C6'][Math.max(0, Math.min(4, o.beat - 1))] || 'C6'; tone('sine', 87, t, .23, .34, null, 45); arp([n, n], t + .05, .14, .27, .15); },
     sell: (t) => { for (let i = 0; i < 3; i++) { tone('square', 988, t + i * 0.09, 0.07, 0.06); tone('square', 1319, t + i * 0.09 + 0.05, 0.16, 0.06); } jingle(t, 0.1); },
     buy: (t) => { arp(['G5', 'C6', 'E6'], t, 0.06, 0.35, 0.16); },
     upgrade: (t) => { arp(['C5', 'E5', 'G5', 'C6', 'E6', 'G6'], t, 0.06, 0.6, 0.16); jingle(t + 0.3, 0.12); },
@@ -90,7 +94,7 @@
     snowLand: (t) => { noise(t, .13, .17, 'bandpass', 1850, null, 590); noise(t + .012, .11, .08, 'highpass', 3500, null, 1800); tone('sine', 145, t, .09, .075, null, 75); },
     hitConfirm: (t) => { tone('square', 520, t, 0.05, 0.07); tone('sine', 200, t, 0.12, 0.3, null, 70); noise(t, 0.08, 0.3, 'lowpass', 2200); },
     step: (t) => { noise(t, 0.05, 0.05 + Math.random() * 0.03, 'bandpass', 1400 + Math.random() * 600); noise(t + 0.025, 0.035, 0.035, 'highpass', 3000); },
-    slide: (t) => noise(t, 0.35, 0.22, 'bandpass', 2400, null, 700),
+    slide: (t) => { noise(t, .25, .32, 'bandpass', 3700, null, 590); noise(t + .035, .17, .12, 'highpass', 4200, null, 1650); },
     tackle: (t) => { tone('sine', 120, t, 0.25, 0.4, null, 45); noise(t, 0.2, 0.35, 'lowpass', 1200); arp(['E6', 'C6'], t + 0.12, 0.08, 0.3, 0.08); },
     trapSet: (t) => { noise(t, 0.08, 0.15, 'lowpass', 800); tone('triangle', 440, t + 0.05, 0.08, 0.05); },
     trapIce: (t) => { for (let i = 0; i < 5; i++) bell(2200 + i * 260, t + i * 0.03, 0.18, 0.05); noise(t, 0.25, 0.2, 'highpass', 4000); },
@@ -99,7 +103,7 @@
     flipWin: (t) => { arp(['C6', 'E6', 'G6', 'C7'], t, 0.06, 0.5, 0.16); tone('square', 1319, t + 0.2, 0.2, 0.06); jingle(t, 0.12); },
     hit: (t) => { tone('sine', 180, t, 0.16, 0.3, null, 60); noise(t, 0.12, 0.3, 'lowpass', 1500); },
     hurt: (t) => { tone('sine', 140, t, 0.22, 0.4, null, 50); noise(t, 0.16, 0.35, 'lowpass', 900); },
-    ult: (t) => { tone('sawtooth', 160, t, 0.5, 0.08, null, 900); arp(['C5', 'G5', 'C6', 'E6'], t + 0.15, 0.05, 0.9, 0.16); jingle(t + 0.15, 0.15); },
+    ult: (t) => { tone('sine', 78, t, .54, .44, null, 34); noise(t, .38, .27, 'bandpass', 730, null, 4900); arp(['D5', 'A5', 'D6', 'F6', 'A6'], t + .055, .044, .74, .15); },
     boom: (t) => { noise(t, 0.4, 0.45, 'lowpass', 700, null, 80); tone('sine', 90, t, 0.35, 0.35, null, 40); },
     heal: (t) => arp(['E6', 'G6', 'B6', 'E7'], t, 0.06, 0.6, 0.14),
     kill: (t) => { arp(['G5', 'E5', 'C5'], t, 0.09, 0.5, 0.18); },
@@ -130,7 +134,7 @@
     if (!S.sfx || !S.adminSfx || S.muted || !ensure() || ac.state !== 'running') return;
     const fn = SFX[name]; if (!fn) return;
     const nowMs = performance.now();
-    if (nowMs - (lastPlay[name] || 0) < 45) return;   // 같은 소리가 한꺼번에 몰리면 하나만
+    if (nowMs - (lastPlay[name] ?? -Infinity) < (opt?.count ? 12 : 45)) return;
     lastPlay[name] = nowMs;
     fn(ac.currentTime + 0.01, opt || {});
   }
@@ -149,7 +153,8 @@
   const BASS = ['C3', 'C3', 'C3', 'C3', 'F3', 'C3', 'D3', 'G3', 'C3', 'C3', 'C3', 'C3', 'F3', 'C3', 'G3', 'C3'];
   const SONG_BEATS = MELODY.reduce((a, n) => a + n[1], 0);   // 64박
   let mTimer = null, mStart = 0, mIdx = 0, mBeat = 0, mNextT = 0, bassBeat = 0;
-  function bpm() { return S.mode === 'battle' ? 168 : 132; }
+  const BATTLE_RIFF = ['D5', 'A4', 'D5', 'F5', 'E5', 'A4', 'C5', 'A4', 'G4', 'D5', 'G5', 'D5', 'F5', 'E5', 'C5', 'A4'];
+  const DUEL_RIFF = ['D5', 'D6', 'A5', 'F5', 'D5', 'C#6', 'A5', 'G5', 'C5', 'C6', 'A5', 'G5', 'A4', 'A5', 'G5', 'C#6'];
   function musicOn() { return S.music && S.adminBgm && !S.muted && S.mode !== 'off'; }
   function startMusic() {
     if (!ensure() || ac.state !== 'running' || mTimer || !musicOn()) return;
@@ -159,7 +164,21 @@
   function stopMusic() { clearInterval(mTimer); mTimer = null; }
   function schedule() {
     if (!musicOn()) return stopMusic();
-    const spb = 60 / bpm();
+    if (mNextT < ac.currentTime - .3) mNextT = ac.currentTime + .03;
+    if (S.mode === 'battle' || S.mode === 'duel') {
+      const duel = S.mode === 'duel', pattern = duel ? DUEL_RIFF : BATTLE_RIFF, step = 30 / (duel ? 205 : 166);
+      while (mNextT < ac.currentTime + .23) {
+        const i = mIdx++ % pattern.length, t = mNextT, root = freq(['D3', 'C3', 'G2', 'A2'][Math.floor(i / 4)]);
+        bell(freq(pattern[i]), t, step * 1.4, duel ? .125 : .15, musicBus);
+        tone('triangle', root * (i % 4 ? 1 : .5), t, step * .85, .16, musicBus);
+        if (i % 4 === 0 || (duel && i % 2 === 0)) tone('sine', 100, t, .13, .39, musicBus, 41);
+        if (i % 4 === 2) noise(t, .115, .21, 'bandpass', 1850, musicBus);
+        if (i % 2 || duel) noise(t + (duel ? step / 3 : 0), .055, .091, 'highpass', 7100, musicBus);
+        mNextT += step;
+      }
+      return;
+    }
+    const spb = 60 / 132;
     while (mNextT < ac.currentTime + 0.3) {
       const [n, d] = MELODY[mIdx];
       bell(freq(n), mNextT, Math.min(1.4, d * spb * 1.6), 0.16, musicBus);
@@ -172,7 +191,6 @@
         const root = freq(BASS[bar]);
         tone('triangle', inBar % 2 === 0 ? root : root * 1.5, bt, spb * 0.9, 0.14, musicBus);
         jingle(bt + spb / 2, 0.05, musicBus);
-        if (S.mode === 'battle') noise(bt, 0.06, 0.08, 'lowpass', 300, musicBus);
         bassBeat += 1;
       }
       mBeat = beatEnd; mNextT += d * spb;
@@ -183,10 +201,9 @@
   /** 'lobby' | 'game' | 'battle' | 'off' */
   function setMode(m) {
     if (S.mode === m) return;
-    const wasBattle = S.mode === 'battle';
     S.mode = m;
     if (!musicOn()) return stopMusic();
-    if (wasBattle !== (m === 'battle') && mTimer) { stopMusic(); }
+    if (mTimer) stopMusic();
     startMusic();
   }
 

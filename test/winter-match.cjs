@@ -24,6 +24,53 @@ function floor(room, predicate = () => true) {
   throw new Error('no test position');
 }
 
+test('tackle spills 10% by quantity, pickup is range checked and excess stays put', () => {
+  const r = setup(), g = r.game, a = g.pos.get(1), b = g.pos.get(2);
+  const q = floor(r, (x, y) => [0, 12, 24].every(d => !World.feetBlocked(g.world, x + d, y) && !World.inWater(g.world, x + d, y)));
+  Object.assign(a, q); Object.assign(b, { x: q.x + 14, y: q.y });
+  const victim = Eco.invOf(r, 2), taker = Eco.invOf(r, 1), item = r.cfg.tables.items[0];
+  const loot = { kind: 'item', grade: r.cfg.tables.grades[0].id, id: item.id };
+  for (let i = 0; i < 20; i++) Eco.addToBag(victim, loot);
+  for (let i = 1; i < Eco.bagCap(r.cfg, taker); i++) Eco.addToBag(taker, loot);
+  assert.ok(Game.action(r, 1, 'tackle', { dx: 1 }).ok); Game.tick(r);
+  assert.equal(Eco.bagCount(victim), 18);
+  const drop = g.drops[0]; assert.equal(drop.items.length, 2);
+  assert.equal(Game.action(r, 2, 'pickup', { id: drop.id }).ok, false, 'knocked-down victim cannot immediately collect');
+  a.slide = null;
+  assert.equal(Game.action(r, 1, 'pickup', { id: drop.id }).count, 1);
+  assert.equal(Game.action(r, 1, 'pickup', { id: drop.id }).ok, false);
+  assert.equal(drop.items.length, 1);
+  a.x += 50; taker.bag[0].n--;
+  assert.equal(Game.action(r, 1, 'pickup', { id: drop.id }).ok, false);
+  Object.assign(a, q); assert.equal(Game.action(r, 1, 'pickup', { id: drop.id }).count, 1);
+  assert.equal(g.drops.length, 0);
+});
+
+test('frost needs two uninterrupted hits, ultimate freezes rather than stunning', () => {
+  const r = setup('battle'), g = r.game, s = g.pos.get(2);
+  Object.assign(s, floor(r, (x, y) => !World.solidAt(g.world, x, y)));
+  s.hp = 10000;
+  const hit = (type) => {
+    g.balls.push({ x: s.x - 1, y: s.y - 9, dx: 1, dy: 0, type, owner: 1, power: 1, sp: 100, v0: 100, left: 100, range: 100, ult: type === 'ult' });
+    Combat.tick(r, .03);
+  };
+  hit('frost'); assert.ok(s.iceHit); assert.equal(Combat.frozen(s, Date.now()), false);
+  s.iceHit -= 5000; hit('frost'); assert.equal(Combat.frozen(s, Date.now()), false);
+  hit('basic'); assert.equal(s.iceHit, 0); hit('frost'); assert.equal(Combat.frozen(s, Date.now()), false);
+  hit('frost'); assert.ok(Combat.frozen(s, Date.now())); assert.equal(s.stunUntil, 0);
+  s.freezeUntil = 0; hit('ult'); assert.ok(Combat.frozen(s, Date.now())); assert.equal(s.stunUntil, 0);
+  assert.equal(Game.action(r, 2, 'throw', { dx: 1 }).ok, false);
+});
+
+test('battle shovel restores five basic snowballs only after digging', () => {
+  const r = setup('battle'), s = r.game.pos.get(1), inv = Eco.invOf(r, 1);
+  Object.assign(s, floor(r, (x, y) => !World.inWater(r.game.world, x, y)));
+  assert.equal(Game.action(r, 1, 'dig', {}).ok, false); inv.ammo.basic = 0;
+  assert.equal(Game.action(r, 1, 'throw', { dx: 1 }).empty, 'basic');
+  assert.ok(Game.action(r, 1, 'dig', {}).ok); Game.tick(r); assert.equal(inv.ammo.basic, 0);
+  s.dig.endsAt = Date.now() - 1; Game.tick(r); assert.equal(inv.ammo.basic, 5);
+});
+
 test('independent angel tracks, bag capacity, and affordable bulk purchases', () => {
   const r = setup(), p = Eco.invOf(r, 1); p.gold = 1000000;
   for (let n = 2; n <= 10; n++) assert.ok(Eco.buyUpgrade(r, 1, { stat: 'luck' }).ok);
@@ -222,6 +269,44 @@ test('automatic boss spawn is scheduled no later than 90 seconds remaining, or i
     assert.ok(bossAt >= battleStartedAt && bossAt <= battleStartedAt + Math.max(0, duration - 90) * 1000);
     if (duration <= 90) { Combat.tick(r, 0); assert.ok(r.game.boss); }
   }
+});
+
+test('bosses spawn outside the sealed center ring on all winter maps', () => {
+  for (const scene of World.scenes) for (const seed of [17, 73, 441, 5871]) {
+    const r = setup('battle'), g = r.game;
+    g.world = World.generate(seed, [{ id: 'p1' }, { id: 'p2' }], { scene });
+    assert.ok(Combat.spawnBoss(r, seed % 2 ? 'santa' : 'grinch').ok, scene);
+    const xs = g.world.objects.filter(o => o.ring).map(o => o.x), ys = g.world.objects.filter(o => o.ring).map(o => o.y);
+    assert.ok(xs.length && ys.length);
+    const x = Math.floor(g.boss.x / 16), y = Math.floor(g.boss.y / 16);
+    assert.ok(x < Math.min(...xs) || x > Math.max(...xs) || y < Math.min(...ys) || y > Math.max(...ys), `${scene} ${seed} spawn is not enclosed`);
+  }
+});
+
+for (const type of ['santa', 'grinch']) test(`${type} broadcasts both telegraphs and does not hurt a player who leaves the marked area`, () => {
+  const r = setup('battle'), g = r.game, s = g.pos.get(2);
+  assert.ok(Combat.spawnBoss(r, type).ok);
+  const q = floor(r, (x, y) => [0, 8, 16, 24, 32, 40, 48, 56].every(d => !World.feetBlocked(g.world, x + d, y) && !World.inWater(g.world, x + d, y)) && !g.world.bases.some(b => Math.hypot(x / 16 - b.x, y / 16 - b.y) < 12));
+  const b = g.boss, hp = s.hp;
+  Object.assign(g.pos.get(1), { dead: true, respawnAt: Infinity });
+  Object.assign(s, { x: q.x + 40, y: q.y });
+  Object.assign(b, q, { nextAt: 0, sequence: 1 });
+  Combat.tick(r, 0); assert.equal(b.aim?.skill, type === 'santa' ? 'fan' : 'dash'); assert.ok(b.aim.at > Date.now());
+  s.y += 60; b.aim.at = 0; Combat.tick(r, 0); assert.equal(s.hp, hp);
+  if (type === 'santa') assert.equal(g.balls.filter(b => b.bossShot).length, 3);
+  g.balls = []; Object.assign(b, q, { nextAt: 0 }); s.y = q.y;
+  Combat.tick(r, 0); assert.equal(b.aim?.skill, type === 'santa' ? 'freeze' : 'barrage');
+  assert.ok(type === 'santa' ? b.aim.zones.length === 1 : b.aim.zones.length >= 1 && b.aim.zones.length <= 3);
+  s.y += 100; b.aim.at = 0; Combat.tick(r, 0); assert.equal(s.hp, hp);
+  assert.ok(g.fx.some(x => x.k === 'boom' && x.b === type));
+});
+
+test('coin-flip payout increments the receipt once and counts profit instead of stake', () => {
+  const r = setup('prepare'), inv = Eco.invOf(r, 1);
+  Object.assign(r.cfg.coinflip, { minBet: 10, winChance: 100, maxStreak: 1, multiplier: 1.5 }); inv.gold = 120;
+  assert.ok(Eco.flipStart(r, 1, { stake: 100 }).ok); assert.equal(inv.gainSeq || 0, 0);
+  assert.ok(Eco.flipGuess(r, 1, { side: 'front' }).auto); assert.equal(inv.gold, 170); assert.equal(inv.gainSeq, 1);
+  assert.equal(Eco.statOf(r, 1).flipProfit, 50); assert.equal(Eco.flipCash(r, 1).ok, false);
 });
 
 test('boss sidesteps an incoming shot and enrages once at 30% HP', () => {

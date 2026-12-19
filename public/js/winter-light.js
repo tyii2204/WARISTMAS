@@ -121,24 +121,69 @@
     return variants.get(key);
   }
 
-  function reflections(ctx, w, lights, cx, cy, width, height, night, t) {
+  let mirror;
+  function reflections(ctx, w, lights, cx, cy, width, height, night, t, sun, drawMirror, still = false) {
     const nearby = lights.filter(([x, y, , r]) => x + r > 0 && x - r < width && y + r * 1.2 > 0 && y - r < height);
-    if (!nearby.length) return;
     const path = new Path2D();
     const x0 = Math.max(0, Math.floor(cx / 16)), x1 = Math.min(w.w, Math.ceil((cx + width) / 16));
     const y0 = Math.max(0, Math.floor(cy / 16)), y1 = Math.min(w.h, Math.ceil((cy + height) / 16));
     let any = false;
+    const water = [], snow = [];
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1;) {
-      if (w.ground[y * w.w + x] !== 'i') { x++; continue; }
+      if (w.ground[y * w.w + x] !== 'i') {
+        if (w.ground[y * w.w + x] === 's' && !w.solid[y * w.w + x] && (x * 17 + y * 23) % 9 < 2) snow.push([x, y]);
+        x++; continue;
+      }
       const start = x++;
       while (x < x1 && w.ground[y * w.w + x] === 'i') x++;
-      path.rect(start * 16 - cx, y * 16 - cy, (x - start) * 16, 16); any = true;
+      path.rect(start * 16 - cx, y * 16 - cy, (x - start) * 16, 16); water.push([start, x, y]); any = true;
     }
+    const spark = (x, y, k, color, big) => {
+      if (k < .06) return;
+      ctx.globalAlpha = k; ctx.fillStyle = color;
+      ctx.fillRect(x, y, 1, 1);
+      if (big && k > .35) { ctx.fillRect(x - 2, y, 5, 1); ctx.fillRect(x, y - 1, 1, 3); }
+    };
+    const shine = (x, y) => still ? .64 : Math.pow(.5 + .5 * Math.sin(x * 1.13 + y * .83 + t * 2.5), 8);
+    ctx.save();
+    for (const [x, y] of snow) {
+      const px = x * 16 + (y * 7 % 11) + 2 - cx, py = y * 16 + (x * 11 % 13) + 1 - cy;
+      if (w.bases.some(b => x >= b.x - 5 && x <= b.x + 5 && y >= b.y - 6 && y <= b.y + 2)) continue;
+      let light = 0;
+      if (sun) {
+        const norm = Math.hypot(sun.x, sun.y) || 1;
+        const shadow = [1, 2, 3].some(d => w.solid[Math.round(y - sun.y / norm * d) * w.w + Math.round(x - sun.x / norm * d)]);
+        if (!shadow) light = .25 + sun.elevation * .52;
+      } else for (const [lx, ly, , r] of nearby) light = Math.max(light, .43 * (1 - Math.hypot(px - lx, py - ly) / r));
+      spark(px, py, light * shine(x, y), sun ? '#fff9e8' : '#c8eaff', !still);
+    }
+    ctx.restore();
     if (!any) return;
+    if (drawMirror) {
+      mirror ||= Art.mk(width, height);
+      if (mirror.width !== width || mirror.height !== height) { mirror.width = width; mirror.height = height; }
+      const m = mirror.getContext('2d'); m.imageSmoothingEnabled = false; m.clearRect(0, 0, width, height);
+      drawMirror(m);
+      ctx.save(); ctx.clip(path); ctx.globalAlpha = night ? .38 : .53;
+      if (w.bridge) {
+        for (let y = 0; y < height; y += 3) {
+          const shift = still ? 0 : Math.round(Math.sin((y + cy) * .24 + t * 5) * 2.5 + Math.sin((y + cy) * .065 - t * 3));
+          const h = Math.min(3, height - y);
+          ctx.drawImage(mirror, 0, y, width, h, shift, y, width, h);
+        }
+      } else ctx.drawImage(mirror, 0, 0);
+      ctx.restore();
+    }
     ctx.save(); ctx.clip(path); ctx.globalCompositeOperation = 'screen';
     for (const [x, y, color, r] of nearby) {
       ctx.globalAlpha = (night ? .59 : .40) * (.91 + Math.sin(t * 3 + x) * .075);
       ctx.drawImage(Art.lightSprite(color, r), x - r * .59, y - r * .07, r * 1.18, r * 1.55);
+    }
+    for (const [start, end, y] of water) for (let x = start; x < end; x++) {
+      const px = x * 16 + (y * 7 % 11) + 2 - cx, py = y * 16 + (x * 11 % 13) + 1 - cy;
+      const lit = sun ? .55 + .32 * Math.cos(x * .31 * sun.y - y * .28 * sun.x) : nearby.some(([lx, ly, , r]) => Math.hypot(lx - px, ly - py) < r) ? .48 : .16;
+      spark(px, py, lit * shine(x + 3, y), '#e5faff', !still);
+      if (w.bridge) { ctx.globalAlpha = lit * .19; ctx.fillStyle = '#bceaff'; ctx.fillRect(px + Math.round(Math.sin(t * 2 + y) * 4), py + 4, 5, 1); }
     }
     ctx.restore();
   }
