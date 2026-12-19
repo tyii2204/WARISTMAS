@@ -17,6 +17,7 @@
  * - 시간 종료 때 1등 HP가 같으면 단판 승부전(rooms.js) — 그 동안은 자연히 녹지 않고, HP 차이가 생기면 바로 끝.
  */
 const Eco = require('./economy');
+const WorldGen = require('../public/js/worldgen');
 
 const now = () => Date.now();
 const josaIGa = (w) => { const c = String(w).charCodeAt(String(w).length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? '이' : '가'; };
@@ -207,6 +208,12 @@ function landUlt(room, b, x, y, victim, wallX, wallY) {
 }
 
 function land(room, b, x, y, victim, wallX, wallY) {
+  if (b.bossShot) {
+    if (victim != null) {
+      if (damage(room, victim, b.damage, null, b.bossShot)) fx(room, { k: 'hit', x: Math.round(x), y: Math.round(y), b: b.type, v: victim, d: Math.round(b.damage) });
+    } else fx(room, { k: 'splat', x: Math.round(x), y: Math.round(y), b: b.type });
+    return;
+  }
   if (b.ult) return landUlt(room, b, x, y, victim, wallX, wallY);
   const row = ballRow(room, b.type);
   if (victim) applyHit(room, b, victim);
@@ -307,7 +314,7 @@ function lootStart(room, uid) {
     if (security === 10) fx(room, { k: 'intrusion', side: tg.side, v: uid });
     return { ok: false, error: '금고 보안에 잠깐 기절했어요. 풀리면 다시 시도하세요' };
   }
-  const sec = Math.max(0, Number(room.cfg.vault.lootSec) || 0) + Eco.bonus(room.cfg, v, 'security');
+  const sec = Eco.vaultOpenSeconds(room.cfg, v);
   s.loot = { side: tg.side, endsAt: now() + sec * 1000, sec };
   s.ix = 0; s.iy = 0; s.dig = null;
   tg.l.by = uid;
@@ -375,14 +382,43 @@ function spawnBoss(room, kind) {
   for (let r = 0; r <= 15 && !spot; r++) for (let y = -r; y <= r && !spot; y++) for (let x = -r; x <= r; x++) {
     if (Math.max(Math.abs(x), Math.abs(y)) !== r) continue;
     const px = cx + x * 16 + 8, py = cy + y * 16 + 10;
-    if (g.combatH.blocked?.(w, px, py) || w.ground?.[Math.floor(py / 16) * w.w + Math.floor(px / 16)] === 'i') continue;
+    const tx = Math.floor(px / 16), ty = Math.floor(py / 16);
+    if (tx < 0 || ty < 0 || tx >= w.w || ty >= w.h || g.combatH.blocked?.(w, px, py) || 'iw'.includes(w.ground?.[ty * w.w + tx]) || w.bases.some(base => WorldGen.inHQ(base, tx, ty))) continue;
     spot = { x: px, y: py }; break;
   }
   if (!spot) return { ok: false, error: '보스가 나올 자리가 없어요' };
   const type = ['santa', 'grinch'].includes(kind) ? kind : Math.random() * 100 < c.grinchChance ? 'grinch' : 'santa';
-  g.bossUsed = true; g.boss = { type, ...spot, hp: c.hp, max: c.hp };
+  const hp = c.hp * Math.max(1, g.pos.size);
+  g.bossUsed = true; g.boss = { type, ...spot, hp, max: hp, dir: 1, nextAt: now() + 850, aim: null };
   fx(room, { k: 'boss', type });
   return { ok: true };
+}
+
+function bossAttack(room, t) {
+  const g = room.game, b = g.boss, c = room.cfg.boss;
+  if (!b || g.lootWindow || g.tiebreak || !c.attackDamage) return;
+  if (b.aim) {
+    if (t < b.aim.at) return;
+    const { dx, dy } = b.aim, type = b.type === 'santa' ? 'ice' : 'basic';
+    const range = c.attackRange, v0 = b.type === 'santa' ? 230 : 270;
+    const x = b.x + dx * 7, y = b.y - 9 + dy * 7;
+    g.balls.push({ id: g.ballSeq++, x, y, dx, dy, v0, range, sp: v0, left: range, owner: null, type, bossShot: b.type, damage: c.attackDamage });
+    fx(room, { k: 'launch', x, y, b: type });
+    b.aim = null; b.nextAt = t + c.attackInterval * 1000;
+    return;
+  }
+  if (t < b.nextAt) return;
+  b.nextAt = t + 250;
+  let best = c.attackRange, aim;
+  for (const [uid, s] of g.pos) {
+    if (s.dead || t < s.invulnUntil || !room.players.get(uid)?.connected || elimOf(room, uid)) continue;
+    const dx = s.x - b.x, dy = s.y - b.y, d = Math.hypot(dx, dy);
+    if (!d || d >= best) continue;
+    let clear = true;
+    for (let step = 8; step < d; step += 8) if (g.combatH.isSolidPx(g.world, b.x + dx * step / d, b.y + dy * step / d)) { clear = false; break; }
+    if (clear) { best = d; aim = { dx: dx / d, dy: dy / d, at: t + 500 }; }
+  }
+  if (aim) { b.aim = aim; b.dir = aim.dx < 0 ? -1 : 1; }
 }
 function hitBoss(room, b) {
   const g = room.game, boss = g.boss, side = sideOf(room, b.owner), c = room.cfg.boss;
@@ -418,6 +454,7 @@ function tick(room, dt) {
   const g = room.game; if (g.phase !== 'battle' || !g.balls) return;
   const t = now(), c = room.cfg.combat, w = g.world, H = g.combatH;
   if (!g.bossUsed && t >= g.bossAt && !g.lootWindow && !g.tiebreak) { g.bossAt = Infinity; spawnBoss(room); }
+  bossAttack(room, t);
   // 상태 효과, 부활, 궁극기 충전
   for (const [uid, s] of g.pos) {
     if (s.cargo) {
@@ -441,10 +478,10 @@ function tick(room, dt) {
       if (H.isSolidPx(w, b.x, b.y + 9)) { land(room, b, b.x - b.dx * 3, b.y - b.dy * 3, null, b.x, b.y + 9); done = true; break; }
       const hr = b.ult ? (Number(c.ultHitRadiusPx) || 14) : R;
       for (const [uid, s] of g.pos) {
-        if (s.dead || !enemies(room, b.owner, uid)) continue;
+        if (s.dead || (b.bossShot ? !room.players.get(uid)?.connected || elimOf(room, uid) || t < s.invulnUntil : !enemies(room, b.owner, uid))) continue;
         if (Math.hypot(s.x - b.x, s.y - 9 - b.y) <= hr + 2) { land(room, b, b.x, b.y, uid); done = true; break; }
       }
-      if (!done && g.boss && Math.hypot(g.boss.x - b.x, g.boss.y - 12 - b.y) <= hr + 9) { hitBoss(room, b); done = true; }
+      if (!done && !b.bossShot && g.boss && Math.hypot(g.boss.x - b.x, g.boss.y - 12 - b.y) <= hr + 9) { hitBoss(room, b); done = true; }
       if (!done && b.left <= 0) { land(room, b, b.x, b.y, null); done = true; }
     }
     if (!done) keep.push(b);

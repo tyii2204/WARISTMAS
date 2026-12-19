@@ -2,28 +2,31 @@
 // Run with PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers node test/preview-match.js.
 const { chromium } = require('/usr/local/lib/node_modules/playwright');
 const assert = require('node:assert/strict');
-const base = 'http://localhost:5173';
+const base = process.env.QA_BASE || 'http://localhost:5173';
 const post = (path, body) => fetch(`${base}/api/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json());
 const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promise((resolve, reject) => WGame.G.socket.timeout(5000).emit(ev, data, (e, r) => e ? reject(e) : resolve(r))), { ev, data });
 
 (async () => {
   const admin = await post('login', { username: process.env.ADMIN_USERNAME, password: process.env.ADMIN_PASSWORD });
-  const guest = await post('register', { username: 'QA' + Date.now().toString(36), password: 'test-only-' + Date.now() });
+  const guestCredentials = { username: 'QA' + Date.now().toString(36), password: 'test-only-' + Date.now() };
+  const guest = await post('register', guestCredentials);
   assert.ok(admin.ok && admin.user.isAdmin && guest.ok, 'test accounts');
   const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] });
   try {
     const errors = [], context = await browser.newContext({ viewport: { width: 1280, height: 760 } });
     const main = await context.newPage();
-    const mobile = await browser.newPage({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
-    await Promise.all([[main, admin], [mobile, guest]].map(async ([p, u]) => {
+    const mobile = await browser.newPage({ viewport: { width: 1024, height: 768 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+    await Promise.all([[main, admin], [mobile, null]].map(async ([p, u]) => {
       p.setDefaultTimeout(10000);
       p.on('pageerror', e => { if (!errors.includes(e.message)) { errors.push(e.message); console.error(e.stack); } });
-      await p.addInitScript(t => localStorage.setItem('waristmas_token', t), u.token);
-      await p.goto(base); await p.locator('#btn-start').click(); await p.locator('#screen-rooms.active').waitFor();
-      await p.waitForFunction(() => window.WGame?.G.socket?.connected);
+      if (u) await p.addInitScript(t => localStorage.setItem('waristmas_token', t), u.token);
+      await p.goto(base);
     }));
     const visible = (page, text) => page.getByText(text, { exact: true }).waitFor({ timeout: 6000 });
     await mobile.getByRole('button', { name: '피드백/소감 보내기' }).click();
+    await mobile.locator('#auth-username').fill(guestCredentials.username);
+    await mobile.locator('#auth-password').fill(guestCredentials.password);
+    await mobile.locator('#auth-submit').click();
     const sample = '자동 점검 ' + Date.now();
     await mobile.locator('#feedback-message').fill(sample);
     await mobile.route('**/api/feedback', route => route.fulfill({ status: 500, json: { ok: false, error: '테스트 실패' } }), { times: 1 });
@@ -32,12 +35,21 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
     await mobile.getByRole('button', { name: '보내기', exact: true }).click(); await visible(mobile, '소감을 보냈어요. 고마워요!');
     const denied = await fetch(base + '/api/admin/feedback', { headers: { authorization: 'Bearer ' + guest.token } }); assert.equal(denied.status, 403);
     const adminPage = await context.newPage(); await adminPage.goto(base + '/admin');
+    await adminPage.locator('#s-visuals-depth').waitFor(); await adminPage.locator('#s-phase-battleIntro').waitFor();
     for (let i = 0; i < 2; i++) {
       await adminPage.getByRole('button', { name: '피드백', exact: true }).click(); await visible(adminPage, sample);
       if (!i) await adminPage.reload();
     }
     await adminPage.close();
     console.log('feedback: failed draft kept, saved, admin-only, survives reload');
+    await mobile.locator('#btn-avatar').click();
+    assert.ok((await mobile.locator('#avatar-preview').boundingBox()).height >= 200);
+    await mobile.locator('#avatar-turn').click(); await mobile.screenshot({ path: '/tmp/opencode/winter11-avatar.png' });
+    await mobile.locator('#avatar-close').click();
+    await Promise.all([main, mobile].map(async p => {
+      await p.locator('#btn-start').click(); await p.locator('#screen-rooms.active').waitFor();
+      await p.waitForFunction(() => window.WGame?.G.socket?.connected);
+    }));
     const cr = await emit(main, 'room:create', { name: 'QA 눈싸움', mode: 'team', teamCount: 2, teamSize: 1, gatherSec: 90, battleSec: 30 }); assert.ok(cr.ok);
     try {
       assert.ok((await emit(mobile, 'room:join', { roomId: cr.roomId })).ok);
@@ -56,31 +68,72 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await main.locator('#btn-game-admin').click(); await main.locator('#btn-admin-gold').click(); await main.waitForFunction(() => document.querySelector('#hud-gold b').textContent === '∞'); await main.locator('#btn-close-game-admin').click();
       await main.keyboard.press('e'); await main.locator('#modal-shop:not(.hidden)').waitFor({ timeout: 6000 });
       await main.locator('#shop-body [data-upgrade=move]').click(); await visible(main, '이동 속도 · 2단계');
-      await main.getByRole('button', { name: '눈덩이', exact: true }).click(); await main.locator('#shop-body [data-pack-add="ammo:basic"]').click();
-      const buy = main.locator('#shop-body [data-buy="basic"]'); assert.match(await buy.textContent(), /110개/); await buy.click(); await visible(main, '· 140개 있음');
-      await main.getByRole('button', { name: '동전 뽑기', exact: true }).click(); await main.locator('#shop-body [data-add-money="500"]').click(); assert.equal(await main.locator('#flip-stake').inputValue(), '0');
+      await main.getByRole('button', { name: '눈덩이', exact: true }).click();
+      const buy = main.locator('#shop-body [data-buy="basic"][data-ten]'); assert.match(await buy.textContent(), /\+10개/); await buy.click(); await visible(main, '· 40개 있음');
+      await main.getByRole('button', { name: '동전 뽑기', exact: true }).click(); await main.locator('#shop-body [data-add-money="500"]').click();
+      assert.equal(await main.locator('#flip-stake').textContent(), process.env.QA_SEEDED ? '500G' : '0G');
+      assert.equal(await main.locator('#shop-body input').count(), 0);
       await main.getByRole('button', { name: '금고', exact: true }).click(); await main.locator('.vault-meta').waitFor();
-      await main.screenshot({ path: '/tmp/opencode/winter10-shop.png' }); await main.keyboard.press('e');
+      if (process.env.QA_SEEDED) {
+        await main.locator('[data-add-money="100"]').click(); await main.locator('[data-dep]').click();
+        await main.waitForFunction(() => document.querySelector('.vault-big').textContent === '100G');
+        await main.locator('[data-depall]').click();
+        await main.waitForFunction(() => document.querySelector('.vault-big').textContent === '800G');
+      }
+      await main.screenshot({ path: '/tmp/opencode/winter11-shop.png' }); await main.keyboard.press('e');
+      if (process.env.QA_SEEDED) {
+        await main.locator('#btn-game-admin').click(); await main.locator('#btn-admin-gold').click();
+        await main.waitForFunction(() => document.querySelector('#hud-gold b').textContent === '0'); await main.locator('#btn-close-game-admin').click();
+      }
       await mobile.locator('#btn-prepare-ready').click(); await main.waitForFunction(() => document.querySelector('#prepare-status').textContent.includes('모두 준비됐어요'));
       await main.locator('#btn-prepare-ready').click(); await main.waitForFunction(() => document.body.dataset.phase === 'battle');
+      await main.keyboard.press('e'); await main.locator('#modal-shop:not(.hidden)').waitFor();
+      assert.deepEqual(await main.locator('#shop-tabs button:visible').allTextContents(), ['눈덩이', '금고']);
+      if (process.env.QA_SEEDED) assert.ok(await main.locator('[data-buy="basic"][data-ten]').isDisabled());
+      await main.getByRole('button', { name: '금고', exact: true }).click();
+      assert.equal(await main.locator('[data-dep], [data-upgrade]').count(), 0);
+      assert.equal((await emit(main, 'game:act', { name: 'deposit', amount: 10 })).ok, false);
+      if (process.env.QA_SEEDED) {
+        await main.locator('[data-add-money="0"]').click(); await main.locator('[data-add-money="100"]').click();
+        await main.locator('[data-wd]').click();
+        await main.waitForFunction(() => document.querySelector('.vault-big').textContent === '700G' && document.querySelector('#shop-gold').textContent === '100');
+      }
+      await main.getByRole('button', { name: '눈덩이', exact: true }).click();
+      await main.locator('[data-buy="basic"][data-ten]').click();
+      await main.waitForFunction(() => WGame.G.bm?.ammo.basic >= 40);
+      await main.keyboard.press('e');
       await main.locator('#btn-game-admin').click(); await main.getByRole('button', { name: '그린치 출현' }).click();
       await main.locator('#game-admin').waitFor({ state: 'hidden' }); await visible(mobile, '그린치');
+      assert.match(await mobile.locator('#boss-hp').textContent(), /640 \/ 640/);
       await main.evaluate(() => {
         document.activeElement.blur();
         WGame.G.socket.onAnyOutgoing((event, payload) => { if (event === 'game:act' && payload.name === 'tackle') window.qaTackleSent = true; });
       });
       await main.keyboard.press('Space');
       await main.waitForFunction(() => window.qaTackleSent && (WGame.G.my?.cd > 0 || WGame.G.my?.st < WGame.G.world.stamina.max), null, { polling: 50, timeout: 6000 });
+      await main.locator('#btn-tackle.cooling').waitFor(); assert.match(await main.locator('#tackle-time').textContent(), /초/);
       await mobile.waitForFunction(() => WGame.G.bm?.ammo.basic === 30);
       const touch = await mobile.context().newCDPSession(mobile);
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 631, y: 201 }] });
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 692, y: 201 }] });
+      const visualScale = await mobile.evaluate(() => visualViewport.scale);
+      for (let i = 0; i < 2; i++) {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 230, y: 400 }] });
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      }
+      assert.equal(await mobile.evaluate(() => visualViewport.scale), visualScale);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 230, y: 400 }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 294, y: 400 }] });
+      assert.equal(await mobile.evaluate(() => WGame.G.joy?.run), false);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 326, y: 400 }] });
+      await mobile.waitForFunction(() => WGame.G.joy?.run && WGame.G.my.st < WGame.G.world.stamina.max);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 725, y: 400 }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 803, y: 400 }] });
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await mobile.waitForFunction(() => WGame.G.bm?.ammo.basic === 29, null, { timeout: 6000 });
       const leave = await mobile.locator('#btn-game-leave').boundingBox(), ult = await mobile.locator('#btn-ult').boundingBox();
       assert.ok(leave && ult && leave.y >= ult.y + ult.height, 'mobile leave button clear of combat controls');
       await mobile.locator('#big-banner').waitFor({ state: 'hidden' });
-      await main.screenshot({ path: '/tmp/opencode/winter10-combat.png' }); await mobile.screenshot({ path: '/tmp/opencode/winter10-combat-mobile.png' });
+      await main.screenshot({ path: '/tmp/opencode/winter11-combat.png' }); await mobile.screenshot({ path: '/tmp/opencode/winter11-combat-mobile.png' });
       await main.locator('#end-count:not(.hidden)').waitFor({ timeout: 32000 }); assert.match(await main.locator('#end-count').textContent(), /^[1-5]$/);
       assert.deepEqual(errors, []); console.log('two players: color, shop, bulk pricing, upgrade, boss, tackle, touch throw and countdown');
     } catch (error) {

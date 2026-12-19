@@ -12,7 +12,7 @@ const DEFAULTS = require('./defaultConfig');
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // 저장된 설정의 버전. 규칙이 크게 바뀌면 올리고, 아래 migrate 에서 한 번만 고칩니다.
-const VERSION = 8;
+const VERSION = 9;
 
 /** 6: 강화·삽 1~10단계, 삽 인챈트(행운·속도), 전투 2분 30초, 눈더미 표시 없앰 */
 function migrate(saved) {
@@ -44,6 +44,10 @@ function migrate(saved) {
     }
     const traps = saved.tables?.consumables?.rows;
     if (traps && !traps.some(r => r.id === 'trap_mine')) traps.push(DEFAULTS.tables.consumables.rows.find(r => r.id === 'trap_mine'));
+  }
+  if ((saved.version || 0) < 9) {
+    const slide = saved.settings?.gather?.items?.tackleSlideSec;
+    if (slide?.value === 0.35) slide.value = 0.55;
   }
   saved.version = VERSION;
   return saved;

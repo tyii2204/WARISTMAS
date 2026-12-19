@@ -164,9 +164,16 @@ function buyAmmo(room, uid, p) {
   const row = (cfg.tables.snowballs || []).find(r => r.id === String(p.id));
   if (!row) return no('없는 눈덩이예요');
   const price = Number(row.price) || 0;
+  const size = Math.max(1, Math.floor(Number(row.ammo) || 1));
+  if (p.ten === true) {
+    const cost = Math.ceil(price * 10 / size);
+    if (inv.gold < cost) return no(`골드가 부족해요 (${cost}G 필요)`);
+    inv.gold -= cost; inv.ammo[row.id] = (inv.ammo[row.id] || 0) + 10;
+    return ok({ msg: `${row.name} 10개를 샀어요` });
+  }
   const packs = buyCount(inv, p, price);
   if (!packs) return no(`골드가 부족해요 (${price}G 필요)`);
-  const n = packs * Math.max(1, Math.floor(Number(row.ammo) || 1));
+  const n = packs * size;
   inv.gold -= price * packs; inv.ammo[row.id] = (inv.ammo[row.id] || 0) + n;
   return ok({ msg: `${row.name} ${n}개를 샀어요` });
 }
@@ -179,7 +186,8 @@ function buyTrap(room, uid, p) {
   const row = trapRows(cfg).find(r => r.id === String(p.id));
   if (!row) return no('없는 덫이에요');
   const price = Number(row.price) || 0;
-  const n = buyCount(inv, p, price);
+  if (p.ten === true && inv.gold < price * 10) return no(`골드가 부족해요 (${price * 10}G 필요)`);
+  const n = p.ten === true ? 10 : buyCount(inv, p, price);
   if (!n) return no(`골드가 부족해요 (${price}G 필요)`);
   inv.gold -= price * n; inv.traps[row.id] = (inv.traps[row.id] || 0) + n;
   return ok({ msg: `${row.name} ${n}개를 샀어요` });
@@ -332,7 +340,8 @@ function autoDeposit(room) {
 }
 /** 다음 라운드 시작 때: 금고에 이자. 팀 금고 이자는 기록상 팀원끼리 나눔 */
 const interestPct = (cfg, vault) => (Number(cfg.vault.interestPct) || 0) + bonus(cfg, vault, 'interest');
-function vaultView(cfg, v) { return { gold: v.gold, pending: v.pending, nextInterest: Math.floor(v.gold * interestPct(cfg, v) / 100), capacity: cfg.vault.capacity || 5000 }; }
+function vaultOpenSeconds(cfg, v) { return Math.max(0, Number(cfg.vault.lootSec) || 0) + bonus(cfg, v, 'security'); }
+function vaultView(cfg, v) { const rate = interestPct(cfg, v); return { gold: v.gold, pending: v.pending, rate, openSeconds: vaultOpenSeconds(cfg, v), nextInterest: Math.floor(v.gold * rate / 100), capacity: cfg.vault.capacity || 5000 }; }
 function applyInterest(room) {
   const g = room.game, out = {};
   if (!g.vaults) return out;
@@ -368,6 +377,6 @@ function meView(room, uid) {
 
 module.exports = {
   rollDrop, newInv, bagCount, bagCap, invOf, digSecOf, luckOf, addToBag, gradeOf, powerOf, unitPrice, bagWeight, weightTier, speedOfBag, bagValue, trapRows, vaultIdOf,
-  sell, buyUpgrade, buyAmmo, buyTrap, loseUnsold, autoDeposit, applyInterest, flipStart, flipGuess, flipCash, settleFlips, deposit, withdraw, meView, GROWTH, level, bonus, peak, vaultView, interestPct,
+  sell, buyUpgrade, buyAmmo, buyTrap, loseUnsold, autoDeposit, applyInterest, flipStart, flipGuess, flipCash, settleFlips, deposit, withdraw, meView, GROWTH, level, bonus, peak, vaultView, interestPct, vaultOpenSeconds,
   addStat, statOf, payShare, carryOver, vaultOf, vaultLog, blankStat
 };

@@ -86,13 +86,62 @@ test('security stuns, notifies only the owner, and loot needs delivery', () => {
 
 for (const type of ['grinch', 'santa']) test(`${type}: only the winning side receives the boss reward`, () => {
   const r = setup('battle'), g = r.game;
-  r.cfg.boss.hp = 8; g.snowmen.p1 = 30;
+  r.cfg.boss.hp = 4; g.snowmen.p1 = 30;
   assert.ok(Combat.spawnBoss(r, type).ok); assert.equal(Combat.spawnBoss(r, type).ok, false);
   const b = g.boss;
+  assert.equal(b.max, 8);
   const s = g.pos.get(1); Object.assign(s, { x: b.x - 13, y: b.y - 2 });
   assert.ok(Combat.throwBall(r, 1, { dx: 1 }).ok); Combat.tick(r, .033);
   assert.equal(g.boss, null);
   assert.equal(Eco.invOf(r, 2).gold, 0); assert.equal(Eco.vaultOf(r, 'p2').gold, 0);
   if (type === 'grinch') { assert.equal(Eco.invOf(r, 1).gold, 2000); assert.equal(g.snowmen.p2, 80); }
   else { assert.equal(Eco.vaultOf(r, 'p1').gold, 2000); assert.equal(g.snowmen.p1, 55); assert.equal(g.bossBuff.p1, 1.25); }
+});
+
+test('battle shop: withdraw and buy exactly ten in own HQ, nothing else', () => {
+  const r = setup('battle'), g = r.game, own = g.world.bases.find(b => b.id === 'p1'), enemy = g.world.bases.find(b => b.id === 'p2');
+  const a = g.pos.get(1), inv = Eco.invOf(r, 1), vault = Eco.vaultOf(r, 'p1');
+  const enter = b => Object.assign(a, { x: b.x * 16 + 8, y: b.y * 16 + 12 });
+  const act = (name, p = {}) => Game.action(r, 1, name, p);
+  const row = r.cfg.tables.snowballs.find(b => b.id === 'basic'), price = Math.ceil(row.price * 10 / row.ammo);
+  vault.gold = price + 50;
+  enter(enemy); assert.equal(act('shopCheck').ok, false); assert.equal(act('withdraw', { all: true }).ok, false);
+  enter(own); assert.ok(act('shopCheck').ok);
+  for (const name of ['sell', 'deposit', 'upgrade', 'buyTrap', 'flipStart', 'flipGuess', 'flipCash']) assert.equal(act(name, { all: true }).ok, false, name);
+  const n = inv.ammo.basic;
+  assert.equal(act('ammo', { id: 'basic', ten: true }).ok, false);
+  assert.equal(inv.ammo.basic, n);
+  assert.ok(act('withdraw', { amount: price }).ok);
+  assert.equal(vault.gold, 50);
+  assert.ok(act('ammo', { id: 'basic', ten: true }).ok);
+  assert.equal(inv.ammo.basic, n + 10); assert.equal(inv.gold, 0);
+  a.downUntil = Date.now() + 1000; assert.equal(act('shopCheck').ok, false);
+});
+
+test('trap +10 is atomic; running exhausts stamina until sprint is released', () => {
+  const r = setup(), a = r.game.pos.get(1), inv = Eco.invOf(r, 1);
+  const trap = r.cfg.tables.consumables.find(x => x.id === 'trap_ice');
+  inv.gold = trap.price * 10 - 1;
+  assert.equal(Eco.buyTrap(r, 1, { id: trap.id, ten: true }).ok, false);
+  assert.equal(inv.gold, trap.price * 10 - 1); assert.equal(inv.traps[trap.id] || 0, 0);
+  inv.gold++; assert.ok(Eco.buyTrap(r, 1, { id: trap.id, ten: true }).ok); assert.equal(inv.traps[trap.id], 10); assert.equal(inv.gold, 0);
+  Object.assign(a, floor(r, (x, y) => r.game.world.ground[Math.floor(y / 16) * r.game.world.w + Math.floor(x / 16)] === 's'));
+  a.st = .01; Game.input(r, 1, { x: 1, run: 1 }); Game.tick(r);
+  assert.equal(a.st, 0); assert.equal(a.runSpent, true);
+  Game.tick(r); assert.equal(a.running, false);
+  Game.input(r, 1, { x: 0, run: 0 }); Game.tick(r); assert.equal(a.runSpent, false);
+});
+
+for (const type of ['santa', 'grinch']) test(`${type}: telegraphed snowball can damage either side`, () => {
+  const r = setup('battle'), g = r.game, target = g.pos.get(2);
+  assert.ok(Combat.spawnBoss(r, type).ok);
+  const q = floor(r, (x, y) => [8, 16, 24, 32, 40].every(dx => !g.combatH.isSolidPx(g.world, x + dx, y)));
+  Object.assign(g.boss, q, { nextAt: 0 });
+  g.pos.get(1).dead = true; g.pos.get(1).respawnAt = Infinity;
+  Object.assign(target, { x: q.x + 40, y: q.y, invulnUntil: 0 });
+  const hp = target.hp;
+  Combat.tick(r, 0); assert.ok(g.boss.aim); assert.equal(g.balls.length, 0);
+  g.boss.aim.at = 0; Combat.tick(r, .25);
+  assert.equal(target.hp, hp - r.cfg.boss.attackDamage);
+  assert.equal(Eco.statOf(r, 1).hits, 0);
 });

@@ -75,8 +75,8 @@ function worldPayload(room) {
     tables: { grades: room.cfg.tables.grades, items: room.cfg.tables.items, junk: room.cfg.tables.junk, shovels: room.cfg.tables.shovels, upgrades: room.cfg.tables.upgrades, enchants: room.cfg.tables.enchants, traps: Eco.trapRows(room.cfg) },
     snowballs: (room.cfg.tables.snowballs || []).map(r => ({ ...r, speed: Math.round((Number(r.speed) || 260) * ballSpeedPct(room)) })), snowmanMax: Math.max(1, Number(room.cfg.snowman.hp) || 100),
     combat: { range: room.cfg.combat.throwRangePx, minRange: room.cfg.combat.throwMinRangePx, chargeSec: room.cfg.combat.chargeSec, ultRange: room.cfg.combat.ultRangePx, ultHit: room.cfg.combat.ultHitRadiusPx, hp: Math.max(1, Number(room.cfg.player.hp) || 100) },
-    stamina: { max: staMax(room), runMult: room.cfg.stamina.runMult, tackleCost: room.cfg.stamina.tackleCost, slideSec: room.cfg.gather.tackleSlideSec, slideDist: room.cfg.gather.tackleDistPx }, trapMax: room.cfg.gather.trapMaxPerPlayer, bag: room.cfg.bag,
-    coinflip: room.cfg.coinflip, growth: room.cfg.growth, growthLabels: Eco.GROWTH, warning: room.cfg.phase.warning, autoDeposit: room.cfg.vault.autoDeposit, openInGather: room.cfg.shop.openInGather
+    stamina: { max: staMax(room), runMult: room.cfg.stamina.runMult, runCost: room.cfg.stamina.runCost, tackleCost: room.cfg.stamina.tackleCost, tackleCooldownSec: room.cfg.gather.tackleCooldownSec, slideSec: room.cfg.gather.tackleSlideSec, slideDist: room.cfg.gather.tackleDistPx }, trapMax: room.cfg.gather.trapMaxPerPlayer, bag: room.cfg.bag,
+    coinflip: room.cfg.coinflip, growth: room.cfg.growth, growthLabels: Eco.GROWTH, warning: room.cfg.phase.warning, battleIntro: room.cfg.phase.battleIntro, depth: room.cfg.visuals?.depth ?? 10, autoDeposit: room.cfg.vault.autoDeposit, openInGather: room.cfg.shop.openInGather
   };
 }
 
@@ -131,7 +131,7 @@ function combatHelpers(room) {
 function onPhase(room, phase) {
   const g = room.game; if (!g || !g.world) return;
   if (phase !== 'battle' && g.balls) Combat.stop(room);
-  for (const s of g.pos.values()) { s.ix = 0; s.iy = 0; s.moving = false; s.dig = null; s.slide = null; s.downUntil = 0; s.stuckUntil = 0; s.st = staMax(room); }
+  for (const s of g.pos.values()) { s.ix = 0; s.iy = 0; s.moving = false; s.dig = null; s.slide = null; s.downUntil = 0; s.stuckUntil = 0; s.st = staMax(room); s.run = s.running = s.runSpent = false; }
   g.traps = [];   // 단계가 바뀌면 깔린 덫은 모두 사라짐 (채집 덫 → 준비, 전투 덫 → 결과)
   if (phase === 'gather') {
     g.night = Math.random() < 0.5;   // 라운드마다 아침/밤 무작위
@@ -242,8 +242,16 @@ function insideHQ(room, uid) {
   const s = room.game.pos.get(uid), base = baseOf(room, uid);
   return !!(s && base && WorldGen.inHQ(base, Math.floor(s.x / 16), Math.floor((s.y - 2) / 16)));
 }
-function shopOpen(room, uid) {
+function shopOpen(room, uid, action = 'shopCheck') {
   const ph = room.game.phase;
+  if (ph === 'battle') {
+    if (!['shopCheck', 'ammo', 'withdraw'].includes(action)) return '전투 중에는 눈덩이 구매와 금고 출금만 할 수 있어요';
+    const s = room.game.pos.get(uid);
+    const t = Date.now();
+    if (!s || Combat.frozen(s, t) || t < s.downUntil || t < s.stuckUntil || Combat.elimOf(room, uid)) return '지금은 상점을 이용할 수 없어요';
+    if (!insideHQ(room, uid)) return '전투 중에는 우리 본부 안에서만 상점을 열 수 있어요';
+    return null;
+  }
   if (ph !== 'prepare' && !(ph === 'gather' && room.cfg.shop.openInGather)) return '지금은 상점이 닫혀 있어요';
   if (!shopZone(room, uid)) return '상점은 우리 본부 안이나 정문 앞에서만 열 수 있어요';
   return null;
@@ -268,7 +276,7 @@ function tackle(room, uid, p) {
   if (s.dig) cancelDig(room, uid);
   if (s.loot) Combat.lootCancel(room, uid, '태클해서 금고 열기를 멈췄어요');
   s.st -= cost; s.stAt = t;
-  const sec = Math.max(0.1, Number(ga.tackleSlideSec) || 0.35);
+  const sec = Math.max(0.1, Number(ga.tackleSlideSec) || 0.55);
   s.slide = { dx, dy, left: Number(ga.tackleDistPx) || 48, sp: (Number(ga.tackleDistPx) || 48) / sec };
   s.tackleCd = t + (Number(ga.tackleCooldownSec) || 0) * 1000;
   s.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 2 : 3) : (dy < 0 ? 1 : 0);
@@ -356,7 +364,7 @@ const ACTIONS = {
   flipStart: Eco.flipStart, flipGuess: Eco.flipGuess, flipCash: Eco.flipCash,
   deposit: Eco.deposit, withdraw: (room, uid, p) => Eco.withdraw(room, uid, p, () => sendMeTeam(room, uid))
 };
-const SHOP_ACTIONS = new Set(['sell', 'upgrade', 'ammo', 'buyTrap', 'flipStart', 'flipGuess', 'deposit', 'withdraw']);
+const SHOP_ACTIONS = new Set(['sell', 'upgrade', 'ammo', 'buyTrap', 'flipStart', 'flipGuess', 'flipCash', 'deposit', 'withdraw']);
 
 const NO_ME = new Set(['dig', 'digCancel', 'shopCheck', 'throw', 'ult', 'loot', 'lootCancel', 'tackle', 'board']);
 function adminAction(room, uid, p) {
@@ -371,7 +379,7 @@ function adminAction(room, uid, p) {
 function action(room, uid, name, payload) {
   const g = room.game; if (!g || !g.world) return { ok: false, error: '게임 중이 아니에요' };
   const fn = Object.hasOwn(ACTIONS, name) && ACTIONS[name]; if (!fn) return { ok: false, error: '알 수 없는 동작' };
-  if (SHOP_ACTIONS.has(name)) { const e = shopOpen(room, uid); if (e) return { ok: false, error: e }; }
+  if (SHOP_ACTIONS.has(name)) { const e = shopOpen(room, uid, name); if (e) return { ok: false, error: e }; }
   if (name === 'sell' && !insideHQ(room, uid)) return { ok: false, error: '물건은 본부 안에 들어가야 팔 수 있어요' };
   const inv = Eco.invOf(room, uid), free = g.unlimited?.has(uid) && ['upgrade', 'ammo', 'buyTrap'].includes(name), gold = inv.gold;
   if (free) inv.gold = Math.max(1e9, gold);
@@ -464,9 +472,13 @@ function tick(room) {
     if (stopped && s.slide) s.slide = null;
     const mv = move && p.connected && (s.ix || s.iy) && !stopped && !s.dead;
     s.moving = !!mv;
-    // Running is free. Only a tackle restarts the stamina recovery delay.
-    const wantRun = mv && s.run;
-    if (!wet && now - (s.stAt || 0) >= (Number(sc.regenDelaySec) || 0) * 1000) s.st = Math.min(SMAX, s.st + (Number(sc.regenPerSec) || 0) * dt);
+    const runCost = Math.max(0, Number(sc.runCost) || 0);
+    if (!s.run) s.runSpent = false;
+    const wantRun = mv && s.run && (!runCost || (!s.runSpent && s.st > 0));
+    if (wantRun && runCost) {
+      s.stAt = now; s.st = Math.max(0, s.st - runCost * dt);
+      if (s.st <= 0) s.runSpent = true;
+    } else if (!wet && now - (s.stAt || 0) >= (Number(sc.regenDelaySec) || 0) * 1000) s.st = Math.min(SMAX, s.st + (Number(sc.regenPerSec) || 0) * dt);
     s.running = !!wantRun;
     s.mul = bagMul * Combat.speedMult(s, now) * (wantRun ? Number(sc.runMult) || 1.5 : 1) * (1 + Eco.bonus(room.cfg, inv, 'move') / 100) * (wet ? .7 : 1) * (s.cargo ? 1 - (room.cfg.growth?.carrySlow || 0) / 100 : 1);
     if (!mv) continue;

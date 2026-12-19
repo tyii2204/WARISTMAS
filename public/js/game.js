@@ -157,7 +157,7 @@
     G.socket.emit('game:act', { name: 'throw', ball: G.ballSel, dx: +aim.dx.toFixed(3), dy: +aim.dy.toFixed(3), strength: +throwStrength(aim).toFixed(3) }, (r) => {
       if (!r) return;
       if (!r.ok && r.cd) return;
-      if (!r.ok) { G.cdUntil = 0; if (r.empty) selectBall('basic'); if (G.hooks.onMsg) G.hooks.onMsg(r.error, true); }
+      if (!r.ok) { G.cdUntil = 0; if (r.empty) { if (G.ballSel !== 'basic') selectBall('basic', true); return; } if (r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); }
     });
   }
   function throwStrength(aim) {
@@ -175,7 +175,7 @@
     else throwAt(aim, ult);
   }
   function ballRow(id) { return (G.world && G.world.snowballs || []).find(r => r.id === id); }
-  function selectBall(id) { if (!ballRow(id)) return; G.ballSel = id; if (G.hooks.onBallSel) G.hooks.onBallSel(id); }
+  function selectBall(id, silent = false) { if (!ballRow(id)) return; G.ballSel = id; if (G.hooks.onBallSel) G.hooks.onBallSel(id, silent); }
   function toggleUlt(force) { G.ultMode = force != null ? force : !G.ultMode; if (G.hooks.onUltMode) G.hooks.onUltMode(G.ultMode); }
 
   // 마우스: 화면을 가리키면 조준선, 왼쪽 클릭(누르고 있으면 연사) 던지기, 오른쪽 클릭 궁극기
@@ -297,12 +297,12 @@
     const st = G.getState(); if (!active() || st.role !== 'player') return;
     const ph = st.room.game && st.room.game.phase;
     if (ph !== 'gather' && ph !== 'battle') { if (G.hooks.onMsg) G.hooks.onMsg('태클은 채집·전투 시간에만 할 수 있어요', true); return; }
-    if (ph === 'battle' && meBlocked()) return;
+    if ((ph === 'battle' && meBlocked()) || G.my?.cd > 0) return;
     const len = Math.hypot(G.input.x, G.input.y);
     const d = len > .06 ? { dx: G.input.x / len, dy: G.input.y / len } : faceDir();
     G.socket.emit('game:act', { name: 'tackle', dx: +d.dx.toFixed(2), dy: +d.dy.toFixed(2) }, (r) => {
-      if (r && !r.ok && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true);
-      else if (r && r.ok) { G.dig = null; G.slideUntil = performance.now() + (G.world.stamina?.slideSec || .35) * 1000; G.slideDir = d; }
+      if (r && !r.ok && !r.cd && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true);
+      else if (r && r.ok) { G.dig = null; G.slideUntil = performance.now() + (G.world.stamina?.slideSec || .55) * 1000; G.slideDir = d; }
     });
   }
   function placeTrap(id) {
@@ -332,7 +332,7 @@
   // 모바일 조이스틱: 화면 왼쪽(60%) 아무 곳이나 누르면 그 자리에 생기고, 손가락이 멀어지면 따라옴
   const joyEl = document.getElementById('joystick'), knob = document.getElementById('joy-knob');
   if (joyEl) {
-    const R = 60, M = R * 0.84, sprintAt = R * 0.98;
+    const R = 60, M = R * 0.84, sprintAt = R * 1.34, limit = R * 1.4;
     const isUi = (el) => el && el.closest && el.closest('button, input, .glass, .modal, .hud-act, a');
     const place = (x, y) => { joyEl.style.left = (x - R) + 'px'; joyEl.style.top = (y - R) + 'px'; joyEl.style.bottom = 'auto'; };
     const start = (e) => {
@@ -348,14 +348,15 @@
       const list = e.changedTouches ? [...e.changedTouches] : [e];
       const t = list.find(t => t.identifier === G.joy.id) || (e.changedTouches ? null : e); if (!t) return;
       let dx = t.clientX - G.joy.cx, dy = t.clientY - G.joy.cy; let d = Math.hypot(dx, dy);
-      if (d > R + 4) {
-        G.joy.cx += dx / d * (d - R - 4); G.joy.cy += dy / d * (d - R - 4); place(G.joy.cx, G.joy.cy);
-        dx = t.clientX - G.joy.cx; dy = t.clientY - G.joy.cy; d = R + 4;
+      if (d > limit) {
+        G.joy.cx += dx / d * (d - limit); G.joy.cy += dy / d * (d - limit); place(G.joy.cx, G.joy.cy);
+        dx = t.clientX - G.joy.cx; dy = t.clientY - G.joy.cy; d = limit;
       }
       G.joy.x = d < 6 ? 0 : dx / Math.max(M, d); G.joy.y = d < 6 ? 0 : dy / Math.max(M, d);
       G.joy.run = d >= sprintAt - (G.joy.run ? 4 : 0);
       joyEl.classList.toggle('run', G.joy.run);
-      knob.style.transform = `translate(${dx}px, ${dy}px)`; e.preventDefault();
+      const inner = Math.min(1, R / (d || 1));
+      knob.style.transform = `translate(${dx * inner}px, ${dy * inner}px)`; if (e.cancelable) e.preventDefault();
     };
     const end = (e) => {
       if (!G.joy) return;
@@ -364,6 +365,11 @@
     };
     const scr = document.getElementById('screen-game');
     scr.addEventListener('touchstart', start, { passive: false });
+    const clearTouch = () => { end(); G.aimTouch = G.charge = null; aimShow(null); };
+    G.stopTouch = clearTouch;
+    document.addEventListener('fullscreenchange', clearTouch);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) clearTouch(); });
+    window.addEventListener('blur', clearTouch);
     window.addEventListener('touchmove', moveJ, { passive: false });
     window.addEventListener('touchend', end); window.addEventListener('touchcancel', end);
   }
@@ -399,6 +405,7 @@
     if (phase === 'battle' && G.bm && G.bm.loot) return { kind: 'looting', label: '터는 중…' };
     if (phase === 'battle' && !meBlocked()) { const l = nearestLoot(); if (l) return { kind: 'loot', label: '금고 털기', loot: l }; }
     if (phase === 'gather') { const p = nearestPile(); if (p) return { kind: 'dig', label: '파기', pile: p }; }
+    if (phase === 'battle' && !meBlocked() && !G.meDown && insideHQ()) return { kind: 'shop', label: '보급 상점' };
     const shopOk = phase === 'prepare' || (phase === 'gather' && G.world.openInGather);
     if (G.my && G.my.down) return null;
     if (shopOk && inShopZone()) return { kind: 'shop', label: '상점' };
@@ -518,12 +525,12 @@
     G.meDown = !!(myFl & (FL.down | FL.stuck)); if (G.my) G.my.down = G.meDown;
     const sliding = (G.slideUntil && now < G.slideUntil) || (myFl & FL.slide);
     if (G.me && canMove && sliding && G.slideDir && !G.meDown && !G.meStun) {
-      const sp = (G.world.stamina?.slideDist || 48) / (G.world.stamina?.slideSec || .35), vx = G.slideDir.dx * sp * dt, vy = G.slideDir.dy * sp * dt;
+      const sp = (G.world.stamina?.slideDist || 48) / (G.world.stamina?.slideSec || .55), vx = G.slideDir.dx * sp * dt, vy = G.slideDir.dy * sp * dt;
       if (!blocked(G.me.x + vx, G.me.y + vy)) { G.me.x += vx; G.me.y += vy; }
       G.me.moving = true;
     } else if (G.me && canMove && (G.input.x || G.input.y) && !G.meDown && !(phase === 'battle' && meBlocked())) {
       const sprint = G.world.stamina?.runMult || 1.5;
-      const mul = (G.my?.mul || 1) / (G.my?.run ? sprint : 1) * (G.run ? sprint : 1);
+      const mul = (G.my?.mul || 1) / (G.my?.run ? sprint : 1) * (G.run && (!G.world.stamina?.runCost || G.my?.run) ? sprint : 1);
       const spd = G.speed * mul;
       const vx = G.input.x * spd * dt, vy = G.input.y * spd * dt;
       if (!blockedMe(G.me.x + vx, G.me.y, phase)) G.me.x += vx;
@@ -591,7 +598,8 @@
     terrainCtx.drawImage(G.ground, cx, cy, VW, VH, 0, 0, VW, VH);
     if (worldShader === undefined) worldShader = WinterLight.make();
     const focusX = myPos ? (myPos.x - cx) / VW : .5, focusY = myPos ? (myPos.y - cy) / VH : .5;
-    G.shaderActive = !!worldShader?.(vctx, terrainCv, shadowCv, G.lightMap, cx, cy, sun, reduceMotion.matches ? 0 : t, focusX, focusY);
+    const depth = Math.max(0, Math.min(1, (w.depth ?? 10) / 100));
+    G.shaderActive = !!worldShader?.(vctx, terrainCv, shadowCv, G.lightMap, cx, cy, sun, reduceMotion.matches ? 0 : t, focusX, focusY, depth);
     if (!G.shaderActive) { vctx.drawImage(terrainCv, 0, 0); if (sun) dayGrade(VW, VH, sun, cx, cy); }
     if (sun) { vctx.globalAlpha = 0.42 - sun.elevation * .08; vctx.drawImage(shadowCv, 0, 0); vctx.globalAlpha = 1; }
     WinterLight.reflections(vctx, w, lights, cx, cy, VW, VH, night, t);
@@ -619,7 +627,8 @@
         if (sp.cast && (o.t === 'tree' || o.t === 'lamp' || o.t === 'fenceH' || o.t === 'fenceV')) Art.shadowBlob(vctx, o.wx + 8 - cx, d.y - cy, o.t === 'fenceH' ? 9 : 6, 3, .19);
         const shk = o.t === 'pile' && o.full && (o.digging || (o.shakeT && now - o.shakeT < 300)) ? Math.round(Math.sin(now / 35)) : 0;
         const image = WinterLight.scenery(sp.img, o.wx, o.wy, sun);
-        const softened = WinterLight.softSprite(image, Math.hypot((x + image.width / 2 - focusX * VW) / VH, (y + image.height / 2) / VH - focusY));
+        const edge = Math.max(0, Math.min(1, (Math.hypot((x + image.width / 2 - focusX * VW) / VH, (y + image.height / 2) / VH - focusY) - .28) / .67));
+        const softened = WinterLight.softSprite(image, edge * edge * (3 - 2 * edge) * depth);
         if (behind.has(o)) vctx.globalAlpha = 0.45;
         const pad = softened ? 4 : 0;
         vctx.drawImage(softened || image, x + shk - pad, y - pad);
@@ -639,7 +648,7 @@
         const shake = (p.fl & (FL.stun | FL.slide)) ? Math.round(Math.sin(t * 43) * 2) : hurtK < 1 ? Math.round(Math.sin(now / 18) * 2 * (1 - hurtK)) : 0;
         const enemy = !p.me && !allyOf(p.id) && !isSpec;
         const dx0 = p.x - cx + shake, dy0 = p.y - cy;
-        if (p.fl & FL.slide) { vctx.save(); vctx.translate(Math.round(dx0), Math.round(dy0)); vctx.rotate((p.dir === 2 ? -1 : 1) * 0.9); vctx.translate(-Math.round(dx0), -Math.round(dy0)); }
+        if (p.fl & FL.slide) { vctx.save(); vctx.translate(Math.round(dx0), Math.round(dy0)); if (p.dir >= 2) vctx.rotate((p.dir === 2 ? 1 : -1) * .82); else { vctx.scale(1, p.dir === 0 ? .65 : .8); vctx.translate(0, p.dir === 0 ? -4 : 3); } vctx.translate(-Math.round(dx0), -Math.round(dy0)); }
         if (enemy && phase !== 'prepare') Art.drawOutlined(vctx, dx0, dy0, p.color, p.dir, a.f, p.color, alpha, outfits[p.id]);
         else Art.drawCharacter(vctx, dx0, dy0, p.color, p.dir, a.f, alpha, outfits[p.id]);
         if (hurtK < 1 && Math.floor(now / 70) % 2 === 0) Art.tintOver(vctx, dx0, dy0, p.color, p.dir, a.f, '#ff3b3b', 0.65 * (1 - hurtK), outfits[p.id]);
@@ -664,9 +673,11 @@
     // 눈덩이 + 맞은 효과
     if (G.boss) {
       const b = G.boss, x = Math.round(b.x - cx), y = Math.round(b.y - cy), santa = b.type === 'santa';
-      vctx.save(); vctx.translate(x, y); vctx.scale(1.8, 1.8);
-      Art.drawCharacter(vctx, 0, 0, santa ? '#df4149' : '#478538', 0, 0, 1, santa ? { hat: 2, coat: 2, scarf: 4 } : { hat: 3, coat: 1, scarf: 3 });
-      vctx.restore(); hpBar(x - 1, y - 45, b.hp / b.max, santa ? '#ff7b70' : '#9dde70');
+      Art.shadowBlob(vctx, x, y, 17, 5);
+      vctx.save(); vctx.translate(x, y); vctx.scale(b.dir < 0 ? -1 : 1, 1);
+      vctx.drawImage(BossArt.sprite(b.type, !!b.aim), -21, -42, 42, 42);
+      vctx.restore(); hpBar(x, y - 48, b.hp / b.max, santa ? '#ff7b70' : '#9dde70');
+      if (b.aim) keyHint(x, y - 58, '!');
     }
     drawBalls(cx, cy, now, t);
     drawFx(cx, cy, now);
@@ -698,7 +709,7 @@
     const home = myBase(), vault = st.me?.vault;
     if (home && vault && G.me && feetInHQ(home, G.me.x, G.me.y)) {
       const safe = w.objects.find(o => o.t === 'vault' && o.hq === home.id) || w.objects.find(o => o.t === 'vault' && o.x === home.x - 3 && o.y === home.y + WorldGen.HQ.inT);
-      if (safe) { const x = safe.x * T + 16 - cx, y = safe.y * T - cy; tags.push({ x, y: y - 16, name: `${vault.gold.toLocaleString()}G · 이자 +${vault.nextInterest.toLocaleString()}G`, small: true }); hpBar(x, y - 10, Math.min(1, vault.gold / vault.capacity), '#f9cd76'); }
+      if (safe) tags.push({ x: safe.x * T + 16 - cx, y: safe.y * T - cy - 15, name: `예금 ${vault.gold.toLocaleString()}G`, interest: `예상 이자 +${vault.nextInterest.toLocaleString()}G`, fill: Math.min(1, vault.gold / vault.capacity) });
     }
     ppl.forEach(p => {
       if (p.fl & FL.dead) return;
@@ -917,6 +928,15 @@
     ctx.font = `${fs}px "Galmuri11", "Galmuri9", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     for (const tg of tags) {
+      if (tg.interest) {
+        const x = Math.round(tg.x * Z), y = Math.round(tg.y * Z), w = Math.max(ctx.measureText(tg.interest).width + pad * 4, 112 * G.dpr), left = Math.round(x - w / 2);
+        ctx.fillStyle = '#142139'; ctx.fillRect(left, y - 2 * h, w, 2.5 * h);
+        ctx.fillStyle = '#ffdd8f'; ctx.fillText(tg.name, x, y - h * 1.4);
+        ctx.fillStyle = '#fff'; ctx.fillText(tg.interest, x, y - h * .46);
+        ctx.fillStyle = '#4e586a'; ctx.fillRect(left + pad, y + h * .12, w - pad * 2, h * .23);
+        ctx.fillStyle = '#ffd275'; ctx.fillRect(left + pad, y + h * .12, (w - pad * 2) * tg.fill, h * .23);
+        continue;
+      }
       if (tg.small) {   // 내 체력 숫자
         const sf = Math.round(9 * G.dpr);
         ctx.font = `${sf}px "Galmuri11", "Galmuri9", sans-serif`; ctx.textAlign = 'left';
@@ -1096,29 +1116,30 @@
     }
     vctx.globalAlpha = 1;
   }
-  function drawAim(cx, cy, t) {
+  function drawAim(cx, cy) {
     const a = currentAim(); if (!a) return;
     const c = G.world.combat || {}, ult = G.aimTouch ? G.aimTouch.ult : G.ultMode;
+    const strength = throwStrength(a), color = `rgb(${Math.round(12 + strength * 221)},${Math.round(9 + strength * 19)},${Math.round(10 + strength * 27)})`;
+    vctx.save(); vctx.setLineDash([3, 4]); vctx.strokeStyle = color; vctx.lineWidth = 1.6;
     if (G.aimTouch) {
       const { x, y } = worldOf(G.aimTouch.x, G.aimTouch.y), len = 13 + throwStrength(a) * 23;
-      const ox = x - cx, oy = y - cy, bend = 5 + throwStrength(a) * 6;
-      vctx.strokeStyle = ult ? '#e0afff' : '#273354'; vctx.lineWidth = 1.6;
-      vctx.beginPath(); vctx.moveTo(ox, oy); vctx.quadraticCurveTo(ox + a.dx * len * .55 - a.dy * bend, oy + a.dy * len * .55 + a.dx * bend, ox + a.dx * len, oy + a.dy * len); vctx.stroke();
+      const ox = x - cx, oy = y - cy;
+      vctx.beginPath(); vctx.moveTo(ox, oy); vctx.lineTo(ox + a.dx * len, oy + a.dy * len); vctx.stroke();
+      vctx.restore();
       return;
     }
     const max = c.range || 220;
     const len = ult ? Math.min(c.ultRange || 200, a.dist || c.ultRange || 200) : WinterMotion.throwProfile(throwStrength(a), Math.min(max, c.minRange || 48), max, 1).range;
     const x0 = G.me.x - cx, y0 = G.me.y - 9 - cy;
-    vctx.fillStyle = ult ? 'rgba(40,60,110,.85)' : 'rgba(20,14,30,.8)';
-    for (let d = 10 + (t * 30) % 8; d < len; d += 8) vctx.fillRect(Math.round(x0 + a.dx * d), Math.round(y0 + a.dy * d), 2, 2);
+    vctx.beginPath(); vctx.moveTo(x0 + a.dx * 10, y0 + a.dy * 10); vctx.lineTo(x0 + a.dx * len, y0 + a.dy * len); vctx.stroke(); vctx.restore();
     if (!ult) {   // 떨어질 자리 표시 + 힘 모으기 원
       const ex = Math.round(x0 + a.dx * len), ey = Math.round(y0 + a.dy * len);
-      vctx.strokeStyle = 'rgba(20,14,30,.85)'; vctx.lineWidth = 1; vctx.beginPath(); vctx.arc(ex, ey, 4, 0, 7); vctx.stroke();
+      vctx.strokeStyle = color; vctx.lineWidth = 1; vctx.beginPath(); vctx.arc(ex, ey, 4, 0, 7); vctx.stroke();
     }
     if (ult) { const ex = x0 + a.dx * len, ey = y0 + a.dy * len; vctx.globalAlpha = 0.7; vctx.drawImage(Art.ball('ult'), Math.round(ex - 6), Math.round(ey - 6)); vctx.globalAlpha = 1; vctx.strokeStyle = 'rgba(191,224,243,.9)'; vctx.lineWidth = 1; vctx.beginPath(); vctx.arc(Math.round(ex), Math.round(ey), 9, 0, 7); vctx.stroke(); }
   }
   // ---------------------------------------------------------- 7단계 손맛: 흔들림 · 타격 정지 · 눈 자국 · 눈가루 · 연속 처치
-  function kick(amp, ms) { const now = performance.now(); if (G.shake && now < G.shake.until && G.shake.amp * (G.shake.until - now) / G.shake.dur > amp) return; G.shake = { amp, dur: ms, until: now + ms }; }
+  function kick(amp, ms) { if (reduceMotion.matches) return; const now = performance.now(); if (G.shake && now < G.shake.until && G.shake.amp * (G.shake.until - now) / G.shake.dur > amp) return; G.shake = { amp, dur: ms, until: now + ms }; }
   function burst(x, y, n, col, power = 1, up = 1) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, sp = (20 + Math.random() * 50) * power;
@@ -1134,8 +1155,8 @@
       burst(f.x, f.y + 10, f.b === 'ult' ? 22 : 12, col, f.b === 'ult' ? 1.5 : 1, 1);
       G.marks.push({ x: f.x, y: f.y + 11, r: f.b === 'ult' ? 9 : 5, c: col, t0: rt, s: Math.random() * 99 });
       if (f.d) G.dmgPops.push({ x: f.x + (Math.random() * 8 - 4), y: f.y - 6, d: f.d, t0: rt, mine: f.by === meId, me: f.v === meId });
-      if (f.by === meId && f.v !== meId) kick(1.2, 105);
-      if (f.v === meId) kick(2.3, 160);
+      if (f.by === meId && f.v !== meId) kick(3.3, 210);
+      if (f.v === meId) kick(3.8, 220);
       G.fxLights.push([f.x, f.y, '#ffffff', 26]);
     } else if (f.k === 'splat') {
       burst(f.x, f.y, f.b === 'ult' ? 16 : 6, col, 0.7, 0.6);

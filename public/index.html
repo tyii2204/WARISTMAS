@@ -11,7 +11,7 @@
 <meta property="og:description" content="겨울 마을에서 친구들과 함께 즐기는 실시간 눈싸움 게임이에요.">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=winter10">
+<link rel="stylesheet" href="/css/style.css?v=winter11">
 </head>
 <body>
 <canvas id="bg" aria-hidden="true"></canvas>
@@ -27,6 +27,7 @@
       <div class="main-buttons">
         <button id="btn-start" class="btn btn-primary btn-xl">게임 시작</button>
         <button id="btn-login" class="btn btn-glass btn-xl">로그인</button>
+        <button class="btn btn-glass" id="btn-feedback" type="button">피드백/소감 보내기</button>
       </div>
       <div id="main-char" class="main-char glass">
         <canvas id="main-char-cv" width="48" height="44" role="img" aria-label="내 캐릭터 외형"></canvas>
@@ -50,7 +51,7 @@
       <header><h2 id="avatar-title">캐릭터 꾸미기</h2><button id="avatar-close" type="button" class="btn btn-icon" aria-label="닫기">×</button></header>
       <div class="avatar-editor">
         <div class="avatar-stage">
-          <canvas id="avatar-preview" width="92" height="96" role="img" aria-label="선택한 캐릭터 미리보기"></canvas>
+          <canvas id="avatar-preview" width="120" height="144" role="img" aria-label="선택한 캐릭터 미리보기"></canvas>
           <button id="avatar-turn" type="button" class="btn btn-glass">방향 돌리기</button>
         </div>
         <div class="avatar-fields">
@@ -73,7 +74,6 @@
       <h2>방 목록</h2>
       <div class="spacer"></div>
       <button id="btn-refresh" class="btn btn-glass">새로고침</button>
-      <button class="btn btn-glass" type="button" data-feedback>피드백/소감 보내기</button>
       <button id="btn-create" class="btn btn-primary">방 만들기</button>
     </header>
     <div id="room-list" class="room-list"></div>
@@ -91,7 +91,6 @@
       <span id="lobby-badges" class="badges"></span>
       <div class="spacer"></div>
       <span id="lobby-code" class="muted small"></span>
-      <button class="btn btn-glass" type="button" data-feedback>피드백/소감 보내기</button>
       <button class="sound-btn" type="button" aria-label="소리 설정" aria-haspopup="dialog" title="소리 (음소거·볼륨)"><span class="snd-ico" aria-hidden="true">♪</span></button>
     </header>
     <div class="lobby-body">
@@ -167,7 +166,7 @@
       <button id="btn-ult" class="act-btn ult-btn hidden" aria-label="궁극기" title="궁극기 큰 눈덩이 (Q · 오른쪽 클릭) — 우리 눈사람 회복, 적 피해+기절"><span class="bag-ring" id="ult-ring"></span><span class="ult-ico">❄</span><span class="ult-pct" id="ult-pct">0%</span><kbd>Q</kbd></button>
       <button id="btn-throw" class="act-btn act-main throw-btn hidden" aria-label="던지기"><span class="bag-ring" id="throw-ring"></span><span class="bag-ico" id="throw-ico"></span><span class="act-lbl">던지기</span><kbd>F</kbd></button>
       <button id="btn-act" class="act-btn act-main hidden"><span class="act-lbl" id="act-label">파기</span><kbd>E</kbd></button>
-      <button id="btn-tackle" class="act-btn tackle-btn hidden" aria-label="태클" title="슬라이딩 태클 (스페이스)"><span class="act-ico" aria-hidden="true">💨</span><span class="act-lbl">태클</span><kbd>␣</kbd></button>
+      <button id="btn-tackle" class="act-btn tackle-btn hidden" aria-label="태클" title="슬라이딩 태클 (스페이스)"><span class="act-ico" aria-hidden="true">💨</span><span class="act-lbl">태클</span><kbd>␣</kbd><span id="tackle-time" aria-hidden="true"></span></button>
       <button id="btn-trap" class="act-btn trap-btn hidden" aria-label="덫 깔기" title="덫 깔기 (T)"><span class="trap-ico" id="trap-ico"></span><span class="act-cnt" id="trap-cnt">0</span><kbd>T</kbd></button>
     </div>
     <aside id="panel-bag" class="side-panel glass hidden" aria-label="가방">
@@ -313,9 +312,9 @@
 
 <!-- ============ 모달: 상점 (본부 안 / 정문 앞에서만) ============ -->
 <div id="modal-shop" class="modal hidden">
-  <div class="modal-card glass shop-card">
+  <div class="modal-card glass shop-card" role="dialog" aria-modal="true" aria-labelledby="shop-title">
     <div class="shop-head">
-      <h3>본부 상점</h3>
+      <h3 id="shop-title">본부 상점</h3>
       <div class="shop-gold"><i class="coin-ico"></i><b id="shop-gold">0</b>G</div>
       <button id="shop-sellall" type="button" class="btn btn-primary">전부 팔기 <kbd>␣</kbd></button>
     </div>
@@ -330,7 +329,7 @@
       <button class="tab" data-stab="vault">금고</button>
     </div>
     <div id="shop-body" class="shop-body"></div>
-    <button class="modal-close" data-close>✕</button>
+    <button class="modal-close" data-close aria-label="상점 닫기">✕</button>
   </div>
 </div>
 
@@ -352,11 +351,12 @@
 <script src="/js/art-core.js"></script>
 <script src="/js/avatar.js?v=winter10"></script>
 <script src="/js/art.js?v=winter10"></script>
+<script src="/js/boss-art.js?v=winter11"></script>
 <script src="/js/art-world.js?v=winter9"></script>
-<script src="/js/winter-light.js?v=winter10"></script>
+<script src="/js/winter-light.js?v=winter11"></script>
 <script src="/js/scene.js?v=winter9"></script>
 <script src="/js/audio.js"></script>
-<script src="/js/game.js?v=winter10"></script>
-<script src="/js/app.js?v=winter10"></script>
+<script src="/js/game.js?v=winter11"></script>
+<script src="/js/app.js?v=winter11"></script>
 </body>
 </html>
