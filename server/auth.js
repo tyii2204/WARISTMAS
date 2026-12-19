@@ -12,7 +12,7 @@ const { db } = require('./db');
 
 const USERNAME_RE = /^[가-힣A-Za-z0-9_]{2,12}$/;
 
-function publicUser(u) { return u ? { id: u.id, username: u.username, isAdmin: !!u.is_admin } : null; }
+function publicUser(u) { return u ? { id: u.id, username: u.username, isAdmin: !!u.is_admin, ...require('./profile').get(u.id) } : null; }
 
 function createSession(userId) {
   const token = crypto.randomBytes(24).toString('hex');

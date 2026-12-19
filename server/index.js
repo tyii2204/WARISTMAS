@@ -47,6 +47,11 @@ app.get('/api/me', (req, res) => {
   const user = auth.userFromToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
   res.json(user ? { ok: true, user } : { ok: false });
 });
+app.post('/api/profile', (req, res) => {
+  const user = auth.userFromToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+  if (!user) return res.status(401).json({ ok: false, error: '로그인 뒤에 저장할 수 있어요' });
+  res.json(require('./profile').save(user.id, req.body));
+});
 app.post('/api/feedback', (req, res) => {
   const user = auth.userFromToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
   if (!user) return res.status(401).json({ ok: false, error: '로그인한 뒤 다시 보내 주세요' });
@@ -61,8 +66,8 @@ app.post('/api/feedback', (req, res) => {
 // 게임 화면이 쓸 공개 수치 (등급 색 등) - 2단계 이후 사용
 app.get('/api/public-config', (req, res) => {
   const v = config.getValues();
-  res.json({ ok: true, teams: rooms.TEAMS, hats: rooms.SOLO_HATS, grades: v.tables.grades, items: v.tables.items, junk: v.tables.junk, shovels: v.tables.shovels, upgrades: v.tables.upgrades, coinflip: v.coinflip, upgradeMultiplier: v.combat.upgradeMultiplier,
-    phase: { gatherSec: v.phase.gatherSec, battleSec: v.phase.battleSec },
+  res.json({ ok: true, cosmetics: v.cosmetics, teams: rooms.TEAMS, hats: rooms.SOLO_HATS, grades: v.tables.grades, items: v.tables.items, junk: v.tables.junk, shovels: v.tables.shovels, upgrades: v.tables.upgrades, coinflip: v.coinflip, upgradeMultiplier: v.combat.upgradeMultiplier,
+    phase: { gatherSec: v.phase.gatherSec, battleSec: v.phase.battleSec, prepareSec: v.phase.prepareSec },
     audio: { sfx: Number(v.audio.sfxEnabled) !== 0, bgm: Number(v.audio.bgmEnabled) !== 0, volume: Number(v.audio.defaultVolume) } });
 });
 
@@ -115,6 +120,7 @@ io.on('connection', (socket) => {
 
   on('rooms:list', () => ({ ok: true, rooms: rooms.listRooms() }));
   on('room:create', (p) => rooms.createRoom(user, p));
+  on('room:tutorial', (p) => rooms.startTutorial(user, p.outfit));
   on('room:join', (p) => rooms.joinRoom(user, String(p.roomId), p.outfit));
   on('room:spectate', (p) => rooms.spectate(user, String(p.roomId)));
   on('room:leave', () => rooms.leave(user));
@@ -134,6 +140,7 @@ io.on('connection', (socket) => {
   on('admin:skipPhase', () => rooms.adminSkipPhase(user));
   on('admin:game', (p) => rooms.adminGame(auth.userFromToken(socket.handshake.auth.token), p));
   on('room:next', () => rooms.hostNext(user));
+  on('room:remind', () => rooms.remind(user));
   on('chat', (p) => rooms.chat(user, p.text));
   // 3단계: 파기 / 상점 / 뽑기 / 금고 — { name, ...payload }
   on('game:act', (p) => rooms.gameAction(user, String(p.name || ''), p));

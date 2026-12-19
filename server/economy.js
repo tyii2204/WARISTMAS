@@ -95,8 +95,8 @@ function addToBag(inv, drop) {
   return true;
 }
 
-/** 팔 때 한 개 값 (판매가 범위가 있는 이상한 아이템은 팔 때마다 정함) */
-function unitPrice(cfg, e, roll) {
+/** Expected and actual sale prices use the same integer amount. */
+function unitPrice(cfg, e) {
   if (e.kind === 'item') {
     const it = (cfg.tables.items || []).find(r => r.id === e.id);
     return Math.round((it ? Number(it.basePrice) : 0) * (Number(gradeOf(cfg, e.grade).priceMult) || 1));
@@ -104,17 +104,14 @@ function unitPrice(cfg, e, roll) {
   const j = (cfg.tables.junk || []).find(r => r.id === e.id);
   if (!j) return 0;
   const lo = Number(j.price) || 0, hi = Number(j.priceMax) || 0;
-  if (hi > lo) return roll ? Math.round(lo + rand() * (hi - lo)) : null;   // null = 팔아 봐야 앎
-  return lo;
+  return Math.round(hi > lo ? (lo + hi) / 2 : lo);
 }
 /** 가방 물건을 다 팔면 약 얼마 (값이 정해지지 않은 물건은 가운데 값) */
 function bagValue(cfg, inv) {
   let t = 0;
   for (const e of inv.bag) {
     if (junkEffect(cfg, e.id) === 'coupon') continue;
-    let u = unitPrice(cfg, e, false);
-    if (u == null) { const j = (cfg.tables.junk || []).find(r => r.id === e.id) || {}; u = ((Number(j.price) || 0) + (Number(j.priceMax) || 0)) / 2; }
-    t += u * e.n;
+    t += unitPrice(cfg, e) * e.n;
   }
   return Math.round(t);
 }
@@ -156,7 +153,10 @@ function buyUpgrade(room, uid, p) {
   return ok({ msg: `${GROWTH[id]} ${lv + 1 === MAX_LV ? '엔젤 달성!' : `${lv + 1}단계`}` });
 }
 function powerOf(cfg, inv) { return 1 + bonus(cfg, inv, 'throw') / 100; }
-function buyCount(inv, p, price) { return Math.max(0, Math.min(1000, Math.floor(Number(p.n) || 1), price > 0 ? Math.floor(inv.gold / price) : 1000)); }
+function buyCount(inv, p, price) {
+  const n = Math.max(0, Math.min(1000, Math.floor(Number(p.n) || 1))), max = price > 0 ? Math.floor(inv.gold / price) : 1000;
+  return p.exact && n > max ? 0 : Math.max(0, Math.min(n, max));
+}
 
 /** 눈덩이 사기: 한 번에 표의 '개수'만큼 들어옴 */
 function buyAmmo(room, uid, p) {
@@ -249,6 +249,22 @@ function vaultOf(room, id) {
 }
 function vaultLog(v, text) { v.log.unshift({ at: Date.now(), text }); if (v.log.length > 12) v.log.length = 12; }
 
+function buyFromVault(room, uid, payload, buy) {
+  const inv = invOf(room, uid), v = vaultOf(room, vaultIdOf(room, uid));
+  const pocket = inv.gold, available = Math.max(0, v.gold - v.pending);
+  let result, cost = 0;
+  inv.gold = available;
+  try {
+    result = buy(room, uid, { ...payload, exact: true });
+    if (result.ok) cost = available - inv.gold;
+  } finally { inv.gold = pocket; }
+  if (result.ok && cost > 0) {
+    v.gold -= cost;
+    vaultLog(v, `${room.players.get(uid).username} 님 금고 구매 −${cost}G`);
+  }
+  return result;
+}
+
 function deposit(room, uid, p) {
   const inv = invOf(room, uid), pl = room.players.get(uid);
   const amt = p.all ? inv.gold : Math.min(inv.gold, Math.floor(Number(p.amount) || 0));
@@ -317,7 +333,7 @@ function carryOver(room) {
     if (!Number(c.upgrade)) for (const id of ['move', 'hp', 'carry', 'throw', 'bag']) delete inv.growth[id];
     if (!Number(c.shovel)) for (const id of ['luck', 'speed', 'drop']) delete inv.growth[id];
     if (!Number(c.bag)) inv.bag = [];
-    if (!Number(c.ammo)) { inv.ammo = {}; inv.traps = {}; }
+    if (!Number(c.ammo)) { inv.ammo = { basic: inv.ammo.basic || 0 }; inv.traps = {}; }
     inv.flip = null;
   }
   if (!Number(c.vault)) g.vaults = {};
@@ -362,7 +378,7 @@ function applyInterest(room) {
     const add = Math.floor(v.gold * pct / 100); if (add <= 0) continue;
     v.gold += add; vaultLog(v, `이자 ${pct}% +${add}G`); out[id] = add;
     const us = [...room.players.keys()].filter(u => vaultIdOf(room, u) === id);
-    us.forEach(u => addStat(room, u, 'interest', Math.round(add / us.length)));
+    us.forEach((u, i) => addStat(room, u, 'interest', Math.floor(add / us.length) + (i < add % us.length ? 1 : 0)));
   }
   return out;
 }
@@ -389,6 +405,6 @@ function meView(room, uid) {
 
 module.exports = {
   rollDrop, newInv, bagCount, bagCap, invOf, digSecOf, luckOf, addToBag, gradeOf, powerOf, unitPrice, bagWeight, weightTier, speedOfBag, bagValue, trapRows, vaultIdOf,
-  credit, sell, buyUpgrade, buyAmmo, buyTrap, loseUnsold, autoDeposit, applyInterest, flipStart, flipGuess, flipCash, settleFlips, deposit, withdraw, meView, GROWTH, level, bonus, peak, vaultView, interestPct, vaultOpenSeconds,
+  credit, sell, buyUpgrade, buyAmmo, buyTrap, buyFromVault, loseUnsold, autoDeposit, applyInterest, flipStart, flipGuess, flipCash, settleFlips, deposit, withdraw, meView, GROWTH, level, bonus, peak, vaultView, interestPct, vaultOpenSeconds,
   addStat, statOf, payShare, carryOver, vaultOf, vaultLog, blankStat
 };

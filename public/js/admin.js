@@ -40,6 +40,7 @@
   });
 
   async function start() {
+    if (!token) { $('#admin-login').classList.remove('hidden'); $('#admin-app').classList.add('hidden'); return; }
     const me = await api('/admin/me');
     if (!me.ok) { $('#admin-login').classList.remove('hidden'); $('#admin-app').classList.add('hidden'); if (token) $('#lg-err').textContent = me.error || ''; return; }
     $('#admin-login').classList.add('hidden'); $('#admin-app').classList.remove('hidden');
@@ -83,7 +84,7 @@
 
   function renderSettings() {
     $('#settings-grid').innerHTML = Object.entries(draft.settings).map(([sk, sec]) => `
-      <div class="set-card glass"><h4>${esc(sec.label)}</h4>
+      <div class="set-card glass"><h4>${esc(sec.label)}</h4>${sk === 'layout' ? '<div id="layout-editor"></div>' : ''}
         ${Object.entries(sec.items).map(([ik, it]) => `
           <div class="set-row">
             <label for="s-${sk}-${ik}">${esc(it.label)} ${it.type === 'text' ? '' : `<span class="range">(${it.min}~${it.max}${it.unit ? ' ' + esc(it.unit) : ''})</span>`}</label>
@@ -99,6 +100,28 @@
       inp.classList.toggle('changed', v !== saved.settings[inp.dataset.sk].items[inp.dataset.ik].value);
       updateSavebar();
     }));
+    renderLayoutEditor();
+  }
+
+  function renderLayoutEditor() {
+    const editor = $('#layout-editor'); if (!editor) return;
+    const pieces = { team: ['팀원', 2, 4], snow: ['눈사람', 50, 14], feed: ['킬로그', 98, 29], notice: ['전투 알림', 50, 35], damage: ['눈사람 피해', 50, 73], chat: ['채팅', 2, 95], toolbar: ['도구', 50, 98], action: ['행동', 98, 98] };
+    editor.innerHTML = `<div class="layout-controls"><label>화면 <select id="layout-device"><option value="desktop">데스크톱</option><option value="touch">터치</option></select></label><label>옮길 항목 <select id="layout-piece">${Object.entries(pieces).map(([k, [name]]) => `<option value="${k}">${name}</option>`).join('')}</select></label><button type="button" id="layout-reset">이 화면 기본값</button></div><p>항목을 고른 다음 그림에서 위치를 눌러요. 키보드로는 아래의 위치 숫자를 바꿀 수 있어요.</p><div class="layout-map" id="layout-map" aria-hidden="true"></div>`;
+    const mode = $('#layout-device'), selected = $('#layout-piece'), map = $('#layout-map');
+    const input = (key, axis) => $(`#s-layout-${mode.value}_${key}${axis}`);
+    const set = (key, axis, n) => { const el = input(key, axis); el.value = n; el.dispatchEvent(new Event('input')); };
+    const draw = () => { map.innerHTML = Object.entries(pieces).map(([key, [name, dx, dy]]) => {
+      if (mode.value === 'touch') { if (key === 'chat') [dx, dy] = [50, 77]; else if (key === 'team') dy = 14; }
+      let x = Number(input(key, 'X').value), y = Number(input(key, 'Y').value);
+      if (!Number.isFinite(x) || x < 0) x = dx; if (!Number.isFinite(y) || y < 0) y = dy;
+      x = Math.min(100, x); y = Math.min(100, y);
+      return `<span class="${selected.value === key ? 'selected' : ''}" style="left:${x}%;top:${y}%;translate:-${x}% -${y}%">${name}</span>`;
+    }).join(''); };
+    map.addEventListener('click', e => { const r = map.getBoundingClientRect(); set(selected.value, 'X', Math.round((e.clientX - r.left) / r.width * 100)); set(selected.value, 'Y', Math.round((e.clientY - r.top) / r.height * 100)); draw(); });
+    $('#layout-reset').addEventListener('click', () => { for (const key of Object.keys(pieces)) for (const axis of ['X', 'Y']) set(key, axis, -1); draw(); });
+    [mode, selected].forEach(el => el.addEventListener('change', draw));
+    $$('[data-sk="layout"]').forEach(el => el.addEventListener('input', draw));
+    draw();
   }
 
   // ---------------------------------------------------------- 아이템 표

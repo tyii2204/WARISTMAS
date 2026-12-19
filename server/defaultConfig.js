@@ -13,9 +13,30 @@
  */
 
 const S = (label, value, min, max, step = 1, unit = '', desc = '') => ({ label, value, min, max, step, unit, desc });
+const Avatar = require('../public/js/avatar');
+const text = (label, value) => ({ label, value, type: 'text' });
+const guide = [
+  ['dig', '눈더미 옆에서 E 키 또는 파기 버튼으로 선물을 캐요.'], ['bag', '도구 막대 오른쪽의 가방을 열어 선물 가격을 확인해요.'],
+  ['board', '왼쪽 위 팀원 상태바를 눌러 상황판을 열어요.'], ['sell', '노란 상점 버튼을 눌러 방금 캔 선물을 팔아요.'],
+  ['buy', '상점의 눈덩이 탭에서 눈덩이를 구매해요.'], ['upgrade', '상점의 강화 탭에서 원하는 능력치를 한 번 강화해요.'],
+  ['deposit', '금고 탭에서 골드를 넣어 봐요. 다음 라운드에 받을 이자도 확인할 수 있어요.'], ['interest', '금고에 이자가 붙었어요! 상점을 닫고 전투 시작을 눌러요.'],
+  ['attack', '연습 눈사람을 겨냥해 눈덩이를 던져요. 터치는 오른쪽 조준 막대를 밀었다 떼요.'],
+  ['loot', '연습 본부의 금고에서 금액을 보고 금고 털기를 눌러요.'], ['carry', '오른쪽 미니맵으로 내 본부를 찾아요. 본부 문을 지나 안으로 들어가면 골드를 받아요.'],
+  ['done', '연습을 마쳤어요! 실제 경기에서 친구들과 만나 보세요.']
+];
+const layout = Object.fromEntries(['desktop', 'touch'].flatMap(device => Object.entries({ team: '팀원', snow: '눈사람 체력', feed: '킬로그', notice: '전투 알림', damage: '눈사람 피해', chat: '채팅', toolbar: '도구', action: '행동' }).flatMap(([id, label]) => ['X', 'Y'].map(axis => [`${device}_${id}${axis}`, S(`${device === 'touch' ? '터치' : '데스크톱'} · ${label} ${axis}`, -1, -1, 100, 1, '%', '-1은 기본 위치. 0~100은 화면에서의 위치.')]))));
+const looks = Object.fromEntries(Object.entries(Avatar.options).flatMap(([group, names]) => names.slice(1).map((name, j) => [`${group}${j + 1}Level`, S(`${name} · 해금 레벨`, Avatar.unlock(null, group, j + 1), 1, 100)])));
+for (const [i, [name, color, level]] of Avatar.titles.entries()) if (i) {
+  looks[`title${i}Name`] = text(`칭호 ${i} · 이름`, name);
+  looks[`title${i}Color`] = text(`칭호 ${i} · 색 (#RRGGBB 또는 rainbow)`, color);
+  looks[`title${i}Level`] = S(`칭호 ${i} · 해금 레벨`, level, 1, 100);
+}
 
 module.exports = {
   settings: {
+    cosmetics: { label: '치장품 · 칭호', items: looks },
+    tutorial: { label: '튜토리얼 안내', items: Object.fromEntries(guide.map(([key, value], i) => [key, text(`${i + 1}. ${value.split(' ').slice(0, 3).join(' ')}`, value)])) },
+    layout: { label: '경기 화면 배치', items: layout },
     room: {
       label: '방 / 인원',
       items: {
@@ -39,6 +60,7 @@ module.exports = {
       items: {
         gatherSec: S('채집 단계 시간', 180, 30, 900, 10, '초'),
         battleSec: S('전투 단계 시간', 150, 30, 900, 10, '초'),
+        prepareSec: S('기본 준비 시간', 60, 10, 600, 5, '초'),
         warning: { label: '종료 15초 전 안내', value: '시간이 얼마 남지 않았어요!', type: 'text' },
         battleIntro: { label: '전투 시작 안내', value: '상대 눈사람을 녹여라!', type: 'text' },
         resultAutoSec: S('결과 화면 자동 진행 시간', 60, 5, 600, 5, '초', '방장이 다음 라운드를 누르지 않으면 이 시간 뒤 자동으로 넘어감'),
@@ -80,7 +102,12 @@ module.exports = {
         tackleSlideSec: S('태클 미끄러지는 시간', 0.55, 0.1, 2, 0.05, '초'),
         tackleCooldownSec: S('태클 쿨타임', 4, 0, 30, 0.5, '초'),
         tackleDropPct: S('태클로 떨어지는 가방 수량', 10, 0, 100, 1, '%', '확률이 아닌 수량 비율. 0%가 아니면 최소 1개.'),
-        downedSec: S('빈사 상태 지속', 4, 0.5, 30, 0.5, '초', '태클·얼음 덫에 맞으면 못 움직이고 못 팜'),
+        downedSec: S('태클 기절 시간', 4, 0, 30, 0.5, '초'),
+        tackleGatherDamage: S('채집 태클 피해 켜기', 1, 0, 1),
+        tackleBattleDamage: S('전투 태클 피해 켜기', 1, 0, 1),
+        tackleDamage: S('태클 피해량', 12, 0, 100, 1, 'HP'),
+        extraChance: S('추가 드롭 기본 확률', 0, 0, 100, 1, '%', '삽 강화 확률을 더해 최대 100%'),
+        extraCount: S('발동 시 추가 드롭 수', 1, 0, 12, 1, '개'),
         trapMaxPerPlayer: S('1인당 덫 설치 최대', 3, 0, 20, 1, '개'),
         trapDurationSec: S('덫 유지 시간', 90, 5, 600, 5, '초'),
         trapRadiusPx: S('덫 밟는 판정 크기', 9, 3, 30, 1, 'px')
@@ -98,6 +125,7 @@ module.exports = {
       }
     },
     visuals: { label: '경기 화면', items: {
+      cashStepMs: S('캐시아웃 재생 간격', 66, 28, 260, 1, 'ms'),
       depth: S('배경 피사계 심도', 10, 0, 100, 1, '%'), frost: S('가장자리 성에', 68, 0, 100, 1, '%'), blue: S('동결 파란빛', 22, 0, 100, 1, '%'),
       lowThreshold: S('저체력 기준 (미만)', 10, 0, 100, 1, '%'), red: S('저체력 붉은빛', 42, 0, 100, 1, '%'), dim: S('저체력 어두움', 22, 0, 100, 1, '%'), dead: S('사망 어두움', 58, 0, 100, 1, '%')
     } },
@@ -369,7 +397,7 @@ module.exports = {
         { key: 'desc', label: '설명', type: 'text' }
       ],
       rows: [
-        { id: 'basic', name: '기본 눈덩이', damage: 10, speed: 260, cooldown: 0.45, price: 60, ammo: 10, effectValue: 0, effectSec: 0, sound: 'crunch', desc: '시작과 부활 때 30개를 보급해요.' },
+        { id: 'basic', name: '기본 눈덩이', damage: 10, speed: 260, cooldown: 0.45, price: 60, ammo: 10, effectValue: 0, effectSec: 0, sound: 'crunch', desc: '경기 첫 전투에 30개를 보급해요. 부활해도 남은 수량은 그대로예요.' },
         { id: 'stone', name: '돌멩이 눈덩이', damage: 18, speed: 240, cooldown: 0.7, price: 95, ammo: 10, effectValue: 0, effectSec: 0, sound: 'thud', desc: '단단하고 아프다.' },
         { id: 'ice', name: '서리 눈덩이', damage: 12, speed: 280, cooldown: 0.6, price: 120, ammo: 10, effectValue: 40, effectSec: 2, sound: 'ice', desc: '맞으면 효과량% 감속.' },
         { id: 'firework', name: '폭죽 눈덩이', damage: 14, speed: 230, cooldown: 0.9, price: 180, ammo: 6, effectValue: 40, effectSec: 0, sound: 'pop', desc: '터지며 반경 효과량px 범위 피해.' },

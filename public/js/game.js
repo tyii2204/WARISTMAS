@@ -56,11 +56,13 @@
     socket.on('game:piles', (list) => applyPiles(list));
     socket.on('game:dug', (d) => {
       G.dig = null;
-      if (d.ammo != null) { if (d.ammo) { selectBall('basic', true); G.hooks.onMsg?.(`기본 눈덩이 ${d.ammo}개를 보충했어요`); Sfx.play('dug'); } return; }
-      if (G.me) G.pops.push({ x: G.me.x, y: G.me.y - 30, t0: performance.now(), drop: d.drop });
-      if (G.hooks.onDug) G.hooks.onDug(d.drop);
+      if (d.ammo != null) { if (d.ammo) { G.hooks.onMsg?.(`기본 눈덩이 ${d.ammo}개를 보충했어요`); Sfx.play('dug'); } return; }
+      if (G.me && (d.count || d.drop.kind === 'empty')) G.pops.push({ x: G.me.x, y: G.me.y - 30, t0: performance.now(), drop: d.drop, count: d.count });
+      if (G.hooks.onDug) G.hooks.onDug(d.drop, d.count);
     });
     socket.on('game:digCancel', (d) => { G.dig = null; if (d && d.why && G.hooks.onMsg) G.hooks.onMsg(d.why); });
+    socket.on('game:remind', name => G.hooks.onMsg?.(`${name} 님이 준비완료를 기다려요!`));
+    socket.on('game:emote', ({ uid, emoji }) => { (G.emotes ||= {})[uid] = { emoji, until: performance.now() + 2200 }; });
   }
 
   function applyPiles(list) {
@@ -101,8 +103,14 @@
     const rt = performance.now();
     G.balls = (s.b || []).map(([id, x, y, type, dx, dy, sp, left, owner, rage]) => ({ id, x, y, type, dx, dy, sp, left, owner, rage, t0: rt }));
     G.bm = s.me || null; G.boss = s.boss || null; G.dummies = s.dummies || []; G.dummyLocked = s.tb || s.lw;
+    G.vaultLooks = s.vaultLooks;
     if ((G.charge || G.aimTouch || G.mouseDown) && (G.bm?.frozen || G.bm?.dead || G.bm?.elim)) { G.charge = G.aimTouch = null; G.mouseDown = false; aimShow(null); }
-    G.loots = (s.lt || []).map(([id, x, y, done]) => ({ id, x, y, done: !!done }));
+    G.loots = (s.lt || []).map(([id, x, y, done, amount]) => ({ id, x, y, done: !!done, amount }));
+    if (G.bm?.ammo && !(G.bm.ammo[G.ballSel] > 0)) {
+      const rank = ['basic', 'stone', 'ice', 'firework', 'magma', 'frost'];
+      const best = (G.world?.snowballs || []).filter(b => G.bm.ammo[b.id] > 0).sort((a, b) => rank.indexOf(b.id) - rank.indexOf(a.id) || b.price - a.price)[0];
+      if (best) selectBall(best.id, true);
+    }
     const near = (f) => !G.me || f.x == null || Math.hypot(f.x - G.me.x, f.y - G.me.y) < 260;
     (s.fx || []).forEach(f => {
       f.t0 = rt;
@@ -445,7 +453,7 @@
     if (phase === 'battle' && !meBlocked()) { const l = nearestLoot(); if (l) return { kind: 'loot', label: '금고 털기', loot: l }; }
     if (phase === 'gather') { const p = nearestPile(); if (p) return { kind: 'dig', label: '파기', pile: p }; }
     if (phase === 'battle' && !meBlocked() && !G.meDown && insideHQ()) return { kind: 'shop', label: '보급 상점' };
-    if (phase === 'battle' && G.bm && !meBlocked() && !G.meDown && !G.bm.ammo?.basic && !WorldGen.inWater(G.world, G.me.x, G.me.y)) return { kind: 'ammoDig', label: '눈 파기' };
+    if (phase === 'battle' && G.bm && !meBlocked() && !G.meDown && !WorldGen.inWater(G.world, G.me.x, G.me.y)) return { kind: G.bm.ammo?.basic ? 'ammoFull' : 'ammoDig', label: '눈 파기' };
     const shopOk = phase === 'prepare' || (phase === 'gather' && G.world.openInGather);
     if (G.my && G.my.down) return null;
     if (shopOk && inShopZone()) return { kind: 'shop', label: '상점' };
@@ -521,8 +529,8 @@
     });
   }
   function toggleBigMap() { const b = document.getElementById('hud-minimap'); b.classList.toggle('big'); }
-  // 지도를 누르면 팀 상황판 (M 키는 큰 지도)
-  const mmBox = document.getElementById('hud-minimap'); if (mmBox) mmBox.addEventListener('click', () => { if (G.hooks.onBoard) G.hooks.onBoard(); else toggleBigMap(); });
+  // 미니맵과 M 키는 큰 지도, 팀 상황판은 왼쪽 팀원 상태바.
+  const mmBox = document.getElementById('hud-minimap'); if (mmBox) mmBox.addEventListener('click', toggleBigMap);
 
   function cycleFollow() {
     const st = G.getState(); if (st.role !== 'spectator') return;
@@ -535,7 +543,7 @@
     return (snap?.p || []).map(p => {
       const track = G.tracks.get(p[0]);
       const pos = track ? WinterMotion.remoteAt(track, now, blocked) : { x: p[1], y: p[2] };
-      return { id: p[0], ...pos, dir: p[3], moving: !!p[4], bush: !!p[5], dig: !!p[6], lv: p[7] || 1, sg: p[8] || 4, fl: p[9] || 0, hp: p[10] ?? 100, hpValue: p[13], bagValue: p[14], cargo: p[16] };
+      return { id: p[0], ...pos, dir: p[3], moving: !!p[4], bush: !!p[5], dig: !!p[6], lv: p[7] || 1, sg: p[8] || 4, fl: p[9] || 0, hp: p[10] ?? 100, hpValue: p[13], bagValue: p[14], cargo: p[16], angels: p[17] || 0 };
     });
   }
 
@@ -585,8 +593,8 @@
 
     const people = visiblePlayers(now, lastSnap);
     if (phase === 'battle') { const mine = G.snaps.length && G.snaps[G.snaps.length - 1].p.find(q => q[0] === meId); G.meStun = !!(mine && (mine[9] & (FL.stun | FL.freeze))); } else G.meStun = false;
-    const nameOf = {}, outfits = {};
-    (st.room ? st.room.players : []).forEach(p => { nameOf[p.userId] = p.username; outfits[p.userId] = p.outfit; });
+    const nameOf = {}, outfits = {}, titles = {};
+    (st.room ? st.room.players : []).forEach(p => { nameOf[p.userId] = p.username; outfits[p.userId] = p.outfit; titles[p.userId] = p.title; });
     people.forEach(p => { if (p.id === meId && G.me) Object.assign(p, { x: G.me.x, y: G.me.y, dir: G.me.dir, moving: G.me.moving && !(p.fl & (FL.dead | FL.stun)), me: true, dig: !!G.dig }); p.color = G.colors[p.id] || '#ccc'; p.name = nameOf[p.id] || '?'; });
     if (!isSpec && G.me && !people.some(p => p.me)) people.push({ id: meId, x: G.me.x, y: G.me.y, dir: G.me.dir, moving: G.me.moving, me: true, color: G.colors[meId] || '#ccc', name: nameOf[meId] });
 
@@ -613,6 +621,7 @@
     for (let r = r0; r <= r1; r++) for (const o of G.rows[r]) {
       if (o.wx < cx - 130 || o.wx > cx + VW + 130) continue;
       if (o.t === 'snowman') o.melt = 1 - (G.snowmen[o.team] ?? smMax()) / smMax();
+      if (o.t === 'vault') o.level = G.vaultLooks?.[o.hq] || 1;
       const foot = o.t === 'tree' || o.t === 'fenceH' ? 9 : (o.t === 'cabin' || o.t === 'bigtree') ? 32 : T;
       draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o, sp: Art.objectSprite(o, t) });
     }
@@ -736,7 +745,10 @@
         if (hurtK < .65) Art.tintOver(vctx, dx0, dy0, p.color, p.dir, a.f, '#e8f6ff', .72 * (1 - hurtK / .65), outfits[p.id]);
         if (recoil) vctx.restore();
         if (p.fl & FL.slide) vctx.restore();
-        if (up.angel && !p.bush) Art.angelRing(vctx, p.x - cx, Math.round(p.y - cy - 36), t);
+        if (up.angel && !p.bush) {
+          Art.angelRing(vctx, p.x - cx, Math.round(p.y - cy - 36), t);
+          for (let j = 0; j < p.angels * 3; j++) { const a = t * (1 + j % 2) + j * 2.39, r = 7 + j % 6; vctx.fillStyle = `hsl(${(j * 61 + t * 72) % 360} 100% 74%)`; vctx.fillRect(Math.round(dx0 + Math.cos(a) * r), Math.round(dy0 - 12 + Math.sin(a) * (5 + j % 7)), 2, 2); }
+        }
         statusFx(p, cx, cy, t);
         if (p.bush) bushOverlay(p.x - cx, p.y - cy);
         if (p.dig) digSwing(p, cx, cy, t);
@@ -800,18 +812,24 @@
       const safe = w.objects.find(o => o.t === 'vault' && o.hq === home.id) || w.objects.find(o => o.t === 'vault' && o.x === home.x - 3 && o.y === home.y + WorldGen.HQ.inT);
       if (safe) tags.push({ x: safe.x * T + 16 - cx, y: safe.y * T - cy - 15, name: `예금 ${vault.gold.toLocaleString()}G`, interest: `예상 이자 +${vault.nextInterest.toLocaleString()}G`, fill: Math.min(1, vault.gold / vault.capacity) });
     }
+    const nearVault = phase === 'battle' && !isSpec && nearestLoot();
+    if (nearVault) tags.push({ x: nearVault.x - cx, y: nearVault.y - cy - 31, name: `털 수 있는 금액 ${(nearVault.amount || 0).toLocaleString()}G`, color: '#ffce5c', ink: '#ffdf8f' });
     ppl.forEach(p => {
       if (p.fl & FL.dead) return;
       const x = Math.round(p.x - cx), y = Math.round(p.y - cy - 30);
-      if (phase === 'battle') { playerHp(x, y + 3, p.hp / 100, p.color); tags.push({ x: x + 14, y: y + 4, name: String(Math.max(0, p.hpValue ?? Math.round((p.hp ?? 100) / 100 * (G.world.combat?.hp || 100)))), color: '#ffffff', small: true }); }
-      if (!p.me && !allyOf(p.id) && !isSpec && ['battle', 'gather'].includes(phase)) tags.push({ x, y: y - 10, name: `약 ${(p.bagValue || 0).toLocaleString()}G`, small: true });
-      if (p.cargo) tags.push({ x, y: y - 19, name: '금고 운반 중', small: true });
+      const shake = now - (G.hurt[p.id] || -1000) < 250 && !reduceMotion.matches ? Math.sin(now * .12) * 3 : 0;
+      if (['battle', 'gather'].includes(phase)) { playerHp(x + shake, y + 3, p.hp / 100, p.color); tags.push({ x: x + 14, y: y + 4, name: String(Math.max(0, p.hpValue ?? 100)), small: true }); }
+      if (!p.me && !allyOf(p.id) && !isSpec && phase === 'gather') { playerHp(x, y - 16, Math.min(1, (p.bagValue || 0) / 500), '#ffd166'); tags.push({ x, y: y - 22, name: `약 ${(p.bagValue || 0).toLocaleString()}G`, color: '#ffd166', ink: '#ffe5a5' }); }
+      if (p.cargo) { tags.push({ x, y: y - 28, name: `◆ 금고 운반 · ${p.cargo.toLocaleString()}G`, color: '#ffbd46', ink: '#ffe096' }); vctx.drawImage(Art.coin('front'), x + 9, y + 14, 9, 9); }
+      const em = G.emotes?.[p.id]; if (em?.until > now) tags.push({ x, y: y - 42, name: em.emoji, color: '#95d8ff', emote: true });
+      const title = titles[p.id]; if (title) tags.push({ x, y: y - 11, name: title.name, color: title.color === 'rainbow' ? '#f3aefc' : title.color, ink: title.color });
       if (p.fl & FL.loot && !p.me) { vctx.fillStyle = '#ffe37a'; for (let i = 0; i < 3; i++) if (Math.floor(t * 4) % 3 >= i) vctx.fillRect(x - 4 + i * 3, y - 14, 2, 2); }
       tags.push({ x, y, name: p.name || '?', me: !!p.me, color: p.color });
     });
 
     // 아침/밤 조명
     if (night) {
+      for (const b of w.bases) for (const dx of [-3, 3]) lights.push([(b.x + dx) * T + 8 - cx, (b.y + WorldGen.HQ.inT + 1) * T + 8 - cy, '#ffd19a', 61, .9]);
       ppl.forEach(p => { if (!(p.fl & FL.dead) && (p.me || allyOf(p.id) || isSpec)) lights.push([p.x - cx, p.y - cy - 10, '#ffcf9a', p.me ? 44 : 32, p.me ? .46 : .34]); });
       (G.fxLights || []).forEach(L => lights.push([L[0] - cx, L[1] - cy, L[2], L[3]]));
       nightLight(lights, VW, VH, t);
@@ -1040,7 +1058,11 @@
       ctx.fillStyle = 'rgba(16,12,36,.78)'; ctx.fillRect(Math.round(x - tw / 2), y - Math.round(h / 2), tw, h);
       ctx.fillStyle = tg.color; ctx.fillRect(Math.round(x - tw / 2), y + Math.round(h / 2) - Math.max(2, G.dpr * 2), tw, Math.max(2, G.dpr * 2));
       ctx.lineWidth = Math.max(2, Math.round(2 * G.dpr)); ctx.strokeStyle = '#120c26'; ctx.strokeText(tg.name, x, y);
-      ctx.fillStyle = tg.me ? '#ffe37a' : '#ffffff'; ctx.fillText(tg.name, x, y);
+      if (tg.ink === 'rainbow') {
+        const rainbow = ctx.createLinearGradient(x - tw / 2, y, x + tw / 2, y);
+        ['#ff94a2', '#ffe781', '#90ffbb', '#9dd8ff', '#e8a9ff'].forEach((col, i) => rainbow.addColorStop(i / 4, col)); ctx.fillStyle = rainbow;
+      } else ctx.fillStyle = tg.ink || (tg.me ? '#ffe37a' : '#ffffff');
+      ctx.fillText(tg.name, x, y);
     }
     ctx.textBaseline = 'alphabetic';
   }
@@ -1092,6 +1114,7 @@
       }
       const img = Art.itemCard(d.id, g ? g.color : '#9aa4b8', g ? g.glow : 0);
       vctx.drawImage(img, x - 12, y - 18);
+      G.popTags.push({ x, y: y - 15, name: `${g?.name || d.name || '잡동사니'} ×${pp.count || 1}`, color: g?.color || '#9aa4b8', ink: g?.color });
     }
     vctx.globalAlpha = 1;
   }
@@ -1236,13 +1259,13 @@
     for (const b of G.balls) {
       const mv = ballTravel(b, now);
       const x = b.x + b.dx * mv - cx, y = b.y + b.dy * mv - cy;
-      const img = Art.ball(b.type), n = b.type === 'ult' ? 12 : 8;
+      const img = Art.ball(b.type), n = b.type === 'ult' ? 15 : b.type === 'basic' ? 8 : 11;
       const track = G.ballTrails.get(b.id);
       if (track) landingMark(track.endX - cx, track.endY - cy, b.type === 'ult');
       Art.shadowBlob(vctx, Math.round(x), Math.round(y + 9), 3, 1, 0.25);
       const tc = b.owner != null && G.colors[b.owner];
       if (tc) { vctx.globalAlpha = 0.45; vctx.fillStyle = tc; vctx.beginPath(); vctx.arc(Math.round(x), Math.round(y), n / 2 + 1.5, 0, 7); vctx.fill(); vctx.globalAlpha = 1; }
-      const trail = reduceMotion.matches ? 3 : b.type === 'ult' ? 9 : 6;
+      const trail = reduceMotion.matches ? 3 : b.type === 'ult' ? 13 : b.type === 'basic' ? 6 : 10;
       vctx.fillStyle = Art.FX_COL[b.type] || '#fff';
       for (let i = 1; i <= trail; i++) {
         const wave = reduceMotion.matches ? 0 : Math.sin(i * (b.type === 'firework' ? 2.6 : 1.4) + t * 12 + b.id) * i * .58;
@@ -1258,7 +1281,9 @@
         G.fxLights.push([x + cx, y + cy, '#bfe4ff', 40]);
       } else if (b.type === 'magma' || b.type === 'firework') G.fxLights.push([x + cx, y + cy, '#ffb347', 22]);
       else if (['frost', 'santa', 'grinch'].includes(b.type)) G.fxLights.push([x + cx, y + cy, Art.FX_COL[b.type], 23]);
-      vctx.drawImage(img, Math.round(x - n / 2), Math.round(y - n / 2), n, n);
+      if (b.type === 'santa' && b.owner == null) {
+        vctx.save(); vctx.translate(Math.round(x), Math.round(y)); vctx.rotate(t * 7); vctx.fillStyle = '#ac2144'; vctx.fillRect(-6, -5, 12, 11); vctx.fillStyle = '#ffdb6f'; vctx.fillRect(-1, -7, 2, 13); vctx.fillRect(-7, -2, 14, 2); vctx.restore();
+      } else vctx.drawImage(img, Math.round(x - n / 2), Math.round(y - n / 2), n, n);
       if (b.rage) { vctx.fillStyle = '#ff7779'; vctx.fillRect(Math.round(x - n / 5), Math.round(y - n / 5), Math.ceil(n / 2), Math.ceil(n / 2)); }
       if (tc) { vctx.globalAlpha = 0.3; vctx.fillStyle = tc; vctx.fillRect(Math.round(x - n / 4), Math.round(y - n / 4), Math.round(n / 2), Math.round(n / 2)); vctx.globalAlpha = 1; }
     }
@@ -1336,9 +1361,13 @@
       const big = f.b === 'ult'; burst(f.x, f.y, reduceMotion.matches ? 5 : big ? 35 : 12, col, big ? 1.8 : .85, big ? 1.3 : .7);
       if (big && f.by === meId) kick(4.3, 280);
     }
-    if (f.k === 'trap' && f.t === 'trap_mine' && isNear) { burst(f.x, f.y, 24, '#afd7f0', 1.5); if (f.v === meId) kick(2.4, 155); }
+    if (f.k === 'trap' && f.t === 'trap_mine' && isNear) {
+      for (const c of ['#fff0a0', '#ff9a31', '#e8471c', '#584b53', '#756b70']) burst(f.x, f.y, reduceMotion.matches ? 5 : 16, c, c[1] === 'f' ? 2.3 : 1.2, 1.6);
+      G.fxLights.push([f.x, f.y, '#ff9b35', 60]); kick(3.5, 200);
+    }
     if (f.k === 'hit') {
       burst(f.x, f.y, reduceMotion.matches ? 7 : f.b === 'ult' ? 24 : 16, col, 1.2, .55);
+      burst(f.x, f.y, reduceMotion.matches ? 5 : 26, '#fff', 1.55, 1);
       G.marks.push({ x: f.x, y: f.y + 11, r: f.b === 'ult' ? 9 : 5, c: col, t0: rt, s: Math.random() * 99 });
       if (f.d) G.dmgPops.push({ x: f.x + (Math.random() * 8 - 4), y: f.y - 6, d: f.d, t0: rt, mine: f.by === meId, me: f.v === meId });
       if (f.by === meId && f.v !== meId) kick(3.3, 210);
@@ -1355,6 +1384,7 @@
       G.marks.push({ x: f.x, y, r: f.b === 'ult' ? 8 : 5, c: col, t0: rt, s: Math.random() * 99 });
     } else if (f.k === 'boom') {
       const ult = f.b === 'ult';
+      if (f.b === 'santa') for (const c of ['#ff466e', '#ffdf61', '#76f5b0', '#97d4ff', '#e2b4ff']) burst(f.x, f.y, reduceMotion.matches ? 4 : 13, c, 2.4, 1.7);
       burst(f.x, f.y, ult ? 40 : 18, col, ult ? 2.2 : 1.4, ult ? 1.6 : 1);
       G.marks.push({ x: f.x, y: f.y + 2, r: ult ? 16 : 10, c: col, t0: rt, s: Math.random() * 99 });
       if (isNear) { kick(ult ? 4.5 : 2.2, ult ? 450 : 220); if (ult && !reduceMotion.matches) G.flash = rt; }

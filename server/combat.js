@@ -49,7 +49,7 @@ function start(room, H) {
   g.bossAt = Math.random() * 100 < (room.cfg.boss?.chance || 0) ? g.battleStartedAt + latest * (.25 + Math.random() * .75) : Infinity;
   for (const [uid, s] of g.pos) {
     const inv = Eco.invOf(room, uid);
-    inv.ammo.basic = Math.max(inv.ammo.basic || 0, 30);
+    if (g.round === 1) inv.ammo.basic = Math.max(inv.ammo.basic || 0, 30);
     Object.assign(s, { hp: maxHp(room, uid), dead: false, respawnAt: 0, stunUntil: 0, slowUntil: 0, slowPct: 0, burn: null, invulnUntil: 0, cdUntil: 0, ult: 0, kills: 0, deaths: 0 });
     s.dig = null; s.loot = null; s.vaultTraps = new Set();
   }
@@ -230,9 +230,15 @@ function land(room, b, x, y, victim, wallX, wallY) {
     if (victim != null) {
       if (damage(room, victim, b.damage, null, b.bossShot)) fx(room, { k: 'hit', x: Math.round(x), y: Math.round(y), b: b.type, v: victim, d: Math.round(b.damage) });
     } else fx(room, { k: 'splat', x: Math.round(x), y: Math.round(y), b: b.type });
+    if (b.bossShot === 'santa' && victim != null) fx(room, { k: 'boom', x: Math.round(x), y: Math.round(y), r: 26, b: 'santa' });
     return;
   }
   if (b.ult) return landUlt(room, b, x, y, victim, wallX, wallY);
+  if (room.tutorial && wallX != null && snowmanAt(room, wallX, wallY)?.team === 'practice') {
+    const g = room.game;
+    g.snowmen.practice = 0; g.lastHit.practice = g.combatH.baseIdOf(b.owner);
+    fx(room, { k: 'smDamage', side: 'practice', damage: snowMax(room) });
+  }
   const row = ballRow(room, b.type);
   if (victim) applyHit(room, b, victim);
   if (b.type === 'firework') {
@@ -273,7 +279,6 @@ function revive(room, uid, s) {
   const p = room.players.get(uid); if (!p) return;
   const sp = room.game.combatH.spawnFor(p);
   Object.assign(s, { x: sp.x, y: sp.y, hp: maxHp(room, uid), dead: false, burn: null, stunUntil: 0, freezeUntil: 0, iceHit: 0, slowUntil: 0, downUntil: 0, stuckUntil: 0, ix: 0, iy: 0 });
-  Eco.invOf(room, uid).ammo.basic = 30;
   s.invulnUntil = now() + (Number(room.cfg.player.spawnInvulnSec) || 0) * 1000;
   fx(room, { k: 'respawn', v: uid, x: Math.round(s.x), y: Math.round(s.y) });
 }
@@ -293,6 +298,7 @@ function checkElim(room) {
     fx(room, { k: 'elim', side: b.id, name: b.name, color: b.color, by: by || null, reward: by ? total : 0 });
   }
   const alive = g.world.bases.filter(b => !g.elim[b.id]);
+  if (room.tutorial) return;
   if (g.initialSides >= 2 && alive.length <= 1 && !g.ending && !g.lootWindow) {
     const left = Object.entries(g.lootable).some(([id, l]) => g.elim[id] && !l.looted) || [...g.pos.values()].some(s => s.cargo);
     const win = Number(room.cfg.vault.lootWindowSec) || 0;
@@ -675,7 +681,11 @@ function frozen(s, t) { return !!(s.dead || t < (s.stunUntil || 0) || t < (s.fre
 function snapExtra(room, viewerId) {
   const g = room.game, t = now();
   const out = { b: (g.balls || []).map(b => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, b.type, +b.dx.toFixed(3), +b.dy.toFixed(3), Math.round(b.sp), Math.round(b.left), b.owner, b.rage ? 1 : 0]), fx: (g.fxOut || []).filter(f => f.k === 'intrusion' ? f.side === sideOf(room, viewerId) : ['cargo', 'lootstart', 'lootcancel'].includes(f.k) ? f.v === viewerId : true), el: Object.keys(g.elim || {}),
-    lt: Object.entries(g.lootable || {}).map(([id, l]) => [id, l.x, l.y, l.looted || l.outstanding ? 1 : 0]), boss: g.boss, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
+    lt: Object.entries(g.lootable || {}).map(([id, l]) => {
+      const s = g.pos.get(viewerId), near = s && Math.hypot(l.x - s.x, l.y - s.y) <= (Number(room.cfg.vault.lootRangePx) || 30) && g.combatH?.insideHQ(viewerId, l.base);
+      const v = near ? Eco.vaultOf(room, id) : null;
+      return [id, l.x, l.y, l.looted || l.outstanding ? 1 : 0, v ? Math.max(Math.round(Number(room.cfg.vault.lootMinGold) || 0), Math.floor(Math.max(0, v.gold - v.pending) * (Number(room.cfg.vault.lootPct) || 0) / 100)) : null];
+    }), boss: g.boss, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
   if (g.dummies?.size) out.dummies = [...g.dummies.values()];
   const s = g.pos.get(viewerId);
   if (s && g.phase === 'battle') {

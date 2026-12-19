@@ -387,6 +387,14 @@
       objects.push({ t: 'tuft', x, y, v: Math.floor(R() * 4) });   // 밟고 지나갈 수 있는 작은 눈 둔덕
     }
 
+    // Thin interior trees after putting down bushes and paths to preserve them.
+    for (let i = objects.length - 1; i >= 0; i--) {
+      const o = objects[i];
+      if (o.t === 'tree' && !o.edge && hash(o.x, o.y, seed + 811) < .17) {
+        solid[idx(o.x, o.y)] = 0;
+        objects.splice(i, 1);
+      }
+    }
     return { ...finish(piles), scene, bridge };
 
     function finish(piles) {

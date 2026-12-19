@@ -664,8 +664,8 @@
       b.r(v ? 14 : 0, 0, 2, 96, P.snow[2]);
     });
   }
-  function vault(color) {
-    return cached(`vault_${color}`, 32, 30, (b) => {
+  function vault(color, level = 1) {
+    const local = cached(`vault_${color}_${level}`, 32, 30, (b) => {
       b.r(1, 2, 30, 26, '#3a3f56'); b.r(1, 2, 30, 4, '#5b6280'); b.r(27, 6, 4, 22, '#2a2e3e');
       b.r(4, 8, 22, 18, '#4a5068'); b.r(4, 8, 22, 2, '#6c7392');
       // 다이얼
@@ -675,7 +675,12 @@
       b.r(1, 1, 30, 2, color); b.r(1, 0, 30, 1, shade(color, 1.3));
       // 골드 더미
       b.r(3, 0, 5, 2, P.gold[2]); b.p(4, 0, P.gold[3]);
+      const metal = ['#687187','#8e735d','#aebed4','#89ccf0','#ffd672','#bdb0ff','#6ee6dc','#ffd982','#ffa2de','#defcff'][level - 1] || '#687187';
+      b.r(1, 6, 2, 20, metal); b.r(26, 7, 2, 19, metal); b.r(4, 24, 22, 2, metal);
+      for (let j = 0; j < level - 1; j++) b.r(4 + j * 2, 5, 1, 2, j % 2 ? metal : '#eefaff');
+      if (level >= 7) { b.r(12, 11, 6, 1, metal); b.r(12, 22, 6, 1, metal); }
     });
+    return cached(`large_vault_${color}_${level}`, 42, 39, (_, ctx) => { ctx.imageSmoothingEnabled = false; ctx.drawImage(local, 0, 0, 42, 39); }, false);
   }
   function counter() {
     return cached('counter', 48, 40, (b) => {
@@ -912,8 +917,9 @@
       const step = frame === 1 ? 1 : frame === 3 ? -1 : 0;
       const hatC = [shade(hat, 1.3), hat, shade(hat, 0.78), shade(hat, 0.58)];
       const sk = P.skin, hr = P.hair;
-      const ct = [P.coat, ['#14282a','#263c37','#35534c','#597164','#829882'], ['#302437','#50394a','#684c5d','#986f73','#bc9292'], ['#21203e','#363759','#494c77','#636a99','#858fba'], ['#5f3c28','#896035','#ae783a','#ce974c','#e6bd78']][outfit?.coat || 0] || P.coat;
-      const scarf = outfit ? hatC[2] : '#4a5a8c', scarfHi = outfit ? hatC[0] : '#5f72aa';
+      const advanced = ['#903e79', '#448fbd', '#b14f40', '#3aa384', '#655c9a'][outfit?.coat - 5];
+      const ct = advanced ? [.45,.69,.9,1.2,1.56].map(n => shade(advanced,n)) : [P.coat, ['#14282a','#263c37','#35534c','#597164','#829882'], ['#302437','#50394a','#684c5d','#986f73','#bc9292'], ['#21203e','#363759','#494c77','#636a99','#858fba'], ['#5f3c28','#896035','#ae783a','#ce974c','#e6bd78']][outfit?.coat || 0] || P.coat;
+      const scarf = ['#df688d','#6ccbe5','#448f7c','#af99eb','#f0af58'][outfit?.scarf - 5] || (outfit ? hatC[2] : '#4a5a8c'), scarfHi = outfit?.scarf >= 5 ? shade(scarf,1.4) : outfit ? hatC[0] : '#5f72aa';
       const glove = outfit ? hatC[3] : P.red[2], gloveHi = outfit ? hatC[1] : P.red[3];
       // --- 다리/부츠
       if (!side) {
@@ -960,6 +966,7 @@
       if (outfit) { rx(side ? 9 : (dir === 1 ? 7 : 5), bY + 5, 2, 2, hatC[1]); if (outfit.coat === 1 && dir === 0) rx(7, bY + 5, 2, 1, '#dfba80'); }
       if (outfit?.scarf === 3) { const x = side ? 4 : dir === 1 ? 5 : 10; rx(x, bY + 1, 2, 7, scarf); rx(x, bY + 7, 2, 1, scarfHi); }
       if (outfit?.scarf === 4) { rx(4, bY - 1, 8, 3, scarf); rx(4, bY - 1, 8, 1, scarfHi); }
+      if (outfit?.scarf >= 5) { const len = outfit.scarf - 3; for (let j = 0; j < len; j++) { rx(9 + j % 2, bY + j, 3, 1, outfit.scarf === 9 ? ['#ff8b8b','#ffe487','#7ce694','#8fd3ff','#dda3ff'][j % 5] : j % 2 ? scarfHi : scarf); } }
       // --- 머리 (큰 머리 = 귀여운 비율)
       const hY = 2 + bob;
       if (dir === 0) {
@@ -1002,6 +1009,15 @@
         }
       }
       rx(capX, hY + 3, capW, 2, '#f4f8fd'); rx(capX, hY + 4, capW, 1, '#c9d7ea');   // 하얀 접단
+      if (outfit?.hat >= 4) {
+        const h = outfit.hat, c = ['#cbac85','#8af2ff','#201f3b','#73ffd3','#ffdf78','#f4f8ff'][h - 4];
+        if (h === 4 || h === 9) { for (let j = 0; j < 4; j++) { px(4 - j, hY + 1 - j, c); px(11 + j, hY + 1 - j, c); px(4 - j, hY - j, c); px(11 + j, hY - j, c); } }
+        else if (h === 5) { rx(3, hY + 1, 10, 3, c); for (const x of [3,7,11]) rx(x, hY - 2, 2, 3, c); px(8,hY+2,'#fff3a2'); }
+        else if (h === 6) { rx(4,hY-3,8,6,c); rx(2,hY+2,12,2,c); rx(4,hY+1,8,1,hatC[0]); }
+        else if (h === 7) { rx(2,hY,2,7,c); rx(12,hY,2,7,c); rx(4,hY-1,8,2,c); }
+        else { rx(7,hY-3,2,6,c); rx(5,hY-1,6,2,c); }
+        return;
+      }
       if (outfit?.hat === 3) { rx(7, hY, 1, 3, '#f4f8fd'); rx(6, hY + 1, 3, 1, '#f4f8fd'); return; }
       if (outfit?.hat === 1) {
         rx(capX, hY + 3, 3, 6, hatC[2]); rx(capX + 1, hY + 5, 1, 4, '#e9d9b7');
@@ -1043,7 +1059,7 @@
       case 'hqfront': return { img: hqFront(o.color), dx: 0, dy: -32, foot: 16 };
       case 'hqback': return { img: hqBack(o.color), dx: 0, dy: -26, foot: 16 };
       case 'hqside': return { img: hqSide(o.v || 0), dx: 0, dy: 0, foot: 0 };
-      case 'vault': return { img: vault(o.color), dx: 0, dy: -14, shadow: [16, 28, 14, 2] };
+      case 'vault': return { img: vault(o.color, o.level), dx: -5, dy: -23, shadow: [21, 36, 18, 2] };
       case 'counter': return { img: counter(), dx: 0, dy: -24 };
       case 'maptable': return { img: maptable(), dx: 0, dy: -8, shadow: [16, 22, 14, 2] };
       case 'crate': return { img: crate(o.v || 0), dx: 0, dy: -2 };
