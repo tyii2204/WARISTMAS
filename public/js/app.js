@@ -523,6 +523,7 @@
       ? (readyN < others.length ? `준비완료 ${readyN}/${others.length} · 모두 준비하면 전투를 시작할 수 있어요` : '모두 준비됐어요! 전투를 시작하세요')
       : `준비완료 ${readyN}/${others.length} · 방장이 전투를 시작해요`;
     $('#btn-game-admin').classList.toggle('hidden', !state.user.isAdmin);
+    renderDummyShortcut();
     $('#btn-admin-skip').classList.toggle('hidden', !state.user.isAdmin || state.role !== 'player');
     $('#btn-admin-gold').classList.toggle('hidden', state.role !== 'player');
     $('#admin-boss-tools').classList.toggle('hidden', g.phase !== 'battle' || state.role !== 'player');
@@ -1030,6 +1031,7 @@
   }
   let lastSnowDraw = 0, lastHp = null;
   function onBattle(s) {
+    renderDummyShortcut();
     if ($('#game-admin').open) renderDummyTools(s.dummies || []);
     if (s.my) {
       const btn = $('#btn-tackle'), time = $('#tackle-time'), sec = Math.ceil(s.my.cd / 1000);
@@ -1228,10 +1230,16 @@
     const r = await emit('room:ready', { ready: !readyMe }); if (!r.ok) toast(r.error, true);
   });
   const dummyForm = $('#dummy-tools'), dummySelect = $('#dummy-select'), dummyInput = $('#dummy-hp'), dummyStatus = $('#dummy-status');
+  const dummyShortcut = $('#btn-dummy-tools');
   let dummyKey = '', wantedDummy = '', dummyBusy = false;
+  function canManageDummies() {
+    return !!state.user?.isAdmin && state.role === 'player' && state.room?.game?.phase === 'battle' && !WGame.G.dummyLocked;
+  }
+  function renderDummyShortcut() {
+    dummyShortcut.classList.toggle('hidden', !canManageDummies());
+  }
   function renderDummyTools(list) {
-    const g = state.room?.game;
-    dummyForm.classList.toggle('hidden', g?.phase !== 'battle' || !!WGame.G.dummyLocked);
+    dummyForm.classList.toggle('hidden', !canManageDummies());
     const key = list.map(d => d.id).join(',');
     if (key !== dummyKey || wantedDummy && list.some(d => String(d.id) === wantedDummy)) {
       const previous = wantedDummy || dummySelect.value;
@@ -1261,12 +1269,16 @@
   dummyForm.addEventListener('submit', e => { e.preventDefault(); manageDummy('dummySpawn'); });
   $('#dummy-update').addEventListener('click', () => manageDummy('dummyHp'));
   $('#dummy-remove').addEventListener('click', () => manageDummy('dummyRemove'));
-  $('#btn-game-admin').addEventListener('click', () => {
+  function openGameAdmin(toDummy = false) {
     if (!state.user?.isAdmin || state.screen !== 'game') return;
+    if (toDummy && !canManageDummies()) return;
     WGame.G.keys.clear(); WGame.G.shift = false; WGame.G.stopTouch?.();
     renderDummyTools(WGame.G.dummies || []);
     $('#game-admin').showModal();
-  });
+    if (toDummy) dummyInput.focus();
+  }
+  $('#btn-game-admin').addEventListener('click', () => openGameAdmin());
+  dummyShortcut.addEventListener('click', () => openGameAdmin(true));
   $('#btn-close-game-admin').addEventListener('click', () => $('#game-admin').close());
   const fsButton = $('#btn-fullscreen');
   fsButton.classList.toggle('hidden', !document.fullscreenEnabled);
