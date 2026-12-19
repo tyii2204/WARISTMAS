@@ -61,6 +61,7 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await mobile.locator('#btn-ready').click(); await main.waitForFunction(() => document.querySelector('#lobby-hint').textContent.includes('1/1'));
       await main.locator('#btn-gamestart').click();
       await Promise.all([main, mobile].map(p => p.locator('#screen-game.active').waitFor({ timeout: 20000 })));
+      assert.equal(await main.locator('#btn-dummy-tools').isVisible(), false, 'no dummy shortcut during gathering');
       assert.equal((await emit(mobile, 'admin:game', { action: 'gold' })).ok, false);
       await main.locator('#btn-game-admin').click(); await main.locator('#btn-admin-skip').click();
       await main.waitForFunction(() => document.body.dataset.phase === 'prepare' && WGame.G.me, null, { polling: 100 });
@@ -105,7 +106,13 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await main.waitForFunction(() => WGame.G.bm?.ammo.basic >= 40);
       await main.keyboard.press('e');
       assert.equal((await emit(mobile, 'admin:game', { action: 'dummySpawn', hp: 200 })).ok, false);
-      await main.locator('#btn-game-admin').click();
+      assert.equal(await mobile.getByRole('button', { name: '더미 설치', exact: true }).isVisible(), false, 'only admins see the shortcut');
+      await main.setViewportSize({ width: 559, height: 618 });
+      const shortcut = main.getByRole('button', { name: '더미 설치', exact: true });
+      await shortcut.waitFor();
+      await main.screenshot({ path: '/tmp/opencode/winter14-dummy-shortcut.png' });
+      await shortcut.click();
+      assert.equal(await main.locator('#dummy-hp').evaluate(el => el === document.activeElement), true);
       await main.locator('#dummy-hp').waitFor(); assert.equal(await main.locator('#dummy-hp').inputValue(), '100');
       await main.locator('#dummy-hp').fill('175');
       await main.getByRole('button', { name: '내 위치에 더미봇 설치' }).click();
@@ -117,6 +124,7 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await mobile.waitForFunction(() => WGame.G.dummies?.[0]?.hp === 250);
       await main.locator('#btn-close-game-admin').click();
       await main.screenshot({ path: '/tmp/opencode/winter12-dummy.png' });
+      await main.setViewportSize({ width: 1280, height: 760 });
       if (!(await main.evaluate(() => WGame.G.boss))) {
         await main.locator('#btn-game-admin').click(); await main.getByRole('button', { name: '그린치 출현' }).click();
         await main.locator('#game-admin').waitFor({ state: 'hidden' }); await visible(mobile, '그린치');
