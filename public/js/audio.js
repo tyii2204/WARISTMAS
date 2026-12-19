@@ -78,6 +78,7 @@
   // ---------------------------------------------------------- 효과음
   const SFX = {
     click: (t) => tone('square', 880, t, 0.05, 0.05),
+    settlement: (t) => { tone('triangle', 120, t, .19, .14, null, 57); noise(t, .075, .12, 'lowpass', 760); },
     dig: (t) => { noise(t, 0.09, 0.35, 'lowpass', 900); noise(t + 0.12, 0.08, 0.25, 'lowpass', 700); },
     dug: (t, o) => { const lv = Math.max(0, Math.min(4, (o && o.level) || 0)); arp(['C6', 'E6', 'G6', 'C7', 'E7'].slice(0, 2 + lv), t, 0.07, 0.5, 0.18); jingle(t, 0.08); },
     empty: (t) => tone('triangle', 330, t, 0.18, 0.12, null, 220),

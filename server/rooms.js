@@ -195,7 +195,7 @@ function joinRoom(user, roomId, outfit) {
   if (room.players.size >= maxPlayersOf(room)) return { ok: false, error: '방이 꽉 찼습니다' };
 
   const profile = Profile.get(user.id, room.cfg.cosmetics), preferred = Avatar.clean(outfit);
-  const look = profile.outfit || (Avatar.allowed(room.cfg.cosmetics, preferred, profile.level) ? preferred : Avatar.clean(null));
+  const look = profile.outfit || (Avatar.allowed(room.cfg.cosmetics, preferred, profile.level, user.isAdmin) ? preferred : Avatar.clean(null));
   const player = { userId: user.id, username: user.username, team: null, hat: null, outfit: look, level: profile.level, title: look.title ? Avatar.titleOf(room.cfg.cosmetics, look.title) : null, ready: false, connected: true, graceUntil: 0 };
   assignTeamFor(room, player);
   room.players.set(user.id, player);
@@ -347,9 +347,7 @@ function setReady(user, ready) {
     if (room.tutorial) {
       if (room.tutorial.step !== 'interest') return { ok: false, error: '먼저 연습 안내를 따라 해 보세요' };
       setPhase(room, 'battle', 0);
-      const g = room.game, b = g.world.bases.find(b => b.id === 'practice');
       Eco.vaultOf(room, 'practice').gold = 300;
-      tutorialPosition(room, (b.snowman.x + .5) * 16, (b.snowman.y + 2.4) * 16);
       tutorialStep(room, 'attack');
       return { ok: true };
     }
@@ -511,11 +509,6 @@ function setPhase(room, phase, sec) {
 
 const GUIDE = ['dig', 'bag', 'board', 'sell', 'buy', 'upgrade', 'deposit', 'interest', 'attack', 'loot', 'carry', 'done'];
 function tutorialStep(room, step) { room.tutorial.step = step; broadcastRoom(room); }
-function tutorialPosition(room, x, y) {
-  const g = room.game, s = g.pos.get(room.hostId);
-  const offsets = [[0, 0], [0, 9], [-9, 0], [9, 0], [0, -9], [0, 18], [-18, 0], [18, 0], [0, -18]];
-  for (const [dx, dy] of offsets) if (!Game.blocked(g.world, x + dx, y + dy)) { Object.assign(s, { x: x + dx, y: y + dy, ix: 0, iy: 0 }); return; }
-}
 function startTutorial(user, outfit) {
   const r = createRoom(user, { name: '눈싸움 훈련소', outfit }, true);
   if (!r.ok) return r;
@@ -525,14 +518,11 @@ function startTutorial(user, outfit) {
   room.status = 'playing'; room.game = { round: 1, phase: null, prepareReady: new Set(), results: [] };
   Game.create(room, io, roomTeams(room), SOLO_HATS);
   setPhase(room, 'gather', 0);
-  const g = room.game, my = g.pos.get(user.id), p = [...g.piles].sort((a, b) => Math.hypot(a.x * 16 + 8 - my.x, a.y * 16 + 10 - my.y) - Math.hypot(b.x * 16 + 8 - my.x, b.y * 16 + 10 - my.y))[0];
-  if (p) tutorialPosition(room, p.x * 16 + 8, p.y * 16 + 23);
+  const g = room.game;
   room.tutorialTick = () => {
     const step = room.tutorial.step, inv = Eco.invOf(room, user.id), s = g.pos.get(user.id);
     if (step === 'dig' && Eco.bagCount(inv)) tutorialStep(room, 'bag');
-    if (step === 'attack' && !g.snowmen.practice) {
-      const l = g.lootable.practice; tutorialPosition(room, l.x, l.y + 16); tutorialStep(room, 'loot');
-    }
+    if (step === 'attack' && g.tutorialBotDown) tutorialStep(room, 'loot');
     if (step === 'loot' && s?.cargo) tutorialStep(room, 'carry');
     if (step === 'carry' && Eco.statOf(room, user.id).loot > 0) tutorialStep(room, 'done');
   };
@@ -725,8 +715,26 @@ function chat(user, text) {
   io.to('room:' + room.id).emit('chat', { from: user.username, spectator: m.role === 'spectator', text, at: now() });
 }
 
+function accountChanged(uid, { displayName, isAdmin, reset }) {
+  const room = rooms.get(membership.get(uid)?.roomId), p = room?.players.get(uid), spectator = room?.spectators.get(uid), sk = socketOf(uid);
+  if (displayName) {
+    if (p) { p.username = displayName; if (room.game?.names) room.game.names[uid] = displayName; }
+    if (spectator) spectator.username = displayName;
+    const base = room?.game?.world?.bases.find(b => b.id === 'p' + uid);
+    if (base) { base.name = displayName; const loot = room.game.lootable?.[base.id]; if (loot) loot.name = displayName; }
+    if (sk?.data.user) sk.data.user.username = displayName;
+  }
+  if (isAdmin != null && sk?.data.user) sk.data.user.isAdmin = isAdmin;
+  if (p?.outfit?.title && isAdmin === false && Avatar.lockReason(room.cfg.cosmetics, 'title', p.outfit.title, p.level, false)) {
+    p.outfit = { ...p.outfit, title: 0 }; p.title = null;
+  }
+  if (reset && sk) { sk.emit('session:revoked'); sk.disconnect(true); }
+  else if (sk) sk.emit('profile:updated', { displayName, isAdmin });
+  if (room) broadcastRoom(room);
+}
+
 module.exports = {
   init, TEAMS, SOLO_HATS, listRooms, createRoom, startTutorial, joinRoom, spectate, leave, rejoin,
   onConnect, onDisconnect, setReady, switchTeam, setColor, shuffleTeams, updateSettings, kick, start,
-  adminSkipPhase, adminGame, adminCloseRoom, hostNext, remind, chat, gameInput, gameAction, membership, rooms, fullState, summary
+  adminSkipPhase, adminGame, adminCloseRoom, hostNext, remind, chat, gameInput, gameAction, membership, rooms, fullState, summary, accountChanged
 };

@@ -158,19 +158,14 @@ function buyCount(inv, p, price) {
   return p.exact && n > max ? 0 : Math.max(0, Math.min(n, max));
 }
 
-/** 눈덩이 사기: 한 번에 표의 '개수'만큼 들어옴 */
+/** 기본탄 10개, 특수탄 6개 단위로만 구매 */
 function buyAmmo(room, uid, p) {
   const cfg = room.cfg, inv = invOf(room, uid);
   const row = (cfg.tables.snowballs || []).find(r => r.id === String(p.id));
   if (!row) return no('없는 눈덩이예요');
   const price = Number(row.price) || 0;
-  const size = Math.max(1, Math.floor(Number(row.ammo) || 1));
-  if (p.ten === true) {
-    const cost = Math.ceil(price * 10 / size);
-    if (inv.gold < cost) return no(`골드가 부족해요 (${cost}G 필요)`);
-    inv.gold -= cost; inv.ammo[row.id] = (inv.ammo[row.id] || 0) + 10;
-    return ok({ msg: `${row.name} 10개를 샀어요` });
-  }
+  const size = row.id === 'basic' ? 10 : 6;
+  if (p.ten === true && row.id !== 'basic') return no('특수 눈덩이는 6개 묶음으로만 살 수 있어요');
   const packs = buyCount(inv, p, price);
   if (!packs) return no(`골드가 부족해요 (${price}G 필요)`);
   const n = packs * size;
@@ -296,7 +291,7 @@ function withdraw(room, uid, p, done) {
 }
 
 // ---------------------------------------------------------- 5단계: 기록 · 보상 분배 · 라운드 사이 이어가기
-const STAT_KEYS = ['kills', 'deaths', 'dug', 'sold', 'loot', 'reward', 'killGold', 'lootN', 'throws', 'hits', 'dmg', 'taken', 'smDmg', 'smHeal', 'tackles', 'trapHits', 'digValue', 'interest', 'lost', 'flipProfit'];
+const STAT_KEYS = ['kills', 'deaths', 'dug', 'sold', 'loot', 'reward', 'support', 'killGold', 'lootN', 'throws', 'hits', 'dmg', 'taken', 'smDmg', 'smHeal', 'tackles', 'trapHits', 'digValue', 'interest', 'lost', 'flipProfit'];
 function credit(inv, amt, earned) {
   if (!(amt > 0)) return;
   inv.gold += amt;

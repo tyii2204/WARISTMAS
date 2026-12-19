@@ -80,4 +80,8 @@ CREATE TABLE IF NOT EXISTS match_xp (
 );
 `);
 
+if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'display_name')) {
+  db.exec('ALTER TABLE users ADD COLUMN display_name TEXT');
+}
+
 module.exports = { db, DATA_DIR };

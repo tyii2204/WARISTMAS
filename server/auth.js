@@ -12,7 +12,7 @@ const { db } = require('./db');
 
 const USERNAME_RE = /^[가-힣A-Za-z0-9_]{2,12}$/;
 
-function publicUser(u) { return u ? { id: u.id, username: u.username, isAdmin: !!u.is_admin, ...require('./profile').get(u.id) } : null; }
+function publicUser(u) { return u ? { id: u.id, username: u.display_name || u.username, isAdmin: !!u.is_admin, ...require('./profile').get(u.id) } : null; }
 
 function createSession(userId) {
   const token = crypto.randomBytes(24).toString('hex');
@@ -76,9 +76,22 @@ function isEnvAdmin(id) {
 }
 function listUsers() {
   const env = envAdminNames();
-  return db.prepare('SELECT id, username, is_admin, created_at FROM users ORDER BY id').all()
-    .map(u => ({ id: u.id, username: u.username, isAdmin: !!u.is_admin, createdAt: u.created_at, env: env.includes(u.username.toLowerCase()) }));
+  return db.prepare('SELECT id, username, display_name, is_admin, created_at FROM users ORDER BY id').all()
+    .map(u => ({ id: u.id, username: u.username, displayName: u.display_name || u.username, isAdmin: !!u.is_admin, createdAt: u.created_at, env: env.includes(u.username.toLowerCase()) }));
 }
+const editUser = db.transaction((id, actorId, input) => {
+  const u = db.prepare('SELECT id, username, display_name, is_admin FROM users WHERE id = ?').get(id);
+  if (!u) return { ok: false, error: '없는 계정이에요' };
+  const displayName = typeof input.displayName === 'string' ? input.displayName.trim() : '';
+  if (!/^[가-힣A-Za-z0-9_ -]{2,16}$/u.test(displayName)) return { ok: false, error: '닉네임은 한글·영문·숫자·공백·밑줄·붙임표로 2~16자예요' };
+  const env = isEnvAdmin(id), password = input.password ?? '', isAdmin = env || input.isAdmin === true;
+  if (id === actorId && !isAdmin) return { ok: false, error: '자기 자신의 어드민 권한은 해제할 수 없어요' };
+  if (password !== '' && (env || typeof password !== 'string' || password.length < 4 || password.length > 64)) return { ok: false, error: env ? '환경 변수 계정의 비밀번호는 설정에서 바꿔 주세요' : '비밀번호는 4~64자예요' };
+  db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(displayName, id);
+  if (isAdmin !== !!u.is_admin) setAdmin(id, isAdmin);
+  if (password) resetPassword(id, password);
+  return { ok: true, displayName, isAdmin, reset: !!password };
+});
 function renameUser(id, name) {
   name = String(name || '').trim();
   if (!USERNAME_RE.test(name)) return { ok: false, error: '이름은 한글/영문/숫자/_ 2~12자입니다' };
@@ -95,7 +108,12 @@ function createUser(name, pw, admin) {
   db.prepare('DELETE FROM sessions WHERE token = ?').run(r.token);
   return { ok: true };
 }
-function setAdmin(id, flag) { db.prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(flag ? 1 : 0, id); }
+const setAdmin = db.transaction((id, flag) => {
+  db.prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(flag ? 1 : 0, id);
+  if (flag) return;
+  const Profile = require('./profile');
+  Profile.removeAdminTitle(id);
+});
 function resetPassword(id, pw) {
   if (String(pw).length < 4 || String(pw).length > 64) return { ok: false, error: '비밀번호는 4~64자입니다' };
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(String(pw), 10), id);
@@ -107,4 +125,4 @@ function deleteUser(id) {
   db.prepare('DELETE FROM users WHERE id = ?').run(id);
 }
 
-module.exports = { register, login, logout, userFromToken, ensureAdminFromEnv, listUsers, setAdmin, resetPassword, deleteUser, renameUser, createUser, isEnvAdmin };
+module.exports = { register, login, logout, userFromToken, ensureAdminFromEnv, listUsers, setAdmin, resetPassword, deleteUser, renameUser, createUser, isEnvAdmin, editUser };

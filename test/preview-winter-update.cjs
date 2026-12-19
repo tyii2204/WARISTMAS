@@ -33,6 +33,10 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     await settings.locator('#s-notices-ammo').fill('QA: 삽으로 기본탄 보충');
     await settings.locator('#s-notices-ultOn').fill('0');
     await settings.locator('#s-visuals-blue').fill('36');
+    await settings.locator('#s-ranking-firstMax').fill('1000');
+    await settings.locator('#btn-save').click();
+    await settings.getByText(/둘째 상한을 첫 상한보다 높게/).waitFor();
+    await settings.locator('#s-ranking-firstMax').fill('100');
     await settings.locator('#btn-save').click();
     await settings.getByText('저장했어요. 다음에 만들어지는 방부터 적용됩니다.', { exact: true }).waitFor();
     await settings.reload(); await settings.locator('#s-gather-tackleDropPct').waitFor();
@@ -87,14 +91,28 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     await a.locator('#big-banner').waitFor({ state: 'hidden' });
     await a.screenshot({ path: '/tmp/opencode/waristmas-battle-desktop.png' });
     await b.setViewportSize({ width: 844, height: 390 });
-    const bounds = await b.evaluate(() => ['.game-chat', '.me-sta', '#hud-snow', '#hud-left', '.hud-top', '#game-chat-form input', '#game-chat-log'].map(sel => document.querySelector(sel).getBoundingClientRect().toJSON()));
+    const bounds = await b.evaluate(() => ['.game-chat', '.me-sta', '#hud-snow', '#hud-left', '.hud-top', '#game-chat-form input', '#game-chat-log', '.joystick'].map(sel => document.querySelector(sel).getBoundingClientRect().toJSON()));
     const overlap = (x, y) => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom;
     assert.equal(overlap(bounds[0], bounds[1]), false, 'chat must clear the stamina bar');
+    assert.equal(overlap(bounds[0], bounds[7]), false, 'chat must clear the movement joystick');
     assert.equal(overlap(bounds[2], bounds[3]), false, 'snowman health must clear the team panel');
     assert.equal(overlap(bounds[2], bounds[4]), false, 'snowman health must clear the timer');
     assert.ok(bounds[5].bottom < bounds[0].bottom && bounds[6].height >= 30, 'both messages and input must fit in chat');
     await b.screenshot({ path: '/tmp/opencode/waristmas-battle-landscape.png' });
     await b.setViewportSize({ width: 559, height: 618 });
+    const own = w.bases.find(c => c.id === 'p' + ida), targetVault = g.lootable['p' + idb];
+    Eco.vaultOf(room, 'p' + idb).gold = 400;
+    Object.assign(sa(), { x: targetVault.x, y: targetVault.y + 16 });
+    const tally = page => page.evaluate(id => WGame.G.scores.find(row => row[0] === id)?.[1], 'p' + ida);
+    const seenScore = await tally(a);
+    assert.ok((await emit(a, 'game:act', { name: 'loot' })).ok);
+    sa().loot.endsAt = 0;
+    await a.locator('#cargo-hud').waitFor();
+    assert.equal(await tally(a), seenScore, 'picking up loot is not a scored delivery');
+    const delivery = sa().cargo.amount;
+    Object.assign(sa(), { x: own.x * 16 + 8, y: own.y * 16 + 12 });
+    await a.waitForFunction(([id, score]) => WGame.G.scores.find(row => row[0] === id)?.[1] === score,
+      ['p' + ida, seenScore + Math.round(room.cfg.score.loot + delivery * room.cfg.score.lootGold)]);
     Object.assign(sa(), spot); const ai = Eco.invOf(room, ida); ai.ammo.basic = 0;
     await a.waitForFunction(() => WGame.G.bm?.ammo?.basic === 0 && !WGame.insideHQ());
     await a.mouse.move(400, 410); await a.mouse.down();
@@ -119,9 +137,14 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     await a.waitForFunction(total => document.querySelector('#round-income-value').textContent === total, total);
     const count = await a.evaluate(() => qaSounds.filter(([n]) => n === 'cashout').length);
     assert.equal(count, Math.ceil(Number(total.replace(/\D/g, '')) / 50));
+    await a.locator('.round-team:not(.hidden)').first().waitFor();
+    assert.equal(await a.locator('.round-team:not(.hidden)').count(), 1);
+    await a.locator('#btn-result-skip').click();
+    assert.equal(await a.locator('.round-totals:not(.hidden)').count(), 2);
     await a.screenshot({ path: '/tmp/opencode/winter22-income.png' });
     await a.locator('#btn-result-next').click(); assert.equal(g.phase, 'result');
     await b.locator('#btn-result-next').click(); await phase(a, 'gather'); assert.equal(g.round, 2);
+    assert.equal(Eco.statOf(room, ida).support, g.results[0].ranking.find(t => t.id === 'p' + ida).support);
     assert.equal(Profile.get(ida).xp, 0);
     for (const round of [2, 3]) {
       for (const name of ['prepare', 'battle', 'result']) {
@@ -134,7 +157,8 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     }
     assert.ok(await a.locator('#btn-result-next').isEnabled());
     await a.locator('#btn-result-next').click();
-    await a.locator('#result-title').getByText('최종 순위', { exact: true }).waitFor().catch(e => { throw new Error(`Final view: ${g.phase}, ${errors.join(', ')}`, { cause: e }); });
+    await a.locator('#result-title').getByText('겨울 원정대 시상식', { exact: true }).waitFor().catch(e => { throw new Error(`Final view: ${g.phase}, ${errors.join(', ')}`, { cause: e }); });
+    assert.equal(await a.locator('.award-rounds span').count(), 6);
     const xp = g.final.players.find(p => p.uid === ida).score;
     assert.ok(xp > 0); assert.equal(Profile.get(ida).xp, Math.round(xp));
     await a.reload(); await a.locator('#main-xp').getByText(`Lv. ${Profile.get(ida).level}`, { exact: true }).waitFor();

@@ -17,6 +17,7 @@
  * - 시간 종료 때 1등 HP가 같으면 단판 승부전(rooms.js) — 그 동안은 자연히 녹지 않고, HP 차이가 생기면 바로 끝.
  */
 const Eco = require('./economy');
+const Scoring = require('./scoring');
 const WorldGen = require('../public/js/worldgen');
 
 const now = () => Date.now();
@@ -54,6 +55,13 @@ function start(room, H) {
     s.dig = null; s.loot = null; s.vaultTraps = new Set();
   }
   g.combatH = H;  // game.js 의 도우미 (막힘 판정, 부활 위치, 진영 ID)
+  if (room.tutorial) {
+    const home = g.world.bases.find(b => b.id === H.baseIdOf(room.hostId));
+    const points = [[0, 5], [2, 4], [-2, 4], [0, 4], [2, 5], [-2, 5]].map(([dx, dy]) => ({ x: (home.x + dx) * 16 + 8, y: (home.y + dy) * 16 + 12 }));
+    const point = points.find(({ x, y }) => !H.blocked(g.world, x, y) && !H.isSolidPx(g.world, x, y - 9)) || H.spawnFor(room.players.get(room.hostId));
+    g.tutorialBotDown = false;
+    g.dummies.set(g.dummySeq, { id: g.dummySeq++, ...point, hp: 20, max: 20, tutorial: true });
+  }
 }
 
 function stop(room) {
@@ -234,11 +242,6 @@ function land(room, b, x, y, victim, wallX, wallY) {
     return;
   }
   if (b.ult) return landUlt(room, b, x, y, victim, wallX, wallY);
-  if (room.tutorial && wallX != null && snowmanAt(room, wallX, wallY)?.team === 'practice') {
-    const g = room.game;
-    g.snowmen.practice = 0; g.lastHit.practice = g.combatH.baseIdOf(b.owner);
-    fx(room, { k: 'smDamage', side: 'practice', damage: snowMax(room) });
-  }
   const row = ballRow(room, b.type);
   if (victim) applyHit(room, b, victim);
   if (b.type === 'firework') {
@@ -328,6 +331,7 @@ function lootTarget(room, uid) {
 }
 function lootStart(room, uid) {
   const e = canAct(room, uid); if (e) return { ok: false, error: e };
+  if (room.tutorial && !room.game.tutorialBotDown) return { ok: false, error: '먼저 우리 본부 밖 눈사람 봇을 쓰러뜨려요' };
   const g = room.game, s = g.pos.get(uid);
   if (s.cargo) return { ok: false, error: '들고 있는 몫부터 본부에 가져가세요' };
   if (s.loot) return { ok: true, sec: s.loot.sec, endsAt: s.loot.endsAt };
@@ -403,6 +407,7 @@ function throwPower(room, uid, inv) {
 }
 
 function practiceDummy(room, uid, p) {
+  if (room.tutorial) return { ok: false, error: '튜토리얼의 눈사람 봇은 변경할 수 없어요' };
   const g = room.game, player = g.pos.get(uid);
   if (g.phase !== 'battle' || g.tiebreak || g.lootWindow) return { ok: false, error: '일반 전투 중에만 더미를 관리할 수 있어요' };
   const spawn = p.action === 'dummySpawn';
@@ -423,7 +428,10 @@ function hitDummy(room, shot, dummy) {
   const g = room.game, dmg = (shot.ult ? room.cfg.combat.ultDamage : (ballRow(room, shot.type)?.damage || 0) * distFactor(room, shot, dummy)) * shot.power;
   dummy.hp = Math.max(0, dummy.hp - dmg);
   fx(room, { k: 'hit', x: dummy.x, y: dummy.y - 10, by: shot.owner, b: shot.type, d: Math.round(dmg) });
-  if (!dummy.hp) g.dummies.delete(dummy.id);
+  if (!dummy.hp) {
+    g.dummies.delete(dummy.id);
+    if (dummy.tutorial) g.tutorialBotDown = true;
+  }
 }
 function spawnBoss(room, kind) {
   const g = room.game, c = room.cfg.boss;
@@ -684,7 +692,7 @@ function snapExtra(room, viewerId) {
     lt: Object.entries(g.lootable || {}).map(([id, l]) => {
       const s = g.pos.get(viewerId), near = s && Math.hypot(l.x - s.x, l.y - s.y) <= (Number(room.cfg.vault.lootRangePx) || 30) && g.combatH?.insideHQ(viewerId, l.base);
       const v = near ? Eco.vaultOf(room, id) : null;
-      return [id, l.x, l.y, l.looted || l.outstanding ? 1 : 0, v ? Math.max(Math.round(Number(room.cfg.vault.lootMinGold) || 0), Math.floor(Math.max(0, v.gold - v.pending) * (Number(room.cfg.vault.lootPct) || 0) / 100)) : null];
+      return [id, l.x, l.y, l.looted || l.outstanding || (room.tutorial && !g.tutorialBotDown) ? 1 : 0, v ? Math.max(Math.round(Number(room.cfg.vault.lootMinGold) || 0), Math.floor(Math.max(0, v.gold - v.pending) * (Number(room.cfg.vault.lootPct) || 0) / 100)) : null];
     }), boss: g.boss, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
   if (g.dummies?.size) out.dummies = [...g.dummies.values()];
   const s = g.pos.get(viewerId);
@@ -700,38 +708,38 @@ function flushFx(room) { const g = room.game; g.fxOut = g.fx || []; g.fx = []; }
 
 /**
  * 전투가 끝났을 때 결과
- * - 순위: 살아남은 팀이 위, 그중 눈사람 HP 높은 순. 탈락 팀은 늦게 탈락한 순.
- * - 1등 HP가 같으면(단판 승부전 뒤에도) 공동 승리.
- * - 승리/패배 보상을 자동 입금하고, 승점을 더함.
+ * 미배송 약탈금은 돌려준 뒤, 실시간 점수와 같은 규칙으로 순위와 승점을 확정한다.
  */
 function result(room) {
-  const g = room.game, H = g.combatH, cfg = room.cfg;
+  const g = room.game, cfg = room.cfg;
+  if (g.roundResult?.round === g.round) return g.roundResult;
+  for (const s of g.pos.values()) returnCargo(room, s);
+  const scores = new Map(Scoring.sides(room).map(row => [row.id, row]));
   const rows = g.world.bases.map(b => {
     const us = sideUids(room, b.id);
-    return { id: b.id, name: b.name, color: b.color, hp: +(g.snowmen[b.id] || 0).toFixed(1), elim: !!(g.elim && g.elim[b.id]), elimAt: (g.elim && g.elim[b.id]) || 0,
+    return { ...scores.get(b.id), name: b.name, color: b.color, hp: +(g.snowmen[b.id] || 0).toFixed(1), elim: !!g.elim?.[b.id],
       kills: us.reduce((a, u) => a + Eco.statOf(room, u).kills, 0), looted: g.lootable[b.id] ? !!g.lootable[b.id].looted : false };
   });
-  rows.sort((a, b) => (a.elim - b.elim) || (a.elim ? b.elimAt - a.elimAt : b.hp - a.hp));
-  const top = rows.filter(r => !r.elim);
-  const lead = top.length ? top : rows.slice(0, 1);
-  const winners = lead.filter(r => Math.abs(r.hp - lead[0].hp) < 0.05 && r.elim === lead[0].elim).map(r => r.id);
+  rows.sort((a, b) => b.score - a.score);
+  const winners = rows.filter(r => r.score === rows[0]?.score).map(r => r.id);
   const draw = winners.length > 1;
   // 공동 순위
-  rows.forEach((r, i) => { const prev = rows[i - 1]; r.place = prev && prev.elim === r.elim && Math.abs(prev.hp - r.hp) < 0.05 && (!r.elim || prev.elimAt === r.elimAt) ? prev.place : i + 1; delete r.elimAt; });
+  rows.forEach((r, i) => { const prev = rows[i - 1]; r.place = prev?.score === r.score ? prev.place : i + 1; });
   // 보상과 승점
   const rk = cfg.ranking || {}, rw = cfg.reward;
   if (!g.points) g.points = {};
+  if (!g.scoreSum) g.scoreSum = {};
   for (const r of rows) {
     const win = winners.includes(r.id);
     r.win = win;
-    r.pts = win ? Number(draw ? rk.drawPoints : rk.winPoints) || 0 : Number(rk.losePoints) || 0;
+    r.pts = Scoring.victoryPoints(r.score, rk);
+    g.scoreSum[r.id] = (g.scoreSum[r.id] || 0) + r.score;
     g.points[r.id] = (g.points[r.id] || 0) + r.pts;
     if (!g.wins) g.wins = {};
     if (win) g.wins[r.id] = (g.wins[r.id] || 0) + 1;
     if (!g.hpSum) g.hpSum = {};
     g.hpSum[r.id] = +((g.hpSum[r.id] || 0) + r.hp).toFixed(1);
-    const amt = Number(win ? rw.winRewardPerPlayer : rw.loseRewardPerPlayer) || 0;
-    for (const u of sideUids(room, r.id)) { if (amt > 0) { Eco.credit(Eco.invOf(room, u), amt, true); Eco.addStat(room, u, 'reward', amt); } }
+    r.support = g.round < room.settings.rounds ? (Number(rw[`support${r.place}`]) || 0) : 0;
     r.total = g.points[r.id];
   }
   const players = playerRows(room, false);
@@ -740,7 +748,7 @@ function result(room) {
   const worst = alive.length >= 2 ? alive.reduce((a, b) => (b.score < a.score ? b : a)) : null;
   if (mvp) { mvp.mvp = true; if (!g.mvps) g.mvps = []; g.mvps.push({ round: g.round, uid: mvp.uid, name: mvp.name, color: mvp.color, score: mvp.score }); }
   if (worst && worst !== mvp) worst.worst = true;
-  return { round: g.round, ranking: rows, winners, winner: draw ? null : winners[0] || null, draw, tiebreak: !!g.tiebreak, players,
+  return g.roundResult = { round: g.round, ranking: rows, winners, winner: draw ? null : winners[0] || null, draw, tiebreak: !!g.tiebreak, players,
     mvp: mvp ? mvp.uid : null, worst: worst && worst !== mvp ? worst.uid : null };
 }
 
@@ -754,7 +762,7 @@ function playerRows(room, total) {
     const name = p ? p.username : (g.names && g.names[uid]) || '?';
     out.push({ uid, name, side: p ? H.baseIdOf(uid) : (g.sideOfLeft && g.sideOfLeft[uid]) || null, color: g.colors[uid] || '#ccc', left: !p,
       kills: st.kills, deaths: st.deaths, dug: st.dug, sold: st.sold, loot: st.loot, reward: st.reward, killGold: st.killGold, lootN: st.lootN,
-      earned: st.sold + st.loot + st.reward + st.killGold + st.flipProfit + st.interest, gold: inv ? inv.gold : 0, level: Eco.peak(inv),
+      earned: st.sold + st.loot + st.reward + st.killGold + st.flipProfit + st.interest + st.support, gold: inv ? inv.gold : 0, level: Eco.peak(inv),
       dmg: Math.round(st.dmg), taken: Math.round(st.taken), smDmg: +st.smDmg.toFixed(1), smHeal: +st.smHeal.toFixed(1),
       throws: st.throws, hits: st.hits, acc: st.throws ? Math.round(st.hits / st.throws * 100) : 0,
       tackles: st.tackles, trapHits: st.trapHits, digValue: st.digValue, interest: st.interest, score: scoreOf(room, st) });
@@ -763,23 +771,23 @@ function playerRows(room, total) {
 }
 /** 기여도 점수: 준 피해, 처치, 눈사람 피해·회복, 번 골드, 금고 털기 - 사망 (가중치는 어드민 '기여도 점수') */
 function scoreOf(room, st) {
-  const w = room.cfg.score || {};
-  const earned = st.sold + st.loot + st.reward + st.killGold;
-  return Math.round(st.dmg * (Number(w.damage) || 0) + st.kills * (Number(w.kill) || 0) + (st.smDmg + st.smHeal) * (Number(w.snowman) || 0)
-    + earned * (Number(w.gold) || 0) + st.lootN * (Number(w.loot) || 0) - st.deaths * (Number(w.death) || 0));
+  return Scoring.totalOf(Scoring.contribution(st, room.cfg.score));
 }
 
-/** 마지막 라운드 뒤 최종 순위: 승점 → 남은 눈사람 HP 합계 → 처치 수 */
+/** 마지막 라운드 뒤 최종 순위: 누적 승점 → 라운드 총점 */
 function finalStandings(room) {
   const g = room.game;
   const players = playerRows(room, true);
   const sides = g.world.bases.map(b => {
     const mine = players.filter(p => p.side === b.id);
-    return { id: b.id, name: b.name, color: b.color, points: (g.points || {})[b.id] || 0, wins: (g.wins || {})[b.id] || 0, hpSum: (g.hpSum || {})[b.id] || 0,
+    const breakdown = {};
+    for (const round of g.results || []) for (const [k, value] of Object.entries(round.ranking.find(row => row.id === b.id)?.breakdown || {})) breakdown[k] = (breakdown[k] || 0) + value;
+    return { id: b.id, name: b.name, color: b.color, points: (g.points || {})[b.id] || 0, score: g.scoreSum?.[b.id] || 0, breakdown,
+      rounds: (g.results || []).map(r => ({ round: r.round, pts: r.ranking.find(row => row.id === b.id)?.pts ?? 0 })), wins: (g.wins || {})[b.id] || 0, hpSum: (g.hpSum || {})[b.id] || 0,
       kills: mine.reduce((a, p) => a + p.kills, 0), earned: mine.reduce((a, p) => a + p.earned, 0), gold: mine.reduce((a, p) => a + p.gold, 0) + ((g.vaults || {})[b.id] ? g.vaults[b.id].gold : 0) };
   });
-  sides.sort((a, b) => b.points - a.points || b.hpSum - a.hpSum || b.kills - a.kills);
-  sides.forEach((s, i) => { const p = sides[i - 1]; s.place = p && p.points === s.points && p.hpSum === s.hpSum && p.kills === s.kills ? p.place : i + 1; });
+  sides.sort((a, b) => b.points - a.points || b.score - a.score);
+  sides.forEach((s, i) => { const p = sides[i - 1]; s.place = p?.points === s.points && p.score === s.score ? p.place : i + 1; });
   const top = players.filter(p => !p.left);
   const mvp = top.length ? top.reduce((a, b) => (b.score > a.score ? b : a)) : null;
   return { sides, players, rounds: g.round, mvp: mvp ? mvp.uid : null, roundMvps: g.mvps || [] };

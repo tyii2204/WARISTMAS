@@ -5,6 +5,7 @@ const Game = require('../server/game');
 const Eco = require('../server/economy');
 const Combat = require('../server/combat');
 const World = require('../public/js/worldgen');
+const Scoring = require('../server/scoring');
 
 function setup(phase = 'gather') {
   const cfg = Object.fromEntries(Object.entries(definitions.settings).map(([k, s]) => [k, Object.fromEntries(Object.entries(s.items).map(([id, r]) => [id, r.value]))]));
@@ -174,10 +175,43 @@ test('security stuns, notifies only the owner, and loot needs delivery', () => {
   const started = Combat.lootStart(r, 1); assert.ok(started.ok); assert.ok(started.sec > r.cfg.vault.lootSec);
   s.loot.endsAt = 0; Combat.tick(r, 0);
   assert.equal(s.cargo.amount, 500); assert.equal(Eco.invOf(r, 1).gold, 0);
+  assert.equal(Scoring.sides(r).find(t => t.id === 'p1').score, 0);
+  assert.equal(Scoring.sides(r).find(t => t.id === 'p2').vaultStatus, 'carried');
   Combat.returnCargo(r, s); assert.equal(v.gold, 1000);
   assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
   const own = g.world.bases.find(b => b.id === 'p1'); Object.assign(s, { x: own.x * 16 + 8, y: own.y * 16 + 12 });
   Combat.tick(r, 0); assert.equal(Eco.invOf(r, 1).gold, 500); assert.equal(s.cargo, null); assert.equal(target.looted, 1);
+  assert.equal(Scoring.sides(r).find(t => t.id === 'p1').breakdown.loot, 190);
+});
+
+test('score edges, one vault per team, support and final ties', () => {
+  assert.deepEqual([0, 100, 101, 1000, 1001].map(s => Scoring.victoryPoints(s)), [0, 0, 1, 1, 2]);
+  const r = setup('battle'), g = r.game; r.settings.rounds = 2;
+  r.settings.mode = 'team'; r.players.get(1).team = 'p1'; r.players.get(2).team = 'p1';
+  Eco.addStat(r, 1, 'kills', 2); Eco.addStat(r, 2, 'dmg', 50); Eco.vaultOf(r, 'p1').gold = 200;
+  assert.deepEqual(Scoring.sides(r).find(t => t.id === 'p1').breakdown, { kill: 2 * r.cfg.score.kill, damage: Math.round(50 * r.cfg.score.damage), death: 0, snowman: 0, loot: 0, earned: 0, vault: 10 });
+  r.players.get(2).team = 'p2';
+  const result = Combat.result(r); g.results = [result];
+  assert.strictEqual(Combat.result(r), result);
+  assert.ok(result.ranking[0].score > result.ranking[1].score);
+  const before = Eco.invOf(r, 2).gold; g.round++; g.rstats.clear();
+  Scoring.giveSupport(r); Scoring.giveSupport(r);
+  assert.equal(Eco.invOf(r, 2).gold - before, r.cfg.reward.support2);
+  assert.equal(Scoring.sides(r).find(t => t.id === 'p2').score, 0);
+  g.points = { p1: 1, p2: 1 }; g.scoreSum = { p1: 100, p2: 101 };
+  assert.equal(Combat.finalStandings(r).sides[0].id, 'p2');
+  g.scoreSum.p1 = 101; assert.deepEqual(Combat.finalStandings(r).sides.map(t => t.place), [1, 1]);
+});
+
+test('special ammo is only sold in packs of six, from wallet and vault', () => {
+  const r = setup('battle'), g = r.game, inv = Eco.invOf(r, 1), home = g.world.bases[0];
+  Object.assign(g.pos.get(1), { x: home.x * 16 + 8, y: home.y * 16 + 12 });
+  const price = r.cfg.tables.snowballs.find(x => x.id === 'stone').price;
+  inv.gold = price; Eco.vaultOf(r, 'p1').gold = price;
+  assert.equal(Game.action(r, 1, 'ammo', { id: 'stone', ten: true }).ok, false);
+  assert.ok(Game.action(r, 1, 'ammo', { id: 'stone' }).ok); assert.equal(inv.ammo.stone, 6);
+  assert.ok(Game.action(r, 1, 'ammo', { id: 'stone', fromVault: true }).ok); assert.equal(inv.ammo.stone, 12);
+  assert.equal(Eco.vaultOf(r, 'p1').gold, 0);
 });
 
 for (const type of ['grinch', 'santa']) test(`${type}: only the winning side receives the boss reward`, () => {

@@ -917,7 +917,7 @@
       const step = frame === 1 ? 1 : frame === 3 ? -1 : 0;
       const hatC = [shade(hat, 1.3), hat, shade(hat, 0.78), shade(hat, 0.58)];
       const sk = P.skin, hr = P.hair;
-      const advanced = ['#903e79', '#448fbd', '#b14f40', '#3aa384', '#655c9a'][outfit?.coat - 5];
+      const advanced = ['#903e79', '#448fbd', '#b14f40', '#3aa384', '#655c9a', '#5077bb'][outfit?.coat - 5];
       const ct = advanced ? [.45,.69,.9,1.2,1.56].map(n => shade(advanced,n)) : [P.coat, ['#14282a','#263c37','#35534c','#597164','#829882'], ['#302437','#50394a','#684c5d','#986f73','#bc9292'], ['#21203e','#363759','#494c77','#636a99','#858fba'], ['#5f3c28','#896035','#ae783a','#ce974c','#e6bd78']][outfit?.coat || 0] || P.coat;
       const scarf = ['#df688d','#6ccbe5','#448f7c','#af99eb','#f0af58'][outfit?.scarf - 5] || (outfit ? hatC[2] : '#4a5a8c'), scarfHi = outfit?.scarf >= 5 ? shade(scarf,1.4) : outfit ? hatC[0] : '#5f72aa';
       const glove = outfit ? hatC[3] : P.red[2], gloveHi = outfit ? hatC[1] : P.red[3];
@@ -966,7 +966,8 @@
       if (outfit) { rx(side ? 9 : (dir === 1 ? 7 : 5), bY + 5, 2, 2, hatC[1]); if (outfit.coat === 1 && dir === 0) rx(7, bY + 5, 2, 1, '#dfba80'); }
       if (outfit?.scarf === 3) { const x = side ? 4 : dir === 1 ? 5 : 10; rx(x, bY + 1, 2, 7, scarf); rx(x, bY + 7, 2, 1, scarfHi); }
       if (outfit?.scarf === 4) { rx(4, bY - 1, 8, 3, scarf); rx(4, bY - 1, 8, 1, scarfHi); }
-      if (outfit?.scarf >= 5) { const len = outfit.scarf - 3; for (let j = 0; j < len; j++) { rx(9 + j % 2, bY + j, 3, 1, outfit.scarf === 9 ? ['#ff8b8b','#ffe487','#7ce694','#8fd3ff','#dda3ff'][j % 5] : j % 2 ? scarfHi : scarf); } }
+      if (outfit?.coat === 10) { rx(4, bY + 1, 2, 6, '#7e73cf'); rx(11, bY + 1, 2, 6, '#7e73cf'); px(6, bY + 4, '#ffefa9'); px(10, bY + 6, '#defbff'); px(5, bY + 6, '#a8eaff'); }
+      if (outfit?.scarf >= 5) { const len = outfit.scarf - 3; for (let j = 0; j < len; j++) { rx(9 + j % 2, bY + j, 3, 1, outfit.scarf === 10 ? ['#b5ffff','#6fd8ff','#8b8af4','#ead8ff'][j % 4] : outfit.scarf === 9 ? ['#ff8b8b','#ffe487','#7ce694','#8fd3ff','#dda3ff'][j % 5] : j % 2 ? scarfHi : scarf); } }
       // --- 머리 (큰 머리 = 귀여운 비율)
       const hY = 2 + bob;
       if (dir === 0) {
@@ -1015,6 +1016,7 @@
         else if (h === 5) { rx(3, hY + 1, 10, 3, c); for (const x of [3,7,11]) rx(x, hY - 2, 2, 3, c); px(8,hY+2,'#fff3a2'); }
         else if (h === 6) { rx(4,hY-3,8,6,c); rx(2,hY+2,12,2,c); rx(4,hY+1,8,1,hatC[0]); }
         else if (h === 7) { rx(2,hY,2,7,c); rx(12,hY,2,7,c); rx(4,hY-1,8,2,c); }
+        else if (h === 10) { rx(3,hY+1,10,3,'#8060b6'); rx(4,hY,8,2,'#aeafff'); [4,7,10].forEach((x,i) => { rx(x,hY-1-(i%2),2,3,'#ffdda2'); px(x+1,hY-1-(i%2),'#fff9d8'); }); px(8,hY+2,'#b8ffff'); }
         else { rx(7,hY-3,2,6,c); rx(5,hY-1,6,2,c); }
         return;
       }
@@ -1101,12 +1103,30 @@
     return { color: LV_COL[lv - 1], glow: lv <= 1 ? 0 : Math.min(4, (lv - 1) * 4 / 9), angel: lv >= 10 };
   }
   /** 머리 위 엔젤 링 (도트 타원, 반짝임) */
-  function angelRing(ctx, x, y, t) {
+  const emotes = {
+    '😎': ['멋져요', '#ffd56a', ['..#####..','.#######.','#########','##..#..##','##..#..##','#########','.##...##.','..#####..']],
+    '❄️': ['눈꽃', '#a4eaff', ['....#....','.#..#..#.','..#.#.#..','...###...','#########','...###...','..#.#.#..','.#..#..#.','....#....']],
+    '😂': ['웃겨요', '#ffd56a', ['..#####..','.#######.','###.#.###','#########','##.....##','.##...##.','..#####..']],
+    '🎁': ['선물', '#ff899c', ['..#...#..','...#.#...','....#....','#########','####.####','####.####','.###.###.','.###.###.','.#######.']],
+    '🔥': ['불이야', '#ff9864', ['....#....','...##....','...###.#.','..####.#.','.#.#####.','.###.###.','.##...##.','..##.##..','...###...']],
+    '👋': ['안녕', '#ffcf9a', ['.#.#.#...','.#.#.#.#.','.#.#.#.#.','########.','########.','.#######.','..#####..','...###...']],
+    '😤': ['분해요', '#fb9d8b', ['..#####..','.#######.','##.###.##','###.#.###','#########','###...###','.#######.','..#####..']],
+    '🏆': ['우승', '#ffdc66', ['#########','##.###.##','#..###..#','.#######.','...###...','....#....','....#....','..#####..']]
+  };
+  function emoteSprite(id) {
+    const [, color, mask] = emotes[id] || emotes['❄️'];
+    return cached(`emote_${id}`, 13, 13, b => {
+      mask.forEach((row, y) => [...row].forEach((p, x) => { if (p === '#') b.r(x + 1, y + 1, 3, 3, '#241b36'); }));
+      mask.forEach((row, y) => [...row].forEach((p, x) => { if (p === '#') b.p(x + 2, y + 2, y < 2 ? '#fff5df' : color); }));
+    });
+  }
+  function angelRing(ctx, x, y, t, strength = 1) {
     const b = Math.round(Math.sin(t * 3) * 1);
     ctx.save();
     ctx.globalAlpha = 0.35; ctx.fillStyle = '#fff6d6'; ctx.fillRect(Math.round(x - 6), y - 1 + b, 12, 4);
     ctx.globalAlpha = 1; ctx.fillStyle = '#ffd36b';
-    for (let i = 0; i < 8; i++) { ctx.fillStyle = `hsl(${(i * 43 + t * 95) % 360} 95% 72%)`; ctx.fillRect(Math.round(x - 4 + i), y + b, 1, 1); ctx.fillRect(Math.round(x - 4 + i), y + 2 + b, 1, 1); }
+    const width = 7 + Math.max(1, strength);
+    for (let i = 0; i < width; i++) { ctx.fillStyle = `hsl(${(i * 360 / width + t * 95) % 360} 95% ${69 + strength * 2}%)`; ctx.fillRect(Math.round(x - width / 2 + i), y + b, 1, 1); ctx.fillRect(Math.round(x - width / 2 + i), y + 2 + b, 1, 1); }
     ctx.fillRect(Math.round(x - 5), y + 1 + b, 1, 1); ctx.fillRect(Math.round(x + 4), y + 1 + b, 1, 1);
     ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(x - 3 + ((t * 6) | 0) % 6), y + b, 1, 1);
     ctx.restore();
@@ -1193,5 +1213,5 @@
     c.globalAlpha = Math.sin(sp * Math.PI) * 0.9; R(sx, y0 - 3, 1, 5, '#fff'); R(sx - 2, y0 - 1, 5, 1, '#fff'); c.globalAlpha = 1;
   }
 
-  window.Art = { drawLogo, silhouette, drawOutlined, tintOver, levelLook, angelRing, shovelGrade, trapIcon, ball, ballIcon, grave, FX_COL, bagIcon, overrides, itemIcon, itemCard, shovelIcon, coin, aura, hole, hqRoof, hqFront, T, P, shade, mix, mk, brush, outline, renderGround, tree, bush, rock, pile, tuft, fence, lamp, flag, deco, cabin, safe, snowman, bigTree, character, drawCharacter, shadowBlob, objectSprite, override, H };
+  window.Art = { drawLogo, silhouette, drawOutlined, tintOver, levelLook, angelRing, emotes, emoteSprite, shovelGrade, trapIcon, ball, ballIcon, grave, FX_COL, bagIcon, overrides, itemIcon, itemCard, shovelIcon, coin, aura, hole, hqRoof, hqFront, T, P, shade, mix, mk, brush, outline, renderGround, tree, bush, rock, pile, tuft, fence, lamp, flag, deco, cabin, safe, snowman, bigTree, character, drawCharacter, shadowBlob, objectSprite, override, H };
 })();

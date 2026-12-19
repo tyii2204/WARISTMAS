@@ -1,0 +1,46 @@
+const Eco = require('./economy');
+
+const fields = ['kill', 'death', 'damage', 'snowman', 'loot', 'earned', 'vault'];
+const weight = (w, k) => Number(w[k]) || 0;
+function contribution(stats, w = {}) {
+  return {
+    kill: stats.kills * weight(w, 'kill'), death: -stats.deaths * weight(w, 'death'),
+    damage: stats.dmg * weight(w, 'damage'), snowman: (stats.smDmg + stats.smHeal) * weight(w, 'snowman'),
+    loot: stats.lootN * weight(w, 'loot') + stats.loot * weight(w, 'lootGold'),
+    earned: stats.sold * weight(w, 'gold')
+  };
+}
+const totalOf = parts => Math.round(Object.values(parts).reduce((sum, n) => sum + n, 0));
+
+function sides(room) {
+  const g = room.game, w = room.cfg.score || {}, parts = Object.fromEntries(g.world.bases.map(b => [b.id, Object.fromEntries(fields.map(k => [k, 0]))]));
+  for (const [uid, stats] of g.rstats || []) {
+    const player = room.players.get(uid);
+    const side = player ? (room.settings.mode === 'team' ? player.team : 'p' + uid) : g.sideOfLeft?.[uid];
+    if (parts[side]) for (const [k, v] of Object.entries(contribution(stats, w))) parts[side][k] += v;
+  }
+  return g.world.bases.map(b => {
+    const v = g.vaults?.[b.id], balance = Math.max(0, (v?.gold || 0) - (v?.pending || 0));
+    const all = parts[b.id]; all.vault = balance * weight(w, 'vaultGold');
+    const breakdown = Object.fromEntries(Object.entries(all).map(([k, n]) => [k, Math.round(n)]));
+    return { id: b.id, score: Math.max(0, totalOf(breakdown)), breakdown, balance,
+      vaultStatus: g.phase !== 'battle' ? 'safe' : g.lootable?.[b.id]?.outstanding ? 'carried' : g.lootable?.[b.id]?.looted ? 'looted' : g.lootable?.[b.id]?.by != null ? 'opening' : 'safe' };
+  });
+}
+
+function victoryPoints(score, rules = {}) {
+  return score <= (rules.firstMax ?? 100) ? (rules.firstPoints ?? 0) : score <= (rules.secondMax ?? 1000) ? (rules.secondPoints ?? 1) : (rules.lastPoints ?? 2);
+}
+
+function giveSupport(room) {
+  const g = room.game, rows = g.results?.at(-1)?.ranking || [];
+  if (!rows.length || g.supportPaidRound === g.round) return;
+  g.supportPaidRound = g.round;
+  for (const p of room.players.values()) {
+    const side = room.settings.mode === 'team' ? p.team : 'p' + p.userId;
+    const amount = rows.find(r => r.id === side)?.support || 0;
+    if (amount) { Eco.credit(Eco.invOf(room, p.userId), amount); Eco.addStat(room, p.userId, 'support', amount); }
+  }
+}
+
+module.exports = { sides, victoryPoints, giveSupport, contribution, totalOf };
