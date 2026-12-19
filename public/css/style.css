@@ -693,3 +693,36 @@ body[data-phase=battle] #screen-game .me-sta { bottom: calc(max(12px, env(safe-a
   .boss-hud { top: 166px; width: min(45vw, 220px); }
   .end-warning { top: 30%; }
 }
+
+#avatar-dialog { width: min(660px, calc(100% - 22px)); }
+#avatar-dialog .avatar-editor { grid-template-columns: minmax(122px, 1.1fr) minmax(112px, 1fr); align-items: center; }
+#avatar-dialog .avatar-stage { align-self: stretch; background: radial-gradient(ellipse at 50% 76%, #678aa3, #203756 72%); }
+#avatar-dialog .avatar-stage canvas { width: min(100%, 215px, 48vh); }
+.money-picker { display: grid; gap: 8px; padding: 8px 0; }
+.money-selected output { color: #ffd991; font-weight: 800; font-variant-numeric: tabular-nums; }
+#shop-tabs .tab[hidden] { display: none; }
+#btn-feedback { background: #17253cde; }
+#modal-shop button:focus-visible, #btn-feedback:focus-visible { outline: 2px solid #ffe0a0; outline-offset: 2px; }
+body[data-screen=game] .toast { bottom: calc(max(12px, env(safe-area-inset-bottom)) + clamp(114px, 20vh, 162px)); }
+#screen-game .hud-team { top: max(23px, env(safe-area-inset-top)); width: clamp(140px, 22vw, 248px); }
+#screen-game .ht-bar { height: 7px; }
+#screen-game #map-stack .hud-minimap:not(.big) { width: clamp(110px, 20vw, 224px); }
+#screen-game #map-stack .hud-snow { max-width: 224px; }
+#screen-game .me-hp-bar { width: clamp(132px, 22vw, 195px); height: 11px; }
+#screen-game .me-sta-bar { width: clamp(116px, 19vw, 162px); height: 9px; }
+#screen-game .hud-bottom .slot { width: 48px; height: 48px; }
+#screen-game #btn-ult { translate: 0 -18px; }
+#btn-act .act-lbl { line-height: 1.15; word-break: keep-all; }
+#tackle-time { position: absolute; bottom: 3px; color: #fff; font-size: 11px; font-weight: 800; }
+#btn-tackle.cooling { opacity: 1; }
+#btn-tackle.cooling .act-ico, #btn-tackle.cooling .act-lbl { opacity: .72; }
+#btn-tackle.cooling kbd { visibility: hidden; }
+#btn-tackle.cooling::after { content: ''; position: absolute; inset: 0; padding: 3px; border-radius: inherit; background: conic-gradient(#fff var(--tackle-fill), #ffffff26 0); mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
+#screen-game #world, #screen-game .joystick { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+body[data-screen=game], html:has(body[data-screen=game]) { overscroll-behavior: none; }
+@media (max-width: 720px), (max-height: 500px) {
+  #screen-game .hud-bottom .slot { width: clamp(27px, 7.4vw, 40px); height: 38px; }
+  #screen-game .hud-team { top: 20px; width: min(176px, 24vw); }
+}
+@media (max-width: 520px) and (orientation: portrait) { #screen-game .hud-team { top: 65px; width: min(150px, 31vw); } }
+@media (max-width: 490px) { #avatar-dialog .avatar-fields { grid-template-columns: 1fr; } }

@@ -35,7 +35,11 @@
   }
   function openModal(id) { $('#' + id).classList.remove('hidden'); }
   function closeModal(id) { $('#' + id).classList.add('hidden'); }
-  $$('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('.modal').classList.add('hidden')));
+  $$('[data-close]').forEach(b => b.addEventListener('click', () => {
+    const id = b.closest('.modal').id;
+    if (id === 'modal-auth') afterLogin = null;
+    if (id === 'modal-shop') closeShop(); else closeModal(id);
+  }));
   function confirmBox(text) {
     return new Promise(res => {
       $('#confirm-text').textContent = text; openModal('modal-confirm');
@@ -66,7 +70,10 @@
     }
   }
   const feedback = $('#feedback-dialog');
-  $$('[data-feedback]').forEach(b => b.addEventListener('click', () => feedback.showModal()));
+  $('#btn-feedback').addEventListener('click', () => {
+    if (state.user) feedback.showModal();
+    else { afterLogin = () => feedback.showModal(); openModal('modal-auth'); }
+  });
   $('#feedback-close').addEventListener('click', () => feedback.close());
   $('#feedback-form').addEventListener('submit', async e => {
     e.preventDefault();
@@ -101,7 +108,7 @@
     function paint(cv, look, color, facing) {
       const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, cv.width, cv.height);
       ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(cv.width / 2, Math.round(cv.height * 0.75));
-      if (cv === canvas) ctx.scale(2.6, 2.6);
+      if (cv === canvas) { ctx.translate(0, 16); ctx.scale(4, 4); }
       Art.drawCharacter(ctx, 0, 0, color, facing, 0, 1, look); ctx.restore();
     }
     const renderMain = () => paint($('#main-char-cv'), outfit, accent, 0);
@@ -320,7 +327,7 @@
     state.role = isPlayer ? 'player' : 'spectator';
     if (st.limits) limits = st.limits;
     if (!prevStatus) { $('#chat-log').innerHTML = ''; $('#game-chat-log').innerHTML = ''; }
-    if (st.status === 'playing') { if (state.screen !== 'game') enterLandscape(); show('game'); renderGame(); }
+    if (st.status === 'playing') { show('game'); renderGame(); }
     else { show('lobby'); renderLobby(); }
     if (st.status === 'countdown' && prevStatus !== 'countdown') runCountdown();
   }
@@ -478,14 +485,6 @@
     final: { name: '최종', title: '최종 순위', desc: () => '모든 라운드가 끝났어요!' }
   };
 
-  /** 휴대폰: 게임에 들어갈 때 전체 화면 + 가로 고정 (되는 브라우저만) */
-  function enterLandscape() {
-    if (!coarse()) return;
-    const el = document.documentElement;
-    const lock = () => { try { const o = screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => {}); } catch (_) {} };
-    try { if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(lock).catch(lock); else lock(); } catch (_) { lock(); }
-  }
-
   function renderGame() {
     const r = state.room, g = r.game; if (!g) return;
     const ph = PHASE[g.phase] || PHASE.gather;
@@ -544,7 +543,8 @@
     if (!['gather', 'prepare', 'battle'].includes(g.phase)) $('#panel-board').classList.add('hidden');
     if (!inBattle) { $('#dead-overlay').classList.add('hidden'); $('#boss-hud').classList.add('hidden'); $('#cargo-hud').classList.add('hidden'); WGame.toggleUlt(false); }
     renderSnow();
-    if (!['gather', 'prepare'].includes(g.phase)) closeModal('modal-shop');
+    if (!['gather', 'prepare', 'battle'].includes(g.phase)) closeModal('modal-shop');
+    if (!$('#modal-shop').classList.contains('hidden')) renderShop();
     Sfx.setMode(inBattle ? 'battle' : (g.phase === 'result' || g.phase === 'final') ? 'off' : 'game');
     $('.game-center').classList.toggle('hidden', g.phase === 'result' || g.phase === 'final');
     renderResult();
@@ -557,7 +557,7 @@
     hideBanner(); $('#panel-board').classList.add('hidden');
     if (g.phase === 'gather') { Sfx.play('phase'); bigBanner(`${g.round}라운드 시작!`, '눈더미를 파서 선물을 모아요'); }
     else if (g.phase === 'prepare') Sfx.play('phase');
-    else if (g.phase === 'battle') { Sfx.play('battle'); bigBanner('전투 시작!', '상대 눈사람을 녹여라'); }
+    else if (g.phase === 'battle') { Sfx.play('battle'); bigBanner('전투 시작!', WGame.G.world?.battleIntro ?? '상대 눈사람을 녹여라!'); }
     else if (g.phase === 'result') {
       const r = g.results[g.results.length - 1]; const me = mySide();
       if (r && me && r.winners.includes(me)) { Sfx.play('win'); confetti(r.draw ? 120 : 220); }
@@ -768,18 +768,39 @@
   paintBagIcon();
 
   let shopTab = 'sell';
+  let shopOpener;
+  const battleShop = () => state.room?.game?.phase === 'battle';
+  function closeShop() {
+    closeModal('modal-shop');
+    if (shopOpener instanceof HTMLElement && shopOpener !== document.body) shopOpener.focus({ preventScroll: true });
+    shopOpener = null;
+  }
   window.addEventListener('keydown', (e) => {
-    if (!['Space', 'KeyE'].includes(e.code) || $('#modal-shop').classList.contains('hidden')) return;
+    const modal = $('#modal-shop');
+    if (modal.classList.contains('hidden')) return;
+    if (e.key === 'Tab') {
+      const controls = [...modal.querySelectorAll('button:not(:disabled)')].filter(b => b.getClientRects().length);
+      const edge = e.shiftKey ? controls[0] : controls.at(-1);
+      if (document.activeElement === edge || !modal.contains(document.activeElement)) {
+        e.preventDefault(); (e.shiftKey ? controls.at(-1) : controls[0])?.focus();
+      }
+      return;
+    }
+    if (!['Space', 'KeyE', 'Escape'].includes(e.code)) return;
+    if (e.code === 'Space' && (battleShop() || document.activeElement.matches('button:focus-visible'))) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (e.repeat) return;
-    if (e.code === 'KeyE') closeModal('modal-shop'); else $('#shop-sellall').click();
+    if (e.code === 'Space') $('#shop-sellall').click(); else closeShop();
   }, true);
   $('#shop-sellall').addEventListener('click', () => act('sell', { all: true }));
   async function openShop() {
     const r = await emit('game:act', { name: 'shopCheck' });
     if (!r.ok) return toast(r.error, true);
+    WGame.G.keys.clear(); WGame.G.shift = false; WGame.G.stopTouch?.();
+    if (battleShop()) shopTab = 'ammo';
+    shopOpener = document.activeElement;
     toggleBag(false); openModal('modal-shop'); renderShop();
-    WGame.G.keys.clear(); WGame.G.shift = false;
+    $(`#shop-tabs [data-stab="${shopTab}"]`)?.focus({ preventScroll: true });
   }
   $$('#shop-tabs .tab').forEach(t => t.addEventListener('click', () => { shopTab = t.dataset.stab; renderShop(); }));
   async function act(name, payload) {
@@ -791,30 +812,34 @@
 
   function lvTrack(lv) { return `<div class="lv-track">${Array.from({ length: 10 }, (_, i) => `<span class="${i < lv ? 'on' : ''}" style="--c:${Art.levelLook(i + 1).color}"></span>`).join('')}</div>`; }
   const wallet = me => me.unlimited ? 1e9 : me.gold;
-  const plusMoney = [10, 100, 500, 0].map(n => `<button type="button" class="btn btn-glass" data-add-money="${n}">${n ? `+${n}` : '초기화'}</button>`).join('');
-  let purchaseQty = {}, vaultAmount = '';
+  const moneyButtons = (amount, id, label) => `<div class="money-picker"><div class="money-selected">${label} <output id="${id}" aria-live="polite">${amount.toLocaleString()}G</output></div><div class="money-buttons">${[10, 100, 500, 0].map(n => `<button type="button" class="btn btn-glass" data-add-money="${n}">${n ? `+${n.toLocaleString()}G` : '초기화'}</button>`).join('')}</div></div>`;
+  let vaultAmount = 0;
   function growthRows(ids, rows, me, w) {
     return ids.map(id => {
       const lv = me.growth?.[id] || 1, next = rows.find(r => Number(r.level) === lv + 1);
       const unit = { move: '%', hp: ' HP', carry: '%', throw: '%', bag: '칸', drop: '%', interest: '%p', security: '초' }[id];
-      const effect = id === 'luck' ? `행운 +${me.luckPct}%` : id === 'speed' ? `눈더미 하나 ${me.digSec}초` : `기본 대비 +${Math.round((lv - 1) * (w.growth?.[id] || 0) * 100) / 100}${unit || ''}`;
-      return `<div class="shop-row"><div class="si"><div class="sn">${esc(w.growthLabels?.[id] || id)} · ${lv}단계 ${lv === 10 ? '<span class="angel-tag">엔젤</span>' : ''}</div><div class="sd">${effect}</div>${lvTrack(lv)}</div>${next ? `<button class="btn btn-glass" data-upgrade="${id}" ${wallet(me) < next.price ? 'disabled' : ''}>${Number(next.price).toLocaleString()}G</button>` : ''}</div>`;
+      const effect = id === 'interest' ? `전체 이자율 ${me.vault.rate.toLocaleString()}%` : id === 'security' ? `금고 여는 시간 ${me.vault.openSeconds.toLocaleString()}초` : id === 'luck' ? `행운 +${me.luckPct}%` : id === 'speed' ? `눈더미 하나 ${me.digSec}초` : `기본 대비 +${Math.round((lv - 1) * (w.growth?.[id] || 0) * 100) / 100}${unit || ''}`;
+      return `<div class="shop-row"><div class="si"><div class="sn">${esc(w.growthLabels?.[id] || id)} · ${lv}단계 ${lv === 10 ? '<span class="angel-tag">엔젤</span>' : ''}</div><div class="sd">${effect}</div>${lvTrack(lv)}</div>${next ? `<button class="btn btn-primary" data-upgrade="${id}" ${wallet(me) < next.price ? 'disabled' : ''}>${Number(next.price).toLocaleString()}G</button>` : ''}</div>`;
     }).join('');
   }
   const packButtons = (id, price, size, me, kind) => {
-    const max = price > 0 ? Math.min(1000, Math.floor(wallet(me) / price)) : 1000;
-    const key = `${kind}:${id}`, n = Math.min(max, purchaseQty[key] || 1);
-    return `<div class="pack-buttons"><button class="btn btn-glass" data-pack-add="${esc(key)}" data-max="${max}" ${n >= max ? 'disabled' : ''}>+10</button><button class="btn btn-primary" data-buy="${esc(id)}" data-kind="${kind}" data-n="${n}" ${!n ? 'disabled' : ''}>${(size * n).toLocaleString()}개 · ${(price * n).toLocaleString()}G</button></div>`;
+    size = Math.max(1, Math.floor(size) || 1);
+    const tenCost = Math.ceil(price * 10 / size);
+    const button = (label, cost, ten) => `<button type="button" class="btn btn-primary" data-buy="${esc(id)}" data-kind="${kind}" ${ten ? 'data-ten' : ''} ${wallet(me) < cost ? 'disabled' : ''}>${label} · ${cost.toLocaleString()}G</button>`;
+    return `<div class="pack-buttons">${size === 10 ? '' : button(`${size}개`, price, false)}${button('+10개', tenCost, true)}</div>`;
   };
   function renderShop() {
     const me = state.me; if (!me || !Array.isArray(me.bag)) return;
     me.tier = me.tier || { id: 'light', name: '가벼움', speed: 1 }; me.traps = me.traps || {};
-    if (flipBusy) return;
-    $$('#shop-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.stab === shopTab));
+    const battle = battleShop(), allowed = key => !battle || ['ammo', 'vault'].includes(key);
+    if (!allowed(shopTab)) shopTab = 'ammo';
+    if (flipBusy && shopTab === 'flip') return;
+    $$('#shop-tabs .tab').forEach(t => { t.classList.toggle('active', t.dataset.stab === shopTab); t.hidden = !allowed(t.dataset.stab); });
+    $('#shop-sellall').classList.toggle('hidden', battle);
     $('#shop-gold').textContent = me.unlimited ? '∞' : me.gold.toLocaleString();
     $('#shop-sellall').disabled = !WGame.insideHQ() || !me.bag.some(e => !e.coupon);
     const body = $('#shop-body'), T = tables(), w = WGame.G.world || {};
-    $('#shop-auto-note').classList.toggle('hidden', !w.autoDeposit);
+    $('#shop-auto-note').classList.toggle('hidden', battle || !w.autoDeposit);
     let html = '';
     if (shopTab === 'sell' && !WGame.insideHQ()) {
       html += '<div class="bag-empty">물건은 <b>본부 안</b>에 들어가야 팔 수 있어요.<br>정문으로 들어가서 다시 열어 주세요.</div>';
@@ -850,9 +875,10 @@
       if (!f) {
         html += `<div class="flip-box"><img class="flip-coin" id="flip-coin" src="${coinURL(flipLast)}" alt="동전">
           <p class="muted-note">판돈을 걸고 앞·뒤를 맞혀요. 맞히면 ×${cf.multiplier}, 틀리면 걸었던 돈이 사라져요.<br>언제든 멈추고 받을 수 있어요. 최대 ${cf.maxStreak}번 연속.</p>
-          <div class="flip-row"><input id="flip-stake" type="number" inputmode="numeric" min="0" value="${Math.min(me.gold, flipStake)}" aria-label="판돈"><button class="btn btn-primary" data-flipstart>걸기</button>
+          ${moneyButtons(Math.min(me.gold, flipStake), 'flip-stake', '선택한 판돈')}
+          <div class="flip-row"><button class="btn btn-primary" data-flipstart>걸기</button>
           ${coupons ? `<button class="btn btn-green" data-flipcoupon>행운 쿠폰 쓰기 (${coupons}장)</button>` : ''}</div>
-          <div class="money-buttons">${plusMoney}</div><p class="muted-note">최소 ${cf.minBet}G</p></div>`;
+          <p class="muted-note">최소 ${cf.minBet}G</p></div>`;
       } else {
         html += `<div class="flip-box"><img class="flip-coin" id="flip-coin" src="${coinURL(flipLast)}" alt="동전">
           <div class="flip-pot">${f.pot.toLocaleString()}G</div><div class="muted small">${f.streak}번 연속 성공${f.coupon ? ' · 쿠폰 판' : ''}</div>
@@ -864,27 +890,43 @@
       const v = me.vault;
       html += `<div class="shop-row cur"><div class="si"><div class="sn">${v.team ? '팀 금고' : '내 금고'}</div><div class="vault-big">${v.gold.toLocaleString()}G</div>${v.pending ? `<div class="sd">꺼내는 중 ${v.pending.toLocaleString()}G</div>` : ''}</div></div>
         <div class="vault-meta">다음 라운드 예상 이자 <b>+${v.nextInterest.toLocaleString()}G</b> · 채움 ${Math.min(100, Math.floor(v.gold / v.capacity * 100))}%<progress aria-label="금고 채움" max="${v.capacity}" value="${Math.min(v.gold, v.capacity)}"></progress></div>
-        <div class="vault-row"><input id="vault-amt" type="number" inputmode="numeric" min="0" value="${vaultAmount}" placeholder="금액" aria-label="금액">
-          <button class="btn btn-glass" data-dep>넣기</button><button class="btn btn-glass" data-depall>모두 넣기</button>
-          <button class="btn btn-glass" data-wd>꺼내기</button><button class="btn btn-glass" data-wdall>모두 꺼내기</button></div><div class="money-buttons">${plusMoney}</div>`;
-      html += growthRows(['interest', 'security'], T.upgrades, me, w);
+        ${moneyButtons(Math.min(vaultAmount, Math.max(battle ? 0 : me.gold, v.gold - v.pending)), 'vault-amt', '선택한 금액')}
+        <div class="vault-row">${battle ? '' : '<button class="btn btn-glass" data-dep>넣기</button><button class="btn btn-glass" data-depall>모두 넣기</button>'}
+          <button class="btn btn-glass" data-wd>꺼내기</button><button class="btn btn-glass" data-wdall>모두 꺼내기</button></div>`;
+      if (!battle) html += growthRows(['interest', 'security'], T.upgrades, me, w);
       if (me.mates.length) html += `<div class="shop-row"><div class="si"><div class="sn">팀원 골드</div><div class="sd">${me.mates.map(m => `${esc(m.name)}${m.me ? '(나)' : ''} ${m.gold.toLocaleString()}G`).join(' · ')}</div></div></div>`;
       html += `<div class="vault-log">${v.log.length ? v.log.map(l => `<div>· ${esc(l.text)}</div>`).join('') : '<div>아직 기록이 없어요.</div>'}</div>
         <p class="muted-note">금고에 넣은 골드는 ${v.team ? '팀원 누구나 꺼낼 수 있어요.' : '나중에 꺼내 쓸 수 있어요.'}</p>`;
     }
-    const scroll = body.scrollTop; body.innerHTML = html; body.scrollTop = scroll;
+    const scroll = body.scrollTop;
+    const focused = document.activeElement;
+    const focusKeys = body.contains(focused) && focused instanceof HTMLButtonElement ? Object.entries(focused.dataset) : null;
+    body.innerHTML = html; body.scrollTop = scroll;
     body.querySelectorAll('[data-sell]').forEach(b => b.addEventListener('click', () => act('sell', { key: b.dataset.sell, n: Number(b.dataset.n) })));
     body.querySelectorAll('[data-upgrade]').forEach(b => b.addEventListener('click', () => act('upgrade', { stat: b.dataset.upgrade })));
-    body.querySelectorAll('[data-pack-add]').forEach(b => b.addEventListener('click', () => { const key = b.dataset.packAdd; purchaseQty[key] = Math.min(Number(b.dataset.max), (purchaseQty[key] || 1) + 10); renderShop(); }));
-    body.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => { b.disabled = true; const { kind, buy, n } = b.dataset; delete purchaseQty[`${kind}:${buy}`]; act(kind, { id: buy, n: Number(n) }).then(renderShop); }));
+    body.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => { b.disabled = true; act(b.dataset.kind, { id: b.dataset.buy, ten: b.hasAttribute('data-ten') }).then(renderShop); }));
     const money = $('#flip-stake') || $('#vault-amt');
-    const setMoney = (v, max = money.id === 'flip-stake' ? me.gold : Math.max(me.gold, me.vault.gold - me.vault.pending)) => {
-      money.value = Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
-      if (money.id === 'flip-stake') flipStake = Number(money.value); else vaultAmount = Number(money.value);
-      return Number(money.value);
+    const available = me.vault.gold - me.vault.pending, isFlip = money?.id === 'flip-stake';
+    const cap = isFlip ? me.gold : Math.max(battle ? 0 : me.gold, available);
+    const updateAmount = amount => {
+      const selected = Math.max(0, Math.min(cap, amount));
+      if (isFlip) flipStake = selected; else vaultAmount = selected;
+      money.value = `${selected.toLocaleString()}G`;
+      for (const [key, disabled] of Object.entries({ flipstart: selected < (w.coinflip?.minBet ?? 10), dep: !selected || !me.gold, depall: !me.gold, wd: !selected || !available, wdall: !available })) {
+        const button = body.querySelector(`[data-${key}]`); if (button) button.disabled = disabled;
+      }
     };
-    if (money) { money.addEventListener('change', () => setMoney(money.value)); body.querySelectorAll('[data-add-money]').forEach(b => b.addEventListener('click', () => setMoney(Number(b.dataset.addMoney) ? Number(money.value) + Number(b.dataset.addMoney) : 0))); }
-    const fs = body.querySelector('[data-flipstart]'); if (fs) fs.addEventListener('click', () => { flipStake = Number($('#flip-stake').value) || 0; act('flipStart', { stake: flipStake }); });
+    if (money) {
+      updateAmount(isFlip ? flipStake : vaultAmount);
+      body.querySelectorAll('[data-add-money]').forEach(b => b.addEventListener('click', () => {
+        const step = Number(b.dataset.addMoney); updateAmount(step ? (isFlip ? flipStake : vaultAmount) + step : 0);
+      }));
+    }
+    if (focusKeys?.length) {
+      const next = [...body.querySelectorAll('button:not(:disabled)')].find(b => focusKeys.every(([key, val]) => b.dataset[key] === val));
+      (next || $(`#shop-tabs [data-stab="${shopTab}"]`))?.focus({ preventScroll: true });
+    }
+    const fs = body.querySelector('[data-flipstart]'); if (fs) fs.addEventListener('click', () => act('flipStart', { stake: flipStake }));
     const fc = body.querySelector('[data-flipcoupon]'); if (fc) fc.addEventListener('click', () => act('flipStart', { coupon: true }));
     body.querySelectorAll('[data-guess]').forEach(b => b.addEventListener('click', async () => {
       body.querySelectorAll('[data-guess]').forEach(x => x.disabled = true);
@@ -901,10 +943,10 @@
     }));
     const fcash = body.querySelector('[data-flipcash]'); if (fcash) fcash.addEventListener('click', () => act('flipCash'));
     const on2 = (sel, fn) => { const el = body.querySelector(sel); if (el) el.addEventListener('click', fn); };
-    on2('[data-dep]', () => act('deposit', { amount: setMoney(money.value, me.gold) })); on2('[data-depall]', () => act('deposit', { all: true }));
-    on2('[data-wd]', () => act('withdraw', { amount: setMoney(money.value, me.vault.gold - me.vault.pending) })); on2('[data-wdall]', () => act('withdraw', { all: true }));
+    on2('[data-dep]', () => act('deposit', { amount: Math.min(vaultAmount, me.gold) })); on2('[data-depall]', () => act('deposit', { all: true }));
+    on2('[data-wd]', () => act('withdraw', { amount: Math.min(vaultAmount, available) })); on2('[data-wdall]', () => act('withdraw', { all: true }));
   }
-  let flipStake = 50, flipLast = 'front', flipBusy = false;
+  let flipStake = 0, flipLast = 'front', flipBusy = false;
   /** 동전: 빠르게 돌다가 점점 느려지며 앞·뒤가 번갈아 보이고, 두근두근 소리 끝에 멈춤 */
   function spinCoin() {
     const img = $('#flip-coin'); let side = flipLast, stopped = false, delay = 40, timer;
@@ -988,6 +1030,14 @@
   }
   let lastSnowDraw = 0, lastHp = null;
   function onBattle(s) {
+    if (s.my) {
+      const btn = $('#btn-tackle'), time = $('#tackle-time'), sec = Math.ceil(s.my.cd / 1000);
+      const duration = (WGame.G.world?.stamina?.tackleCooldownSec || 1) * 1000;
+      btn.classList.toggle('cooling', sec > 0);
+      btn.style.setProperty('--tackle-fill', `${Math.ceil(Math.min(1, s.my.cd / duration) * 360)}deg`);
+      const text = sec ? `${sec}초` : '';
+      if (time.textContent !== text) { time.textContent = text; btn.setAttribute('aria-label', sec ? `태클 재사용까지 ${text}` : '태클'); }
+    }
     renderSnow.el = s.el || [];
     const t = performance.now(); if (t - lastSnowDraw > 400) { lastSnowDraw = t; renderSnow(); }
     // 팀원 체력 막대
@@ -1094,7 +1144,7 @@
     const n = WGame.nearInfo(), b = $('#btn-act');
     b.classList.toggle('hidden', !n);
     if (n) { $('#act-label').textContent = n.label; b.classList.toggle('shop', n.kind === 'shop'); b.classList.toggle('busy', n.kind === 'digging'); }
-    if (!$('#modal-shop').classList.contains('hidden') && !WGame.inShopZone()) { closeModal('modal-shop'); toast('상점에서 멀어져서 닫았어요'); }
+    if (!$('#modal-shop').classList.contains('hidden') && !(battleShop() ? WGame.insideHQ() && !WGame.G.bm?.dead && !WGame.G.bm?.elim && !WGame.G.meStun && !WGame.G.meDown : WGame.inShopZone())) { closeShop(); toast('상점을 닫았어요'); }
   }, 150);
   $('#btn-act').addEventListener('click', () => WGame.interact());
   WGame.G.hooks = {
@@ -1108,7 +1158,7 @@
     onBag: () => toggleBag(),
     onShop: openShop,
     onBattle, onFeed: feed,
-    onBallSel: (id) => { markBallSel(id); const r = WGame.ballRow(id); if (r) toast(`${r.name} 선택`); },
+    onBallSel: (id, silent) => { markBallSel(id); const r = WGame.ballRow(id); if (r && !silent) toast(`${r.name} 선택`); },
     onUltMode: (on) => $('#btn-ult').classList.toggle('armed', !!on),
     onBoard: () => toggleBoard()
   };
