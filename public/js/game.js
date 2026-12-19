@@ -1140,20 +1140,20 @@
     const a = currentAim(); if (!a) return;
     const c = G.world.combat || {}, ult = G.aimTouch ? G.aimTouch.ult : G.ultMode;
     const strength = throwStrength(a), color = '#14141a';
-    vctx.save(); vctx.strokeStyle = color; vctx.lineWidth = 1.6;
-    if (G.aimTouch) {
-      const { x, y } = worldOf(G.aimTouch.x, G.aimTouch.y), len = 13 + throwStrength(a) * 23;
-      const ox = x - cx, oy = y - cy, bend = 5 + strength * 6;
-      vctx.beginPath(); vctx.moveTo(ox, oy); vctx.quadraticCurveTo(ox + a.dx * len * .55 - a.dy * bend, oy + a.dy * len * .55 + a.dx * bend, ox + a.dx * len, oy + a.dy * len); vctx.stroke();
+    const dots = (x, y, start, len) => {
+      vctx.save(); vctx.fillStyle = color;
+      for (let d = start; d < len; d += 8) vctx.fillRect(Math.round(x + a.dx * d), Math.round(y + a.dy * d), 2, 2);
       vctx.restore();
+    };
+    if (G.aimTouch) {
+      const { x, y } = worldOf(G.aimTouch.x, G.aimTouch.y);
+      dots(x - cx, y - cy, 0, 13 + strength * 23);
       return;
     }
     const max = c.range || 220;
-    const len = ult ? Math.min(c.ultRange || 200, a.dist || c.ultRange || 200) : WinterMotion.throwProfile(throwStrength(a), Math.min(max, c.minRange || 48), max, 1).range;
+    const len = ult ? Math.min(c.ultRange || 200, a.dist || c.ultRange || 200) : WinterMotion.throwProfile(strength, Math.min(max, c.minRange || 48), max, 1).range;
     const x0 = G.me.x - cx, y0 = G.me.y - 9 - cy;
-    vctx.fillStyle = color;
-    for (let d = 10; d < len; d += 8) vctx.fillRect(Math.round(x0 + a.dx * d), Math.round(y0 + a.dy * d), 2, 2);
-    vctx.restore();
+    dots(x0, y0, 10, len);
     if (!ult) {   // 떨어질 자리 표시 + 힘 모으기 원
       const ex = Math.round(x0 + a.dx * len), ey = Math.round(y0 + a.dy * len);
       vctx.strokeStyle = color; vctx.lineWidth = 1; vctx.beginPath(); vctx.arc(ex, ey, 4, 0, 7); vctx.stroke();

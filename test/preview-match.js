@@ -145,8 +145,21 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 326, y: 400 }] });
       await mobile.waitForFunction(() => WGame.G.joy?.run && WGame.G.my.st < WGame.G.world.stamina.max);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await mobile.evaluate(() => {
+        const canvas = CanvasRenderingContext2D.prototype, fillRect = canvas.fillRect;
+        window.qaAimDots = [];
+        canvas.fillRect = function (x, y, w, h) {
+          if (WGame.G.aimTouch && this.fillStyle === '#14141a' && w === 2 && h === 2) window.qaAimDots.push([x, y]);
+          return fillRect.call(this, x, y, w, h);
+        };
+        window.qaRestoreFillRect = () => { canvas.fillRect = fillRect; };
+      });
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 725, y: 400 }] });
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 803, y: 400 }] });
+      await mobile.waitForFunction(() => window.qaAimDots.length >= 4, null, { timeout: 3000 });
+      const dots = await mobile.evaluate(() => { window.qaRestoreFillRect(); return window.qaAimDots.slice(0, 4); });
+      assert.deepEqual(dots.map(([x, y]) => [x - dots[0][0], y - dots[0][1]]), [[0, 0], [8, 0], [16, 0], [24, 0]]);
+      await mobile.screenshot({ path: '/tmp/opencode/winter13-touch-aim.png' });
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await mobile.waitForFunction(() => WGame.G.bm?.ammo.basic === 29, null, { timeout: 6000 });
       const leave = await mobile.locator('#btn-game-leave').boundingBox(), ult = await mobile.locator('#btn-ult').boundingBox();
@@ -154,7 +167,7 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await mobile.locator('#big-banner').waitFor({ state: 'hidden' });
       await main.screenshot({ path: '/tmp/opencode/winter11-combat.png' }); await mobile.screenshot({ path: '/tmp/opencode/winter11-combat-mobile.png' });
       await main.locator('#end-count:not(.hidden)').waitFor({ timeout: 32000 }); assert.match(await main.locator('#end-count').textContent(), /^[1-5]$/);
-      assert.deepEqual(errors, []); console.log('two players: color, shop, bulk pricing, upgrade, boss, tackle, touch throw and countdown');
+      assert.deepEqual(errors, []); console.log('two players: credits, shop, dummy controls, boss, tackle, dotted touch aim, throw and countdown');
     } catch (error) {
       for (const page of [main, mobile]) console.error(await page.evaluate(() => ({ phase: document.body.dataset.phase, screen: document.querySelector('.screen.active')?.id, hasWorld: !!WGame.G.world, hasPlayer: !!WGame.G.me, tackleSent: window.qaTackleSent, my: WGame.G.my, open: [...document.querySelectorAll('dialog[open], .modal:not(.hidden)')].map(e => e.id), toast: document.querySelector('#toast')?.textContent })));
       throw error;
