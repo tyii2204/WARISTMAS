@@ -76,8 +76,8 @@ function isEnvAdmin(id) {
 }
 function listUsers() {
   const env = envAdminNames();
-  return db.prepare('SELECT id, username, display_name, is_admin, created_at FROM users ORDER BY id').all()
-    .map(u => ({ id: u.id, username: u.username, displayName: u.display_name || u.username, isAdmin: !!u.is_admin, createdAt: u.created_at, env: env.includes(u.username.toLowerCase()) }));
+  return db.prepare('SELECT u.id, u.username, u.display_name, u.is_admin, u.created_at, p.xp FROM users u LEFT JOIN profiles p ON p.user_id = u.id ORDER BY u.id').all()
+    .map(u => ({ id: u.id, username: u.username, displayName: u.display_name || u.username, isAdmin: !!u.is_admin, createdAt: u.created_at, env: env.includes(u.username.toLowerCase()), level: Math.floor((u.xp || 0) / 100) + 1 }));
 }
 const editUser = db.transaction((id, actorId, input) => {
   const u = db.prepare('SELECT id, username, display_name, is_admin FROM users WHERE id = ?').get(id);
@@ -85,16 +85,26 @@ const editUser = db.transaction((id, actorId, input) => {
   const displayName = typeof input.displayName === 'string' ? input.displayName.trim() : '';
   if (!/^[가-힣A-Za-z0-9_ -]{2,16}$/u.test(displayName)) return { ok: false, error: '닉네임은 한글·영문·숫자·공백·밑줄·붙임표로 2~16자예요' };
   const env = isEnvAdmin(id), password = input.password ?? '', isAdmin = env || input.isAdmin === true;
+  const Profile = require('./profile'), level = input.level, username = typeof input.username === 'string' ? input.username.trim() : input.username === undefined ? u.username : '';
+  if (level !== undefined && (!Number.isInteger(level) || level < 1 || level > Profile.MAX_LEVEL)) return { ok: false, error: '레벨은 1~1,000,000 사이의 정수로 입력해 주세요' };
   if (id === actorId && !isAdmin) return { ok: false, error: '자기 자신의 어드민 권한은 해제할 수 없어요' };
   if (password !== '' && (env || typeof password !== 'string' || password.length < 4 || password.length > 64)) return { ok: false, error: env ? '환경 변수 계정의 비밀번호는 설정에서 바꿔 주세요' : '비밀번호는 4~64자예요' };
+  if (username !== u.username) {
+    if (env) return { ok: false, error: '환경 변수 계정의 로그인 이름은 설정에서 바꿔 주세요' };
+    const renamed = renameUser(id, username);
+    if (!renamed.ok) return renamed;
+  }
   db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(displayName, id);
   if (isAdmin !== !!u.is_admin) setAdmin(id, isAdmin);
   if (password) resetPassword(id, password);
-  return { ok: true, displayName, isAdmin, reset: !!password };
+  const levelChanged = level !== undefined && level !== Profile.get(id).level;
+  if (levelChanged) Profile.setLevel(id, level);
+  return { ok: true, username, displayName, isAdmin, levelChanged, level: Profile.get(id).level, reset: !!password };
 });
 function renameUser(id, name) {
   name = String(name || '').trim();
   if (!USERNAME_RE.test(name)) return { ok: false, error: '이름은 한글/영문/숫자/_ 2~12자입니다' };
+  if (envAdminNames().includes(name.toLowerCase())) return { ok: false, error: '관리자용으로 예약된 로그인 이름이에요' };
   const dup = db.prepare('SELECT id FROM users WHERE username = ?').get(name);
   if (dup && dup.id !== id) return { ok: false, error: '이미 있는 이름입니다' };
   if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) return { ok: false, error: '없는 계정입니다' };

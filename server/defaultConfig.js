@@ -24,7 +24,7 @@ const guide = [
   ['loot', '연습 본부의 금고에서 금액을 보고 금고 털기를 눌러요.'], ['carry', '오른쪽 미니맵으로 내 본부를 찾아요. 본부 문을 지나 안으로 들어가면 골드를 받아요.'],
   ['done', '연습을 마쳤어요! 실제 경기에서 친구들과 만나 보세요.']
 ];
-const layout = Object.fromEntries(['desktop', 'touch'].flatMap(device => Object.entries({ team: '팀원', snow: '눈사람 체력', feed: '킬로그', notice: '전투 알림', damage: '눈사람 피해', chat: '채팅', toolbar: '도구', action: '행동' }).flatMap(([id, label]) => ['X', 'Y'].map(axis => [`${device}_${id}${axis}`, S(`${device === 'touch' ? '터치' : '데스크톱'} · ${label} ${axis}`, -1, -1, 100, 1, '%', '-1은 기본 위치. 0~100은 화면에서의 위치.')]))));
+const layout = Object.fromEntries(['desktop', 'touch'].flatMap(device => Object.entries(require('../public/js/hud-layout').pieces).flatMap(([id, [label]]) => ['X', 'Y'].map(axis => [`${device}_${id}${axis}`, S(`${device === 'touch' ? '터치' : '데스크톱'} · ${label} ${axis}`, -1, -1, 100, 1, '%', '-1은 기본 위치. 0~100은 화면에서의 위치.')]))));
 const looks = Object.fromEntries(Object.entries(Avatar.options).flatMap(([group, names]) => names.slice(1).map((name, j) => [`${group}${j + 1}Level`, S(`${name} · 해금 레벨`, Avatar.unlock(null, group, j + 1), 1, 100)])));
 for (const [i, [name, color, level]] of Avatar.titles.entries()) if (i) {
   looks[`title${i}Name`] = text(`칭호 ${i} · 이름`, name);
@@ -199,12 +199,19 @@ module.exports = {
       move: S('이동 속도 증가', 4, 0, 30, 1, '%'), hp: S('최대 체력 증가', 10, 0, 100), carry: S('운반 힘 증가', 12, 0, 100, 1, '%'),
       throw: S('투척 위력 증가', 10, 0, 100, 1, '%'), bag: S('가방 칸 증가', 3, 0, 100), drop: S('추가 드롭 확률 증가', 10, 0, 100, 1, '%'),
       interest: S('이자 증가', 4, 0, 100, 1, '%p'), security: S('금고 열기 지연', 0.65, 0, 8, .05, '초'),
-      stunLevel: S('침입 기절 시작 단계', 7, 2, 10), stun: S('침입 기절 시간', 2, 0, 10, .1, '초'),
+      stunLevel: S('전기충격 시작 단계', 7, 2, 11, 1, '', '11은 끔'), stun: S('전기충격 기절 시간', 2, 0, 10, .1, '초'),
       carrySlow: S('탈취 운반 감속', 25, 0, 90, 1, '%')
     } },
     vault: {
       label: '팀 금고',
       items: {
+        showBalance: S('팀 배너에 금고 잔액 표시 (1=켬)', 1, 0, 1, 1),
+        alarmLevel: S('약탈 경보 시작 단계', 2, 2, 11, 1, '', '11은 끔'),
+        sirenLevel: S('본부 조명·사이렌 시작 단계', 4, 2, 11, 1, '', '11은 끔'),
+        intrusionLevel: S('침입 감지 알림 시작 단계', 7, 2, 11, 1, '', '11은 끔'),
+        keeperLevel: S('상점지기 방어 시작 단계', 10, 2, 11, 1, '', '11은 끔'),
+        alarmDelay: S('약탈 후 경보 지연', 3, 0, 30, .5, '초'),
+        alarmDuration: S('경보·조명·사이렌 지속 시간', 6, 1, 30, .5, '초'),
         withdrawDelaySec: S('입출금 지연 시간', 0, 0, 60, 1, '초'),
         lootPct: S('적 금고에서 털 수 있는 비율', 50, 0, 100, 1, '%', '자기 본부까지 가져오면 운반자끼리 나눠 받음'),
         lootSec: S('금고 털기 상호작용 시간', 5, 0, 60, 0.5, '초', '금고 옆에서 이 시간 동안 가만히 있어야 함. 움직이거나 맞으면 취소'),
@@ -251,7 +258,7 @@ module.exports = {
         damage: S('준 피해 1당', 1, 0, 100, 0.1, '점'),
         kill: S('처치 1번', 30, 0, 1000, 1, '점'),
         snowman: S('눈사람 피해·회복 1당', 3, 0, 100, 0.5, '점'),
-        gold: S('채집품 판매 1G당', 0.1, 0, 10, 0.05, '점'),
+        gold: S('이번 라운드 수입 1G당 (약탈·지원금 제외)', 0.1, 0, 10, 0.05, '점'),
         loot: S('약탈 골드를 배달할 때마다', 40, 0, 1000, 1, '점'),
         lootGold: S('배달한 약탈 골드 1G당', 0.3, 0, 10, 0.05, '점'),
         vaultGold: S('팀 금고 잔액 1G당 (팀 점수만)', 0.05, 0, 10, 0.05, '점'),

@@ -65,9 +65,14 @@ table.list td .btn { padding: 6px 10px; font-size: 12px; }
   .admin-tabs button { flex: none; white-space: nowrap; }
   .admin-app table td, .admin-app table th { word-break: keep-all; }
 }
-.layout-controls { display:flex; gap:8px; flex-wrap:wrap; align-items:end; }
-.layout-controls label { display:grid; gap:4px; }
-#layout-editor p { font-size:12px; line-height:1.7; word-break:keep-all; }
-.layout-map { position:relative; height:176px; margin:8px 0 16px; border:1px solid #819bb7; border-radius:9px; background:linear-gradient(147deg,#142640,#2b5065); overflow:hidden; cursor:crosshair; }
-.layout-map span { position:absolute; pointer-events:none; padding:3px 5px; border:1px solid #a3c2d4; border-radius:4px; background:#102033; color:#f3f9ff; font-size:11px; white-space:nowrap; }
-.layout-map .selected { background:#f9cd66; color:#2e210c; border-color:#ffecb6; z-index:1; }
+#layout-open { margin-bottom:12px; }
+#layout-dialog { padding:clamp(8px,2vw,20px); border:1px solid #8caac5; border-radius:14px; color:#f5f9ff; background:#102238; width:min(1260px,calc(100% - 16px)); max-width:none; height:min(900px,calc(100dvh - 16px)); max-height:none; }
+#layout-dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:10px; }
+#layout-dialog::backdrop { background:#07131ee0; }
+#layout-dialog header, #layout-dialog footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+#layout-dialog h2, #layout-dialog p { margin:0; }
+#layout-device { min-height:36px; padding:4px 10px; background:#18314a; border:1px solid #8caac5; border-radius:7px; color:#f5f9ff; }
+#layout-dialog p { color:#d3e6f8; font-size:12px; line-height:1.7; word-break:keep-all; }
+#layout-dialog footer > div { display:flex; flex-wrap:wrap; gap:6px; }
+.layout-stage { position:relative; overflow:hidden; border:1px solid #6c88a5; border-radius:10px; background:#091626; }
+#layout-preview { position:absolute; top:50%; left:50%; border:0; }

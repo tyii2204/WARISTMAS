@@ -40,6 +40,7 @@ function enemies(room, a, b) {
 function start(room, H) {
   const g = room.game;
   g.balls = []; g.fx = []; g.ballSeq = 1;
+  g.alarms = {}; g.keepers = null;
   g.dummies = new Map(); g.dummySeq = 1;
   g.elim = {}; g.lootable = Object.fromEntries(g.world.bases.map(b => [b.id, { base: b, x: (b.x - 3) * 16 + 16, y: (b.y + H.vaultRow) * 16 + 8, name: b.name, color: b.color, by: null, looted: null }])); g.lastHit = {}; g.tiebreak = null; g.lootWindow = false; g.ending = false;
   g.battleStartedAt = now();
@@ -340,10 +341,11 @@ function lootStart(room, uid) {
   const other = tg.l.by && tg.l.by !== uid && g.pos.get(tg.l.by);
   if (other && other.loot) return { ok: false, error: '다른 사람이 털고 있어요' };
   const v = Eco.vaultOf(room, tg.side), security = Eco.level(v, 'security'), c = room.cfg.growth || {};
+  if (security >= (room.cfg.vault.intrusionLevel ?? 7)) fx(room, { k: 'intrusion', side: tg.side, v: uid });
   s.vaultTraps ||= new Set();
   if (security >= c.stunLevel && !s.vaultTraps.has(tg.side) && c.stun > 0) {
     s.vaultTraps.add(tg.side); s.stunUntil = now() + c.stun * 1000; s.slide = null; s.ix = 0; s.iy = 0;
-    if (security === 10) fx(room, { k: 'intrusion', side: tg.side, v: uid });
+    fx(room, { k: 'shock', x: s.x, y: s.y - 9, v: uid, b: 'ice' });
     return { ok: false, error: '금고 보안에 잠깐 기절했어요. 풀리면 다시 시도하세요' };
   }
   const sec = Eco.vaultOpenSeconds(room.cfg, v);
@@ -351,7 +353,6 @@ function lootStart(room, uid) {
   s.ix = 0; s.iy = 0; s.dig = null;
   tg.l.by = uid;
   fx(room, { k: 'lootstart', v: uid, side: tg.side });
-  if (security === 10) fx(room, { k: 'intrusion', side: tg.side, v: uid });
   return { ok: true, sec, endsAt: s.loot.endsAt };
 }
 function lootCancel(room, uid, why) {
@@ -369,6 +370,11 @@ function lootFinish(room, uid) {
   const take = Math.floor(Math.max(0, v.gold - v.pending) * (Number(vc.lootPct) || 0) / 100);
   v.gold -= take;
   const total = Math.max(take, Math.round(Number(vc.lootMinGold) || 0));
+  const level = Eco.level(v, 'security'), notice = level >= (vc.alarmLevel ?? 2), siren = level >= (vc.sirenLevel ?? 4);
+  if (total > 0 && (notice || siren)) {
+    const at = now() + (vc.alarmDelay ?? 3) * 1000;
+    g.alarms[side] = { at, until: at + (vc.alarmDuration ?? 6) * 1000, notice, siren };
+  }
   const p = room.players.get(uid);
   Eco.vaultLog(v, `${p ? p.username : '?'} 님이 털어 감 (-${take}G)`);
   const mySide = g.combatH.baseIdOf(uid);
@@ -404,6 +410,32 @@ function deliverCargo(room, uid, s, mine) {
 
 function throwPower(room, uid, inv) {
   return Eco.powerOf(room.cfg, inv) * (room.game.bossBuff?.[sideOf(room, uid)] || 1);
+}
+
+function keeperTick(room, t) {
+  const g = room.game, H = g.combatH;
+  if (!g.keepers) g.keepers = g.world.bases.flatMap(base => {
+    if (Eco.level(Eco.vaultOf(room, base.id), 'security') < (room.cfg.vault.keeperLevel ?? 10)) return [];
+    const x = (base.x + 2) * 16 + 8, y = (base.y + WorldGen.HQ.inT + 1) * 16 + 12;
+    return [{ side: base.id, base, x, y, dir: 3, nextAt: 0 }];
+  });
+  for (const k of g.keepers) {
+    if (t < k.nextAt) continue;
+    k.nextAt = t + 200;
+    let target, range = 112;
+    for (const [uid, s] of g.pos) {
+      if (s.dead || t < s.invulnUntil || H.baseIdOf(uid) === k.side || elimOf(room, uid) || !room.players.get(uid)?.connected || !H.insideHQ(uid, k.base)) continue;
+      const d = Math.hypot(s.x - k.x, s.y - k.y);
+      if (d >= range) continue;
+      target = s; range = d;
+    }
+    if (!target) continue;
+    const angle = Math.atan2(target.y - k.y, target.x - k.x), dx = Math.cos(angle), dy = Math.sin(angle), v0 = 260;
+    k.dir = Math.abs(dx) > Math.abs(dy) ? dx < 0 ? 2 : 3 : dy < 0 ? 1 : 0;
+    k.nextAt = t + 1250;
+    g.balls.push({ id: g.ballSeq++, x: k.x + dx * 4, y: k.y - 9 + dy * 4, dx, dy, v0, sp: v0, range: 115, left: 115, owner: null, type: 'basic', bossShot: 'keeper', guard: k.side, damage: 8 });
+    fx(room, { k: 'launch', x: k.x, y: k.y - 9, b: 'basic' });
+  }
 }
 
 function practiceDummy(room, uid, p) {
@@ -592,6 +624,7 @@ function hitBoss(room, b) {
   const us = sideUids(room, side);
   if (boss.type === 'santa') {
     const v = Eco.vaultOf(room, side); v.gold += c.gold; Eco.vaultLog(v, `산타 보상 +${c.gold}G`);
+    Eco.addStat(room, b.owner, 'reward', c.gold);
     g.snowmen[side] = Math.min(snowMax(room), g.snowmen[side] + snowMax(room) * c.heal / 100);
     g.bossBuff[side] = 1 + c.buff / 100;
   } else {
@@ -622,6 +655,7 @@ function tick(room, dt) {
   if (!g.bossUsed && t >= g.bossAt && !g.lootWindow && !g.tiebreak) { g.bossAt = Infinity; spawnBoss(room); }
   moveBoss(room, t, dt);
   bossAttack(room, t);
+  keeperTick(room, t);
   // 상태 효과, 부활, 궁극기 충전
   for (const [uid, s] of g.pos) {
     if (s.cargo) {
@@ -645,6 +679,7 @@ function tick(room, dt) {
       if (H.isSolidPx(w, b.x, b.y + 9)) { land(room, b, b.x - b.dx * 3, b.y - b.dy * 3, null, b.x, b.y + 9); done = true; break; }
       const hr = b.ult ? (Number(c.ultHitRadiusPx) || 14) : R;
       for (const [uid, s] of g.pos) {
+        if (b.guard && (H.baseIdOf(uid) === b.guard || !H.insideHQ(uid, g.lootable[b.guard].base))) continue;
         if (s.dead || (b.bossShot ? !room.players.get(uid)?.connected || elimOf(room, uid) || t < s.invulnUntil : !enemies(room, b.owner, uid))) continue;
         if (Math.hypot(s.x - b.x, s.y - 9 - b.y) <= hr + 2) { land(room, b, b.x, b.y, uid); done = true; break; }
       }
@@ -695,6 +730,12 @@ function snapExtra(room, viewerId) {
       return [id, l.x, l.y, l.looted || l.outstanding || (room.tutorial && !g.tutorialBotDown) ? 1 : 0, v ? Math.max(Math.round(Number(room.cfg.vault.lootMinGold) || 0), Math.floor(Math.max(0, v.gold - v.pending) * (Number(room.cfg.vault.lootPct) || 0) / 100)) : null];
     }), boss: g.boss, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
   if (g.dummies?.size) out.dummies = [...g.dummies.values()];
+  out.keepers = (g.keepers || []).map(({ x, y, dir, side }) => ({ x, y, dir, side }));
+  out.alarms = Object.entries(g.alarms || {}).filter(([, a]) => t >= a.at && t < a.until).flatMap(([side, a]) => {
+    const indoors = g.combatH?.insideHQ(viewerId, g.lootable[side].base);
+    const notice = a.notice && sideOf(room, viewerId) === side, siren = a.siren && indoors;
+    return notice || siren ? [{ side, notice, siren }] : [];
+  });
   const s = g.pos.get(viewerId);
   if (s && g.phase === 'battle') {
     const inv = g.inv.get(viewerId);
@@ -745,7 +786,7 @@ function result(room) {
   const players = playerRows(room, false);
   const alive = players.filter(p => !p.left);
   const mvp = alive.length ? alive.reduce((a, b) => (b.score > a.score ? b : a)) : null;
-  const worst = alive.length >= 2 ? alive.reduce((a, b) => (b.score < a.score ? b : a)) : null;
+  const worst = alive.length >= 2 ? alive.filter(p => p !== mvp).at(-1) : null;
   if (mvp) { mvp.mvp = true; if (!g.mvps) g.mvps = []; g.mvps.push({ round: g.round, uid: mvp.uid, name: mvp.name, color: mvp.color, score: mvp.score }); }
   if (worst && worst !== mvp) worst.worst = true;
   return g.roundResult = { round: g.round, ranking: rows, winners, winner: draw ? null : winners[0] || null, draw, tiebreak: !!g.tiebreak, players,
@@ -762,7 +803,7 @@ function playerRows(room, total) {
     const name = p ? p.username : (g.names && g.names[uid]) || '?';
     out.push({ uid, name, side: p ? H.baseIdOf(uid) : (g.sideOfLeft && g.sideOfLeft[uid]) || null, color: g.colors[uid] || '#ccc', left: !p,
       kills: st.kills, deaths: st.deaths, dug: st.dug, sold: st.sold, loot: st.loot, reward: st.reward, killGold: st.killGold, lootN: st.lootN,
-      earned: st.sold + st.loot + st.reward + st.killGold + st.flipProfit + st.interest + st.support, gold: inv ? inv.gold : 0, level: Eco.peak(inv),
+      earned: Scoring.income(st, true), gold: inv ? inv.gold : 0, level: Eco.peak(inv),
       dmg: Math.round(st.dmg), taken: Math.round(st.taken), smDmg: +st.smDmg.toFixed(1), smHeal: +st.smHeal.toFixed(1),
       throws: st.throws, hits: st.hits, acc: st.throws ? Math.round(st.hits / st.throws * 100) : 0,
       tackles: st.tackles, trapHits: st.trapHits, digValue: st.digValue, interest: st.interest, score: scoreOf(room, st) });

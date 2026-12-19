@@ -73,7 +73,7 @@ function worldPayload(room) {
     seed: w.seed, w: w.w, h: w.h, ground: w.ground, solid: w.solid, bush: w.bush, objects: w.objects, bases: w.bases, scene: w.scene, bridge: w.bridge,
     piles: g.piles.map(p => [p.id, p.x, p.y, p.v]), pileState: pilesPayload(room),
     colors: g.colors, mode: room.settings.mode, speed: (room.cfg.player && room.cfg.player.moveSpeed) || 80, layout: room.cfg.layout,
-    digRange: room.cfg.gather.digRangePx, shopRange: room.cfg.shop.doorRangeTiles, lootRange: room.cfg.vault.lootRangePx,
+    digRange: room.cfg.gather.digRangePx, shopRange: room.cfg.shop.doorRangeTiles, lootRange: room.cfg.vault.lootRangePx, security: room.cfg.vault,
     audio: { sfx: Number(room.cfg.audio && room.cfg.audio.sfxEnabled) !== 0, bgm: Number(room.cfg.audio && room.cfg.audio.bgmEnabled) !== 0, volume: Number(room.cfg.audio && room.cfg.audio.defaultVolume) || 60 },
     // 이 방에서 쓰는 아이템 표 (상점·가방 화면용, 방이 만들어질 때의 어드민 수치)
     tables: { grades: room.cfg.tables.grades, items: room.cfg.tables.items, junk: room.cfg.tables.junk, shovels: room.cfg.tables.shovels, upgrades: room.cfg.tables.upgrades, enchants: room.cfg.tables.enchants, traps: Eco.trapRows(room.cfg) },
@@ -625,7 +625,7 @@ function snapshotFor(room, viewerId, spectator) {
   const snap = { t, p: list, sm: g.snowmen };
   if (!g.scoreFrame || t - g.scoreFrame.at >= 350 || g.scoreFrame.phase !== g.phase) {
     const frozen = ['result', 'final'].includes(g.phase) && g.results?.at(-1)?.ranking;
-    g.scoreFrame = { at: t, phase: g.phase, rows: (frozen || Scoring.sides(room)).map(r => [r.id, r.score, r.vaultStatus]) };
+    g.scoreFrame = { at: t, phase: g.phase, rows: (frozen || Scoring.sides(room)).map(r => [r.id, r.score, room.cfg.vault.showBalance ? r.balance : null]) };
   }
   snap.scores = g.scoreFrame.rows;
   const me = g.pos.get(viewerId);

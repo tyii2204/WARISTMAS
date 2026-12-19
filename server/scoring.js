@@ -2,28 +2,33 @@ const Eco = require('./economy');
 
 const fields = ['kill', 'death', 'damage', 'snowman', 'loot', 'earned', 'vault'];
 const weight = (w, k) => Number(w[k]) || 0;
+const income = (s, includeLoot = false) => ['sold', 'reward', 'killGold', 'flipProfit', 'interest', ...(includeLoot ? ['loot'] : [])].reduce((n, k) => n + (s[k] || 0), 0);
 function contribution(stats, w = {}) {
   return {
     kill: stats.kills * weight(w, 'kill'), death: -stats.deaths * weight(w, 'death'),
     damage: stats.dmg * weight(w, 'damage'), snowman: (stats.smDmg + stats.smHeal) * weight(w, 'snowman'),
     loot: stats.lootN * weight(w, 'loot') + stats.loot * weight(w, 'lootGold'),
-    earned: stats.sold * weight(w, 'gold')
+    earned: income(stats) * weight(w, 'gold')
   };
 }
 const totalOf = parts => Math.round(Object.values(parts).reduce((sum, n) => sum + n, 0));
 
 function sides(room) {
   const g = room.game, w = room.cfg.score || {}, parts = Object.fromEntries(g.world.bases.map(b => [b.id, Object.fromEntries(fields.map(k => [k, 0]))]));
+  const earned = {};
   for (const [uid, stats] of g.rstats || []) {
     const player = room.players.get(uid);
     const side = player ? (room.settings.mode === 'team' ? player.team : 'p' + uid) : g.sideOfLeft?.[uid];
-    if (parts[side]) for (const [k, v] of Object.entries(contribution(stats, w))) parts[side][k] += v;
+    if (parts[side]) {
+      earned[side] = (earned[side] || 0) + income(stats, true);
+      for (const [k, v] of Object.entries(contribution(stats, w))) parts[side][k] += v;
+    }
   }
   return g.world.bases.map(b => {
     const v = g.vaults?.[b.id], balance = Math.max(0, (v?.gold || 0) - (v?.pending || 0));
     const all = parts[b.id]; all.vault = balance * weight(w, 'vaultGold');
     const breakdown = Object.fromEntries(Object.entries(all).map(([k, n]) => [k, Math.round(n)]));
-    return { id: b.id, score: Math.max(0, totalOf(breakdown)), breakdown, balance,
+    return { id: b.id, score: Math.max(0, totalOf(breakdown)), breakdown, balance, earned: earned[b.id] || 0,
       vaultStatus: g.phase !== 'battle' ? 'safe' : g.lootable?.[b.id]?.outstanding ? 'carried' : g.lootable?.[b.id]?.looted ? 'looted' : g.lootable?.[b.id]?.by != null ? 'opening' : 'safe' };
   });
 }
@@ -43,4 +48,4 @@ function giveSupport(room) {
   }
 }
 
-module.exports = { sides, victoryPoints, giveSupport, contribution, totalOf };
+module.exports = { sides, victoryPoints, giveSupport, contribution, totalOf, income };

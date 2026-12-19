@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WARISTMAS 어드민</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=training1">
-<link rel="stylesheet" href="/css/admin.css?v=training1">
+<link rel="stylesheet" href="/css/style.css?v=settlement1">
+<link rel="stylesheet" href="/css/admin.css?v=settlement1">
 </head>
 <body class="admin">
 <canvas id="bg"></canvas>
@@ -102,14 +102,16 @@
         <form method="dialog" id="user-form">
           <h3 id="user-dlg-title">계정 편집</h3>
           <label for="u-name">로그인 이름</label>
-          <input id="u-name" type="text" maxlength="12" autocomplete="off">
+          <input id="u-name" name="username" type="text" maxlength="12" autocomplete="off" spellcheck="false">
           <label for="u-nickname" id="u-nickname-label" class="hidden">표시 닉네임</label>
           <input id="u-nickname" class="hidden" type="text" maxlength="16" autocomplete="off">
+          <label for="u-level" id="u-level-label" class="hidden">레벨</label>
+          <input id="u-level" name="level" class="hidden" type="number" min="1" max="1000000" step="1" inputmode="numeric" autocomplete="off">
           <label for="u-pw">비밀번호 <span class="muted small" id="u-pw-hint">(바꿀 때만 입력, 4~64자)</span></label>
           <input id="u-pw" type="password" maxlength="64" autocomplete="new-password">
           <label class="u-check"><input id="u-admin" type="checkbox"> 어드민 권한</label>
           <p id="u-note" class="muted small"></p>
-          <p id="u-err" class="error"></p>
+          <p id="u-err" class="error" role="status"></p>
           <div class="u-actions">
             <button type="button" id="u-del" class="btn btn-danger">삭제</button>
             <div class="spacer"></div>
@@ -147,9 +149,12 @@
 <script src="/js/pixel.js"></script>
 <script src="/js/worldgen.js"></script>
 <script src="/js/art-core.js"></script>
-<script src="/js/art.js"></script>
+<script src="/js/art.js?v=settlement1"></script>
 <script src="/js/art-world.js"></script>
-<script src="/js/scene.js"></script>
-<script src="/js/admin.js?v=training1"></script>
+<script src="/js/winter-light.js?v=winter22"></script>
+<script src="/js/scene.js?v=settlement1"></script>
+<script src="/js/hud-layout.js?v=settlement1"></script>
+<script src="/js/layout-editor.js?v=settlement1"></script>
+<script src="/js/admin.js?v=settlement1"></script>
 </body>
 </html>

@@ -169,7 +169,7 @@ test('security stuns, notifies only the owner, and loot needs delivery', () => {
   Object.assign(s, { x: target.x, y: target.y + 11 });
   assert.match(Combat.lootStart(r, 1).error, /기절/);
   Combat.flushFx(r);
-  assert.equal(Combat.snapExtra(r, 1).fx.length, 0);
+  assert.deepEqual(Combat.snapExtra(r, 1).fx.map(f => f.k), ['shock']);
   assert.equal(Combat.snapExtra(r, 2).fx[0].k, 'intrusion');
   s.stunUntil = 0;
   const started = Combat.lootStart(r, 1); assert.ok(started.ok); assert.ok(started.sec > r.cfg.vault.lootSec);
@@ -182,6 +182,52 @@ test('security stuns, notifies only the owner, and loot needs delivery', () => {
   const own = g.world.bases.find(b => b.id === 'p1'); Object.assign(s, { x: own.x * 16 + 8, y: own.y * 16 + 12 });
   Combat.tick(r, 0); assert.equal(Eco.invOf(r, 1).gold, 500); assert.equal(s.cargo, null); assert.equal(target.looted, 1);
   assert.equal(Scoring.sides(r).find(t => t.id === 'p1').breakdown.loot, 190);
+});
+
+test('vault alarm thresholds, delay, privacy, and the HQ-only siren', () => {
+  for (const level of [1, 2, 4]) {
+    const r = setup('battle'), g = r.game, s = g.pos.get(1), v = Eco.vaultOf(r, 'p2'), l = g.lootable.p2;
+    v.growth = { security: level }; v.gold = 750;
+    Object.assign(s, { x: l.x, y: l.y + 11 });
+    assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
+    assert.deepEqual(Combat.snapExtra(r, 2).alarms, [], 'no alarm before the delay');
+    if (level === 1) { assert.deepEqual(g.alarms, {}); continue; }
+    g.alarms.p2.at = Date.now() - 1;
+    Object.assign(g.pos.get(2), { x: 20, y: 20 });
+    assert.deepEqual(Combat.snapExtra(r, 2).alarms, [{ side: 'p2', notice: true, siren: false }]);
+    assert.deepEqual(Combat.snapExtra(r, 1).alarms, level < 4 ? [] : [{ side: 'p2', notice: false, siren: true }]);
+    Object.assign(s, { x: 24, y: 24 });
+    assert.deepEqual(Combat.snapExtra(r, 1).alarms, []);
+    g.alarms.p2.until = Date.now() - 1; assert.deepEqual(Combat.snapExtra(r, 2).alarms, []);
+  }
+});
+
+test('Angel keeper fires at enemy intruders only, ignores its own players, and cannot be damaged', () => {
+  const r = setup('battle'), g = r.game, a = g.pos.get(1), b = g.pos.get(2), base = g.lootable.p2.base;
+  Eco.vaultOf(r, 'p2').growth = { security: 10 };
+  Combat.tick(r, 0);
+  const [keeper] = g.keepers;
+  assert.equal(keeper.side, 'p2'); assert.equal(g.balls.length, 0);
+  const hp = a.hp, friendlyHp = b.hp;
+  Object.assign(b, { x: keeper.x, y: keeper.y + 18 });
+  Object.assign(a, { x: keeper.x, y: (base.y + World.HQ.inT + 3) * 16 + 12 });
+  keeper.nextAt = 0; Combat.tick(r, 0);
+  assert.equal(g.balls[0].guard, 'p2');
+  for (let i = 0; i < 8; i++) Combat.tick(r, .03);
+  assert.ok(a.hp < hp); assert.equal(b.hp, friendlyHp);
+  assert.equal(g.keepers.length, 1); assert.equal(keeper.hp, undefined);
+});
+
+test('settlement counts team earnings, not support or duplicate loot conversion', () => {
+  const r = setup('battle'), g = r.game;
+  const v = Eco.vaultOf(r, 'p1'); v.gold = 420;
+  r.settings.mode = 'team'; r.players.get(1).team = r.players.get(2).team = 'p1';
+  for (const [id, k, n] of [[1, 'sold', 300], [2, 'killGold', 50], [2, 'loot', 200], [2, 'lootN', 1], [1, 'support', 900]]) Eco.addStat(r, id, k, n);
+  const team = Scoring.sides(r).find(t => t.id === 'p1');
+  assert.equal(team.earned, 550); assert.equal(team.breakdown.earned, 35);
+  assert.equal(Game.snapshotFor(r, 1, false).scores.find(([id]) => id === 'p1')[2], 420);
+  r.cfg.vault.showBalance = 0; g.scoreFrame = null;
+  assert.equal(Game.snapshotFor(r, 1, false).scores.find(([id]) => id === 'p1')[2], null);
 });
 
 test('score edges, one vault per team, support and final ties', () => {

@@ -684,7 +684,7 @@ function gameAction(user, name, payload) {
   if (!room || room.status !== 'playing' || !room.game) return { ok: false, error: '게임 중이 아니에요' };
   if (name === 'emote') {
     const s = room.game.pos.get(user.id), emoji = payload?.emoji;
-    if (!s || !['gather', 'prepare', 'battle'].includes(room.game.phase) || !['😎', '❄️', '😂', '🎁', '🔥', '👋', '😤', '🏆'].includes(emoji)) return { ok: false };
+    if (!s || !['gather', 'prepare', 'battle'].includes(room.game.phase) || !['❤️', '😠', '👍', '😛', '🏆'].includes(emoji)) return { ok: false };
     if (now() < (s.emoteAt || 0)) return { ok: false, error: '잠시 뒤에 다시 표현해 주세요' };
     s.emoteAt = now() + 2200;
     io.to('room:' + room.id).emit('game:emote', { uid: user.id, emoji });
@@ -715,7 +715,7 @@ function chat(user, text) {
   io.to('room:' + room.id).emit('chat', { from: user.username, spectator: m.role === 'spectator', text, at: now() });
 }
 
-function accountChanged(uid, { displayName, isAdmin, reset }) {
+function accountChanged(uid, { displayName, isAdmin, reset, levelChanged }) {
   const room = rooms.get(membership.get(uid)?.roomId), p = room?.players.get(uid), spectator = room?.spectators.get(uid), sk = socketOf(uid);
   if (displayName) {
     if (p) { p.username = displayName; if (room.game?.names) room.game.names[uid] = displayName; }
@@ -725,6 +725,13 @@ function accountChanged(uid, { displayName, isAdmin, reset }) {
     if (sk?.data.user) sk.data.user.username = displayName;
   }
   if (isAdmin != null && sk?.data.user) sk.data.user.isAdmin = isAdmin;
+  if (levelChanged && p) {
+    const profile = Profile.get(uid, room.cfg.cosmetics);
+    p.level = profile.level;
+    p.outfit = profile.outfit || Avatar.clean(p.outfit);
+    for (const k of [...Object.keys(Avatar.options), 'title']) if (Avatar.lockReason(room.cfg.cosmetics, k, p.outfit[k], p.level, !!isAdmin)) p.outfit[k] = 0;
+    p.title = p.outfit.title ? Avatar.titleOf(room.cfg.cosmetics, p.outfit.title) : null;
+  }
   if (p?.outfit?.title && isAdmin === false && Avatar.lockReason(room.cfg.cosmetics, 'title', p.outfit.title, p.level, false)) {
     p.outfit = { ...p.outfit, title: 0 }; p.title = null;
   }
