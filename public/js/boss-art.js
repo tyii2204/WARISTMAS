@@ -1,15 +1,15 @@
 /* Hand-drawn pixel sprites. Coordinates are authored on a 32 × 32 grid. */
 (() => {
   const cache = new Map();
-  function sprite(type, aiming) {
-    const key = `${type}:${aiming}`;
+  function sprite(type, aiming, rage, stride) {
+    const key = `${type}:${aiming}:${rage}:${stride}`;
     if (cache.has(key)) return cache.get(key);
     const canvas = Art.mk(32, 32), ctx = canvas.getContext('2d');
     const r = (color, ...rects) => { ctx.fillStyle = color; for (const box of rects) ctx.fillRect(...box); };
     const santa = type === 'santa';
     const dark = santa ? '#3a192c' : '#1e3229', cloth = santa ? '#c63a48' : '#8c2948', lit = santa ? '#f2655d' : '#bc4262';
     r(dark, [7, 17, 19, 12], [5, 20, 23, 7], [8, 28, 7, 4], [19, 28, 7, 4]);
-    r('#27364a', [9, 29, 5, 2], [20, 29, 5, 2]);
+    r('#27364a', [8, 29 - stride, 6, 2], [20 + stride, 29 + stride, 5, 2]);
     r(cloth, [8, 18, 17, 10], [6, 21, 4, 5], [24, 21, 3, 5]);
     r(lit, [9, 18, 3, 7], [12, 24, 10, 2]);
     r('#e7ebd9', [8, 26, 17, 2], [6, 24, 4, 2], [24, 24, 3, 2]);
@@ -31,9 +31,14 @@
       r(dark, [11, 11, 3, 1], [14, 12, 3, 1], [20, 12, 2, 1], [22, 11, 3, 1], [15, 13, 1, 2], [22, 13, 1, 2], [15, 19, 7, 1], [22, 18, 2, 1]);
       r('#d34e65', [7, 20, 8, 3], [6, 22, 4, 5]);
     }
+    if (rage) {
+      r('#91213a', [12, 12, 5, 3], [20, 12, 4, 3]);
+      r('#ff554e', [14, 14, 3, 2], [20, 14, 3, 2]);
+      r('#ffcf8f', [15, 14, 1, 1], [21, 14, 1, 1]);
+    }
     if (aiming) {
       r(dark, [23, 18, 7, 7]); r(lit, [23, 19, 5, 4]);
-      r(santa ? '#7fc8e9' : '#aebcde', [26, 15, 5, 6], [25, 16, 7, 4]);
+      r(rage ? '#d86666' : santa ? '#7fc8e9' : '#aebcde', [26, 15, 5, 6], [25, 16, 7, 4]);
       r('#ffffff', [27, 16, 3, 3], [26, 17, 4, 1]);
     }
     cache.set(key, canvas); return canvas;

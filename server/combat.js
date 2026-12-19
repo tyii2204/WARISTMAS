@@ -40,11 +40,14 @@ function enemies(room, a, b) {
 function start(room, H) {
   const g = room.game;
   g.balls = []; g.fx = []; g.ballSeq = 1;
+  g.dummies = new Map(); g.dummySeq = 1;
   g.elim = {}; g.lootable = Object.fromEntries(g.world.bases.map(b => [b.id, { base: b, x: (b.x - 3) * 16 + 16, y: (b.y + H.vaultRow) * 16 + 8, name: b.name, color: b.color, by: null, looted: null }])); g.lastHit = {}; g.tiebreak = null; g.lootWindow = false; g.ending = false;
   g.battleStartedAt = now();
   g.initialSides = g.world.bases.length;
   g.boss = null; g.bossUsed = false; g.bossBuff = {};
-  g.bossAt = Math.random() * 100 < (room.cfg.boss?.chance || 0) ? g.battleStartedAt + room.settings.battleSec * (0.28 + Math.random() * .34) * 1000 : Infinity;
+  const lastSpawn = (g.phaseEndsAt || g.battleStartedAt + room.settings.battleSec * 1000) - 90000;
+  const latest = Math.max(0, lastSpawn - g.battleStartedAt - 1000);
+  g.bossAt = Math.random() * 100 < (room.cfg.boss?.chance || 0) ? g.battleStartedAt + latest * (.25 + Math.random() * .75) : Infinity;
   for (const [uid, s] of g.pos) {
     const inv = Eco.invOf(room, uid);
     inv.ammo.basic = Math.max(inv.ammo.basic || 0, 30);
@@ -57,6 +60,7 @@ function start(room, H) {
 function stop(room) {
   const g = room.game; if (!g) return;
   g.balls = [];   // fx 는 남겨서 마지막 탈락 알림도 화면에 도착하게
+  g.dummies?.clear();
   for (const [uid, s] of g.pos) { returnCargo(room, s); s.burn = null; s.stunUntil = 0; s.slowUntil = 0; s.loot = null; if (s.dead) { s.dead = false; s.hp = maxHp(room, uid); s.respawnAt = 0; } }
   for (const l of Object.values(g.lootable || {})) l.by = null;
 }
@@ -373,6 +377,30 @@ function deliverCargo(room, uid, s, mine) {
 function throwPower(room, uid, inv) {
   return Eco.powerOf(room.cfg, inv) * (room.game.bossBuff?.[sideOf(room, uid)] || 1);
 }
+
+function practiceDummy(room, uid, p) {
+  const g = room.game, player = g.pos.get(uid);
+  if (g.phase !== 'battle' || g.tiebreak || g.lootWindow) return { ok: false, error: '일반 전투 중에만 더미를 관리할 수 있어요' };
+  const spawn = p.action === 'dummySpawn';
+  const dummy = g.dummies.get(p.id);
+  if (!spawn && !dummy) return { ok: false, error: '이미 사라진 더미예요' };
+  if (p.action === 'dummyRemove') { g.dummies.delete(p.id); return { ok: true, msg: '더미를 제거했어요' }; }
+  const hp = spawn && p.hp == null ? 100 : p.hp;
+  if (!Number.isInteger(hp) || hp < 1 || hp > 10000) return { ok: false, error: '체력을 1~10,000 사이의 정수로 입력해 주세요' };
+  if (!spawn) { dummy.max = dummy.hp = hp; return { ok: true, id: dummy.id, msg: `더미 체력을 ${hp} HP로 바꿨어요` }; }
+  if (!player || player.dead || elimOf(room, uid)) return { ok: false, error: '살아 있는 플레이어 위치에만 더미를 설치할 수 있어요' };
+  if (g.dummies.size >= 8) return { ok: false, error: '더미는 한 번에 8개까지 설치할 수 있어요' };
+  const id = g.dummySeq++;
+  g.dummies.set(id, { id, x: player.x, y: player.y, hp, max: hp });
+  return { ok: true, id, msg: `${hp} HP 더미를 현재 위치에 설치했어요` };
+}
+
+function hitDummy(room, shot, dummy) {
+  const g = room.game, dmg = (shot.ult ? room.cfg.combat.ultDamage : (ballRow(room, shot.type)?.damage || 0) * distFactor(room, shot, dummy)) * shot.power;
+  dummy.hp = Math.max(0, dummy.hp - dmg);
+  fx(room, { k: 'hit', x: dummy.x, y: dummy.y - 10, by: shot.owner, b: shot.type, d: Math.round(dmg) });
+  if (!dummy.hp) g.dummies.delete(dummy.id);
+}
 function spawnBoss(room, kind) {
   const g = room.game, c = room.cfg.boss;
   if (g.phase !== 'battle' || g.tiebreak || g.lootWindow) return { ok: false, error: '일반 전투 시간에만 부를 수 있어요' };
@@ -389,9 +417,50 @@ function spawnBoss(room, kind) {
   if (!spot) return { ok: false, error: '보스가 나올 자리가 없어요' };
   const type = ['santa', 'grinch'].includes(kind) ? kind : Math.random() * 100 < c.grinchChance ? 'grinch' : 'santa';
   const hp = c.hp * Math.max(1, g.pos.size);
-  g.bossUsed = true; g.boss = { type, ...spot, hp, max: hp, dir: 1, nextAt: now() + 850, aim: null };
+  g.bossUsed = true; g.boss = { type, ...spot, hp, max: hp, dir: 1, nextAt: now() + 850, aim: null, phase: 1, moving: false };
+  g.bossMove = { home: spot, dodge: null, dodgeReady: 0 };
   fx(room, { k: 'boss', type });
   return { ok: true };
+}
+
+function moveBoss(room, t, dt) {
+  const g = room.game, b = g.boss, m = g.bossMove;
+  if (!b || !m || !dt || g.lootWindow || g.tiebreak) return;
+  const w = g.world, c = room.cfg.boss;
+  const clear = (x, y) => !g.combatH.blocked(w, x, y) && !WorldGen.inWater(w, x, y) && !w.bases.some(base => WorldGen.inHQ(base, Math.floor(x / 16), Math.floor((y - 2) / 16)));
+  if (m.dodge && t >= m.dodge.until) m.dodge = null;
+  if (!m.dodge && t >= m.dodgeReady) {
+    let threat, soon = .4;
+    for (const p of g.balls) {
+      if (p.bossShot) continue;
+      const x = b.x - p.x, y = b.y - 12 - p.y, ahead = x * p.dx + y * p.dy, eta = ahead / p.sp;
+      if (ahead < 13 || ahead > p.left || eta > soon || Math.abs(x * -p.dy + y * p.dx) > 17) continue;
+      const perpendicular = x * -p.dy + y * p.dx, side = perpendicular < 0 ? -1 : 1;
+      const escape = [side, -side].map(k => ({ dx: -p.dy * k, dy: p.dx * k })).find(d => [12, 24].every(n => clear(b.x + d.dx * n, b.y + d.dy * n)));
+      if (escape) { threat = escape; soon = eta; }
+    }
+    if (threat) { m.dodge = { ...threat, until: t + 275 }; m.dodgeReady = t + (b.phase === 2 ? 950 : 1450); }
+  }
+  let x = m.home.x + Math.cos(t / 1600) * 50, y = m.home.y + Math.sin(t / 1600) * 36;
+  let best = c.attackRange * 1.55;
+  for (const [uid, p] of g.pos) {
+    if (p.dead || !room.players.get(uid)?.connected || elimOf(room, uid)) continue;
+    const d = Math.hypot(p.x - b.x, p.y - b.y);
+    if (d < 1 || d >= best || Math.hypot(p.x - m.home.x, p.y - m.home.y) > c.attackRange * 1.65) continue;
+    best = d;
+    const dx = (p.x - b.x) / d, dy = (p.y - b.y) / d;
+    const radial = Math.max(-.7, Math.min(.85, (d - 92) / 65)), side = Math.floor(t / 2700) % 2 ? 1 : -1;
+    x = b.x + dx * radial * 70 - dy * side * 38; y = b.y + dy * radial * 70 + dx * side * 38;
+  }
+  const angle = m.dodge ? Math.atan2(m.dodge.dy, m.dodge.dx) : Math.atan2(y - b.y, x - b.x);
+  const speed = m.dodge ? 138 : c.moveSpeed * (b.aim ? .68 : 1) * (b.phase === 2 ? 1.18 : 1);
+  b.moving = false;
+  for (const turn of m.dodge ? [0] : [0, .7, -.7, 1.5, -1.5, Math.PI]) {
+    const dx = Math.cos(angle + turn) * speed * dt, dy = Math.sin(angle + turn) * speed * dt;
+    if (!clear(b.x + dx, b.y + dy)) continue;
+    if (!m.dodge && !b.aim && Math.abs(dx) > .35) b.dir = dx < 0 ? -1 : 1;
+    b.x += dx; b.y += dy; b.moving = true; break;
+  }
 }
 
 function bossAttack(room, t) {
@@ -400,9 +469,9 @@ function bossAttack(room, t) {
   if (b.aim) {
     if (t < b.aim.at) return;
     const { dx, dy } = b.aim, type = b.type === 'santa' ? 'ice' : 'basic';
-    const range = c.attackRange, v0 = b.type === 'santa' ? 230 : 270;
+    const rage = b.phase === 2, range = c.attackRange, v0 = c.shotSpeed * (b.type === 'santa' ? 1 : 1.08) * (rage ? 1.1 : 1);
     const x = b.x + dx * 7, y = b.y - 9 + dy * 7;
-    g.balls.push({ id: g.ballSeq++, x, y, dx, dy, v0, range, sp: v0, left: range, owner: null, type, bossShot: b.type, damage: c.attackDamage });
+    g.balls.push({ id: g.ballSeq++, x, y, dx, dy, v0, range, sp: v0, left: range, owner: null, type, bossShot: b.type, rage, damage: c.attackDamage * (rage ? 1 + c.rageDamage / 100 : 1) });
     fx(room, { k: 'launch', x, y, b: type });
     b.aim = null; b.nextAt = t + c.attackInterval * 1000;
     return;
@@ -425,7 +494,10 @@ function hitBoss(room, b) {
   if (!side || g.elim[side]) return;
   boss.hp -= (b.ult ? room.cfg.combat.ultDamage : ballRow(room, b.type)?.damage || 0) * b.power;
   fx(room, { k: 'hit', x: boss.x, y: boss.y - 12, by: b.owner, b: b.type });
-  if (boss.hp > 0) return;
+  if (boss.hp > 0) {
+    if (boss.phase === 1 && boss.hp <= boss.max * .30) { boss.phase = 2; fx(room, { k: 'bossrage', type: boss.type }); }
+    return;
+  }
   g.boss = null;
   const us = sideUids(room, side);
   if (boss.type === 'santa') {
@@ -454,6 +526,7 @@ function tick(room, dt) {
   const g = room.game; if (g.phase !== 'battle' || !g.balls) return;
   const t = now(), c = room.cfg.combat, w = g.world, H = g.combatH;
   if (!g.bossUsed && t >= g.bossAt && !g.lootWindow && !g.tiebreak) { g.bossAt = Infinity; spawnBoss(room); }
+  moveBoss(room, t, dt);
   bossAttack(room, t);
   // 상태 효과, 부활, 궁극기 충전
   for (const [uid, s] of g.pos) {
@@ -482,6 +555,9 @@ function tick(room, dt) {
         if (Math.hypot(s.x - b.x, s.y - 9 - b.y) <= hr + 2) { land(room, b, b.x, b.y, uid); done = true; break; }
       }
       if (!done && !b.bossShot && g.boss && Math.hypot(g.boss.x - b.x, g.boss.y - 12 - b.y) <= hr + 9) { hitBoss(room, b); done = true; }
+      if (!done && !b.bossShot) for (const d of g.dummies.values()) {
+        if (Math.hypot(d.x - b.x, d.y - 9 - b.y) <= hr + 2) { hitDummy(room, b, d); done = true; break; }
+      }
       if (!done && b.left <= 0) { land(room, b, b.x, b.y, null); done = true; }
     }
     if (!done) keep.push(b);
@@ -517,8 +593,9 @@ function frozen(s, t) { return !!(s.dead || t < (s.stunUntil || 0)); }
 
 function snapExtra(room, viewerId) {
   const g = room.game, t = now();
-  const out = { b: (g.balls || []).map(b => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, b.type, +b.dx.toFixed(3), +b.dy.toFixed(3), Math.round(b.sp), Math.round(b.left), b.owner]), fx: (g.fxOut || []).filter(f => f.k === 'intrusion' ? f.side === sideOf(room, viewerId) : ['cargo', 'lootstart', 'lootcancel'].includes(f.k) ? f.v === viewerId : true), el: Object.keys(g.elim || {}),
+  const out = { b: (g.balls || []).map(b => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, b.type, +b.dx.toFixed(3), +b.dy.toFixed(3), Math.round(b.sp), Math.round(b.left), b.owner, b.rage ? 1 : 0]), fx: (g.fxOut || []).filter(f => f.k === 'intrusion' ? f.side === sideOf(room, viewerId) : ['cargo', 'lootstart', 'lootcancel'].includes(f.k) ? f.v === viewerId : true), el: Object.keys(g.elim || {}),
     lt: Object.entries(g.lootable || {}).map(([id, l]) => [id, l.x, l.y, l.looted || l.outstanding ? 1 : 0]), boss: g.boss, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
+  if (g.dummies?.size) out.dummies = [...g.dummies.values()];
   const s = g.pos.get(viewerId);
   if (s && g.phase === 'battle') {
     const inv = g.inv.get(viewerId);
@@ -618,4 +695,4 @@ function finalStandings(room) {
 }
 
 module.exports = { maxHp, start, stop, tick, throwBall, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill,
-  lootStart, lootCancel, tiedTop, finalStandings, playerRows, spawnBoss, returnCargo };
+  lootStart, lootCancel, tiedTop, finalStandings, playerRows, spawnBoss, practiceDummy, returnCargo };

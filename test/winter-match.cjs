@@ -145,3 +145,46 @@ for (const type of ['santa', 'grinch']) test(`${type}: telegraphed snowball can 
   assert.equal(target.hp, hp - r.cfg.boss.attackDamage);
   assert.equal(Eco.statOf(r, 1).hits, 0);
 });
+
+test('practice dummy uses the admin position, allows an in-game HP change, and grants no reward', () => {
+  const r = setup('battle'), g = r.game, a = g.pos.get(1);
+  assert.equal(Game.adminAction(r, 1, { action: 'dummySpawn', hp: 10001 }).ok, false);
+  const q = floor(r, (x, y) => [0, 8, 16, 24].every(dx => !g.combatH.isSolidPx(g.world, x + dx, y)));
+  Object.assign(a, { x: q.x + 24, y: q.y });
+  const out = Game.adminAction(r, 1, { action: 'dummySpawn' });
+  const d = g.dummies.get(out.id);
+  assert.deepEqual(d, { id: out.id, x: a.x, y: a.y, hp: 100, max: 100 });
+  assert.ok(Game.adminAction(r, 1, { action: 'dummyHp', id: d.id, hp: 5 }).ok);
+  assert.equal(Game.snapshotFor(r, 2, false).dummies[0].hp, 5);
+  Object.assign(a, q);
+  assert.ok(Combat.throwBall(r, 1, { dx: 1 }).ok); Combat.tick(r, .14);
+  assert.equal(g.dummies.size, 0);
+  assert.equal(Eco.invOf(r, 1).gold, 0);
+  assert.equal(Eco.statOf(r, 1).kills, 0);
+});
+
+test('automatic boss spawn is scheduled no later than 90 seconds remaining, or immediately for short battles', () => {
+  for (const duration of [30, 90, 150, 300]) {
+    const r = setup('battle'); r.cfg.boss.chance = 100; r.settings.battleSec = duration;
+    Game.onPhase(r, 'battle');
+    const { bossAt, battleStartedAt } = r.game;
+    assert.ok(bossAt >= battleStartedAt && bossAt <= battleStartedAt + Math.max(0, duration - 90) * 1000);
+    if (duration <= 90) { Combat.tick(r, 0); assert.ok(r.game.boss); }
+  }
+});
+
+test('boss sidesteps an incoming shot and enrages once at 30% HP', () => {
+  const r = setup('battle'), g = r.game;
+  assert.ok(Combat.spawnBoss(r, 'grinch').ok);
+  const q = floor(r, (x, y) => [-24, -12, 0, 12, 24].every(dy => !g.combatH.blocked(g.world, x, y + dy) && !World.inWater(g.world, x, y + dy)) && !g.world.bases.some(b => World.inHQ(b, Math.floor(x / 16), Math.floor(y / 16))) && !g.combatH.isSolidPx(g.world, x - 10, y - 3));
+  const b = g.boss, row = r.cfg.tables.snowballs.find(s => s.id === 'basic');
+  Object.assign(b, q, { hp: b.max * .30 + row.damage });
+  const ball = (offset, speed) => ({ id: 99, x: q.x - offset, y: b.y - 12, dx: 1, dy: 0, v0: speed, sp: speed, range: 100, left: 100, owner: 1, type: 'basic', power: 1 });
+  g.balls.push(ball(45, 240)); Combat.tick(r, .033); assert.ok(g.bossMove.dodge); assert.notEqual(b.y, q.y);
+  g.balls = [ball(7, 320)]; Combat.tick(r, .025);
+  assert.equal(b.phase, 2); assert.ok(b.hp <= b.max * .30);
+  assert.equal(g.fx.filter(f => f.k === 'bossrage').length, 1);
+  b.aim = { dx: 1, dy: 0, at: 0 }; Combat.tick(r, 0);
+  const shot = g.balls.find(p => p.bossShot);
+  assert.ok(shot.rage && shot.v0 > 350); assert.equal(shot.damage, r.cfg.boss.attackDamage * 1.5);
+});

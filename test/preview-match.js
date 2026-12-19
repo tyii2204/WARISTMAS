@@ -21,6 +21,8 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       p.on('pageerror', e => { if (!errors.includes(e.message)) { errors.push(e.message); console.error(e.stack); } });
       if (u) await p.addInitScript(t => localStorage.setItem('waristmas_token', t), u.token);
       await p.goto(base);
+      const credits = p.locator('#btn-feedback + .main-credits');
+      await credits.waitFor(); assert.match(await credits.textContent(), /정현준, 이성민, 김하진/);
     }));
     const visible = (page, text) => page.getByText(text, { exact: true }).waitFor({ timeout: 6000 });
     await mobile.getByRole('button', { name: '피드백/소감 보내기' }).click();
@@ -102,8 +104,24 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await main.locator('[data-buy="basic"][data-ten]').click();
       await main.waitForFunction(() => WGame.G.bm?.ammo.basic >= 40);
       await main.keyboard.press('e');
-      await main.locator('#btn-game-admin').click(); await main.getByRole('button', { name: '그린치 출현' }).click();
-      await main.locator('#game-admin').waitFor({ state: 'hidden' }); await visible(mobile, '그린치');
+      assert.equal((await emit(mobile, 'admin:game', { action: 'dummySpawn', hp: 200 })).ok, false);
+      await main.locator('#btn-game-admin').click();
+      await main.locator('#dummy-hp').waitFor(); assert.equal(await main.locator('#dummy-hp').inputValue(), '100');
+      await main.locator('#dummy-hp').fill('175');
+      await main.getByRole('button', { name: '내 위치에 더미봇 설치' }).click();
+      await Promise.all([main, mobile].map(p => p.waitForFunction(() => WGame.G.dummies?.[0]?.max === 175)));
+      assert.ok(await main.evaluate(() => Math.hypot(WGame.G.dummies[0].x - WGame.G.me.x, WGame.G.dummies[0].y - WGame.G.me.y) < 3));
+      await main.locator('#btn-game-admin').click();
+      await main.locator('#dummy-select').selectOption('1'); await main.locator('#dummy-hp').fill('250');
+      await main.locator('#dummy-update').click();
+      await mobile.waitForFunction(() => WGame.G.dummies?.[0]?.hp === 250);
+      await main.locator('#btn-close-game-admin').click();
+      await main.screenshot({ path: '/tmp/opencode/winter12-dummy.png' });
+      if (!(await main.evaluate(() => WGame.G.boss))) {
+        await main.locator('#btn-game-admin').click(); await main.getByRole('button', { name: '그린치 출현' }).click();
+        await main.locator('#game-admin').waitFor({ state: 'hidden' }); await visible(mobile, '그린치');
+      }
+      await mobile.locator('#boss-hud:not(.hidden)').waitFor();
       assert.match(await mobile.locator('#boss-hp').textContent(), /640 \/ 640/);
       await main.evaluate(() => {
         document.activeElement.blur();
@@ -112,6 +130,7 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await main.keyboard.press('Space');
       await main.waitForFunction(() => window.qaTackleSent && (WGame.G.my?.cd > 0 || WGame.G.my?.st < WGame.G.world.stamina.max), null, { polling: 50, timeout: 6000 });
       await main.locator('#btn-tackle.cooling').waitFor(); assert.match(await main.locator('#tackle-time').textContent(), /초/);
+      await main.waitForFunction(() => [-1, 1].every(side => WGame.G.parts.some(p => p.slideSide === side)));
       await mobile.waitForFunction(() => WGame.G.bm?.ammo.basic === 30);
       const touch = await mobile.context().newCDPSession(mobile);
       const visualScale = await mobile.evaluate(() => visualViewport.scale);
@@ -126,8 +145,21 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 326, y: 400 }] });
       await mobile.waitForFunction(() => WGame.G.joy?.run && WGame.G.my.st < WGame.G.world.stamina.max);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await mobile.evaluate(() => {
+        const canvas = CanvasRenderingContext2D.prototype, fillRect = canvas.fillRect;
+        window.qaAimDots = [];
+        canvas.fillRect = function (x, y, w, h) {
+          if (WGame.G.aimTouch && this.fillStyle === '#14141a' && w === 2 && h === 2) window.qaAimDots.push([x, y]);
+          return fillRect.call(this, x, y, w, h);
+        };
+        window.qaRestoreFillRect = () => { canvas.fillRect = fillRect; };
+      });
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 725, y: 400 }] });
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 803, y: 400 }] });
+      await mobile.waitForFunction(() => window.qaAimDots.length >= 4, null, { timeout: 3000 });
+      const dots = await mobile.evaluate(() => { window.qaRestoreFillRect(); return window.qaAimDots.slice(0, 4); });
+      assert.deepEqual(dots.map(([x, y]) => [x - dots[0][0], y - dots[0][1]]), [[0, 0], [8, 0], [16, 0], [24, 0]]);
+      await mobile.screenshot({ path: '/tmp/opencode/winter13-touch-aim.png' });
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await mobile.waitForFunction(() => WGame.G.bm?.ammo.basic === 29, null, { timeout: 6000 });
       const leave = await mobile.locator('#btn-game-leave').boundingBox(), ult = await mobile.locator('#btn-ult').boundingBox();
@@ -135,7 +167,7 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       await mobile.locator('#big-banner').waitFor({ state: 'hidden' });
       await main.screenshot({ path: '/tmp/opencode/winter11-combat.png' }); await mobile.screenshot({ path: '/tmp/opencode/winter11-combat-mobile.png' });
       await main.locator('#end-count:not(.hidden)').waitFor({ timeout: 32000 }); assert.match(await main.locator('#end-count').textContent(), /^[1-5]$/);
-      assert.deepEqual(errors, []); console.log('two players: color, shop, bulk pricing, upgrade, boss, tackle, touch throw and countdown');
+      assert.deepEqual(errors, []); console.log('two players: credits, shop, dummy controls, boss, tackle, dotted touch aim, throw and countdown');
     } catch (error) {
       for (const page of [main, mobile]) console.error(await page.evaluate(() => ({ phase: document.body.dataset.phase, screen: document.querySelector('.screen.active')?.id, hasWorld: !!WGame.G.world, hasPlayer: !!WGame.G.me, tackleSent: window.qaTackleSent, my: WGame.G.my, open: [...document.querySelectorAll('dialog[open], .modal:not(.hidden)')].map(e => e.id), toast: document.querySelector('#toast')?.textContent })));
       throw error;

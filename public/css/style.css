@@ -702,6 +702,16 @@ body[data-phase=battle] #screen-game .me-sta { bottom: calc(max(12px, env(safe-a
 .money-selected output { color: #ffd991; font-weight: 800; font-variant-numeric: tabular-nums; }
 #shop-tabs .tab[hidden] { display: none; }
 #btn-feedback { background: #17253cde; }
+.main-credits { margin: 0; padding: 7px 10px; border: 1px solid #ffd28c55; border-radius: 8px; background: #17253cf0; color: #fff6e2; font-size: 13px; line-height: 1.6; text-align: center; word-break: keep-all; }
+.main-credits span { color: #ffdc9e; margin-inline-end: 4px; }
+.dummy-tools fieldset { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr); gap: 7px 10px; padding: 10px; margin: 7px 0; border: 1px solid #8299c263; border-radius: 8px; }
+.dummy-tools legend { padding-inline: 5px; color: #ffdc9e; }
+.dummy-tools label { align-self: center; }
+.dummy-tools input, .dummy-tools select { min-width: 0; color: #fff; background: #223454; border: 1px solid #8799ba; border-radius: 6px; padding: 7px; font: inherit; }
+.dummy-tools :is([type=submit], .dummy-actions, p) { grid-column: 1 / -1; }
+.dummy-tools p { margin: 0; min-height: 1.6em; }
+.dummy-tools :focus-visible { outline: 2px solid #ffe0a0; outline-offset: 2px; }
+#boss-hud.enraged { border-color: #ff906e; background: #601f30ed; }
 #modal-shop button:focus-visible, #btn-feedback:focus-visible { outline: 2px solid #ffe0a0; outline-offset: 2px; }
 body[data-screen=game] .toast { bottom: calc(max(12px, env(safe-area-inset-bottom)) + clamp(114px, 20vh, 162px)); }
 #screen-game .hud-team { top: max(23px, env(safe-area-inset-top)); width: clamp(140px, 22vw, 248px); }
