@@ -188,7 +188,7 @@
       ${tbl.columns.map(c => {
         const type = c.type === 'number' ? 'number' : c.type === 'color' ? 'color' : 'text';
         const isDesc = c.key === 'desc' || c.key === 'name';
-        return `<td class="${c.key === 'desc' ? 'desc' : ''}"><input type="${type}" ${type === 'number' ? 'step="any" min="0"' : ''} value="${esc(row[c.key])}" data-r="${ri}" data-k="${c.key}" data-type="${c.type}"></td>`;
+        return `<td class="${c.key === 'desc' ? 'desc' : ''}"><input type="${type}" aria-label="${ri + 1}행 ${esc(c.label)}" ${type === 'number' ? `step="${c.step ?? 'any'}" min="${c.min ?? 0}" ${c.max == null ? '' : `max="${c.max}"`}` : ''} value="${esc(row[c.key])}" data-r="${ri}" data-k="${c.key}" data-type="${c.type}"></td>`;
       }).join('')}
       ${currentTable === 'items' ? `<td class="muted small" style="white-space:nowrap">${draft.tables.grades.rows.map(g => `<span style="color:${g.color}">${Math.round(row.basePrice * g.priceMult)}</span>`).join(' / ')}</td>` : ''}
       <td><button class="row-del" data-del="${ri}" title="행 삭제">삭제</button></td>

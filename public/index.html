@@ -37,23 +37,34 @@
         <button class="btn btn-glass" id="btn-feedback" type="button">피드백/소감 보내기</button>
         <p class="main-credits"><span>by</span> <strong>정현준, 이성민, 김하진</strong></p>
       </div>
-      <div id="main-char" class="main-char glass">
-        <canvas id="main-char-cv" width="48" height="44" role="img" aria-label="내 캐릭터 외형"></canvas>
-        <div class="mc-info">
-          <div class="mc-name" id="mc-name">손님</div>
-          <div id="main-xp" class="hidden"><b></b> <span></span><progress max="100" aria-label="다음 레벨 경험치"></progress></div>
-          <button id="btn-avatar" class="btn btn-glass" type="button">캐릭터 꾸미기</button>
-        </div>
-      </div>
       <div id="main-user" class="main-user hidden">
         <span id="main-username"></span>
         <a id="link-admin" href="/admin" class="chip hidden">어드민</a>
         <button id="btn-logout" class="link">로그아웃</button>
       </div>
     </div>
+    <aside id="main-rank" aria-labelledby="main-rank-title">
+      <div class="rank-head"><h2 id="main-rank-title">랭킹</h2><span>정식 경기 기여도</span></div>
+      <div id="rank-summary" aria-live="polite">순위를 불러오는 중…</div>
+      <button id="btn-ranking" class="btn btn-glass" type="button">전체 순위 보기</button>
+    </aside>
+    <aside id="main-char" class="main-char" aria-label="내 캐릭터">
+      <canvas id="main-char-cv" width="168" height="168" role="img" aria-label="내 캐릭터 외형"></canvas>
+      <div class="mc-info">
+        <div class="mc-name" id="mc-name">손님</div>
+        <div id="main-xp" class="hidden"><b></b> <span></span><progress max="100" aria-label="다음 레벨 경험치"></progress></div>
+        <button id="btn-avatar" class="btn btn-glass" type="button">캐릭터 꾸미기</button>
+      </div>
+    </aside>
     <button id="btn-scene-motion" class="btn btn-glass scene-motion" type="button" aria-pressed="false">배경 움직임 멈추기</button>
-    <div class="version">v0.14.1</div>
+    <div class="version">v0.15</div>
   </section>
+
+  <dialog id="ranking-dialog" class="avatar-dialog" aria-labelledby="ranking-title">
+    <header class="rank-head"><div><h2 id="ranking-title">전체 순위</h2><p>완료한 정식 경기의 누적 기여도</p></div><form method="dialog"><button class="btn btn-icon" aria-label="순위 닫기">×</button></form></header>
+    <div id="rank-full" aria-live="polite"></div>
+    <footer class="rank-pages"><button id="rank-prev" class="btn btn-glass" type="button">이전</button><span id="rank-page"></span><button id="rank-next" class="btn btn-glass" type="button">다음</button></footer>
+  </dialog>
 
   <dialog id="avatar-dialog" class="avatar-dialog" aria-labelledby="avatar-title">
     <form id="avatar-form" autocomplete="off">

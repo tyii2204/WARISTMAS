@@ -63,13 +63,15 @@ const shots = '/tmp/opencode/';
     assert.ok(spot);
     Object.assign(src, spot, { dir: 3 }); Object.assign(dst, { x: spot.x + 30, y: spot.y, invulnUntil: 0 });
     await a.waitForFunction(({ x, y }) => WGame.G.projection && Math.hypot(WGame.G.me.x - x, WGame.G.me.y - y) < 1, spot);
-    const aim = async (distance, button) => {
+    const aim = async (distance, button, hold = false) => {
       const pos = await a.waitForFunction(distance => {
         const g = WGame.G, p = g.projection;
         const xy = [(p.ox + (g.me.x + distance - p.cx) * p.z) / g.dpr, (p.oy + (g.me.y - 9 - p.cy) * p.z) / g.dpr];
         return document.elementFromPoint(...xy)?.id === 'world' && xy;
       }, distance);
-      await a.mouse.click(...await pos.jsonValue(), { button });
+      const xy = await pos.jsonValue();
+      if (hold) { await a.mouse.move(...xy); await a.mouse.down({ button }); }
+      else await a.mouse.click(...xy, { button });
       await pos.dispose();
     };
     await a.locator('#big-banner').waitFor({ state: 'hidden' });
@@ -82,6 +84,14 @@ const shots = '/tmp/opencode/';
     src.cdUntil = Date.now() + 80;
     await a.waitForFunction(() => WGame.G.bm?.cd === 0);
     assert.equal(Eco.statOf(room, admin.user.id).throws, before);
+    src.cdUntil = Date.now() + 900;
+    await a.waitForFunction(() => WGame.G.bm?.cd > 100 && WGame.G.bm.cd < 900);
+    await aim(85, 'left', true);
+    await a.waitForFunction(() => WGame.G.charge?.queued);
+    await a.waitForFunction(() => WGame.G.charge && !WGame.G.charge.queued);
+    assert.equal(Eco.statOf(room, admin.user.id).throws, before);
+    await a.locator('#hud-snow').hover(); await a.mouse.up();
+    assert.equal(await a.evaluate(() => WGame.G.charge), null);
 
     // Real touch input controls throw power without using the touched point as a target.
     const cdp = await mobile.newCDPSession(b);
@@ -95,11 +105,14 @@ const shots = '/tmp/opencode/';
     dst.cdUntil = Date.now() + 3000;
     await b.waitForFunction(() => WGame.G.bm?.cd > 0);
     await touch('touchStart', x, y); await touch('touchMove', x, y - 41);
-    assert.equal(await b.evaluate(() => WGame.G.aimTouch), null);
+    assert.equal(await b.evaluate(() => WGame.G.charge?.queued), true);
     await touch('touchEnd');
-    dst.cdUntil = 0; await b.waitForFunction(() => WGame.G.bm?.cd === 0);
+    assert.equal(mobileInv.ammo.basic, stock);
+    dst.cdUntil = Date.now() + 900; await b.waitForFunction(() => WGame.G.bm?.cd > 100 && WGame.G.bm.cd < 900);
     await touch('touchStart', x, y); await touch('touchMove', x, y - 41);
     await b.waitForFunction(() => WGame.G.aimTouch?.left);
+    await b.waitForFunction(() => WGame.G.charge && !WGame.G.charge.queued);
+    assert.equal(mobileInv.ammo.basic, stock, 'holding through cooldown starts charging without firing');
     await touch('touchEnd'); await b.waitForFunction(stock => WGame.G.bm.ammo.basic === stock - 1, stock);
 
     const inv = Eco.invOf(room, admin.user.id);

@@ -12,7 +12,7 @@ const DEFAULTS = require('./defaultConfig');
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // 저장된 설정의 버전. 규칙이 크게 바뀌면 올리고, 아래 migrate 에서 한 번만 고칩니다.
-const VERSION = 12;
+const VERSION = 13;
 const oldBands = (items) => [{ max: items.firstMax.value, points: items.firstPoints.value }, { max: items.secondMax.value, points: items.secondPoints.value }, { max: null, points: items.lastPoints.value }];
 function bandErrors(bands) {
   if (!Array.isArray(bands) || bands.length < 1 || bands.length > 20) return ['승점 구간은 1개부터 20개까지 설정할 수 있어요.'];
@@ -74,6 +74,11 @@ function migrate(saved) {
     if (guide?.attack?.value === '연습 눈사람을 겨냥해 눈덩이를 던져요. 터치는 오른쪽 조준 막대를 밀었다 떼요.') guide.attack.value = DEFAULTS.settings.tutorial.items.attack.value;
   }
   if ((saved.version || 0) < 12 && saved.settings?.tutorial?.items?.board?.value === '왼쪽 위 팀원 상태바를 눌러 상황판을 열어요.') saved.settings.tutorial.items.board.value = DEFAULTS.settings.tutorial.items.board.value;
+  if ((saved.version || 0) < 13) {
+    const interest = saved.settings?.tutorial?.items?.interest;
+    if (interest?.value === '금고에 이자가 붙었어요! 상점을 닫고 전투 시작을 눌러요.') interest.value = DEFAULTS.settings.tutorial.items.interest.value;
+    for (const row of saved.tables?.snowballs?.rows || []) row.cooldown = Math.min(60, Math.max(.1, Number(row.cooldown) || .5));
+  }
   saved.version = VERSION;
   return saved;
 }
@@ -154,6 +159,7 @@ function validate(incoming) {
         const v = Number(it.value);
         if (!Number.isFinite(v)) { errors.push(`${next.settings[sk].label} > ${def.label}: 숫자가 아닙니다`); continue; }
         if (v < def.min || v > def.max) { errors.push(`${next.settings[sk].label} > ${def.label}: ${def.min} ~ ${def.max} 사이여야 합니다`); continue; }
+        if ((sk === 'progression' || (sk === 'vault' && ik === 'lootOnHit')) && !Number.isInteger(v)) { errors.push(`${def.label}: 정수로 입력해 주세요`); continue; }
         def.value = v;
       }
     }
@@ -173,6 +179,7 @@ function validate(incoming) {
             v = Number(v);
             if (!Number.isFinite(v)) { errors.push(`${def.label} ${i + 1}행 "${col.label}": 숫자가 아닙니다`); v = 0; }
             if (v < 0) errors.push(`${def.label} ${i + 1}행 "${col.label}": 음수는 안 됩니다`);
+            if ((col.min != null && v < col.min) || (col.max != null && v > col.max)) errors.push(`${def.label} ${i + 1}행 "${col.label}": ${col.min}~${col.max} 범위로 입력해 주세요`);
           } else {
             v = String(v ?? '').trim().slice(0, 200);
           }
@@ -189,6 +196,10 @@ function validate(incoming) {
   }
 
   // 서로 관계가 있는 값 검사
+  const levels = next.tables.levels.rows;
+  if (!levels.length || levels[0].xp !== 0 || levels.some((row, i) => row.level !== i + 1 || !Number.isInteger(row.xp) || (i > 0 && row.xp <= levels[i - 1].xp))) {
+    errors.push('레벨은 1부터 순서대로, 레벨 1은 0 XP, 이후 누적 경험치는 앞 레벨보다 높게 입력해 주세요.');
+  }
   const r = next.settings.room.items;
   if (r.soloMinPlayers.value > r.soloMaxPlayers.value) errors.push('개인전 최소 인원이 최대 인원보다 큽니다');
   if (r.teamMinPerTeam.value > r.teamMaxPerTeam.value) errors.push('팀당 최소 인원이 최대 인원보다 큽니다');

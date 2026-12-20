@@ -701,8 +701,8 @@
     });
     return cached(`large_vault_${key}`, 42, 39, (_, ctx) => { ctx.imageSmoothingEnabled = false; ctx.drawImage(local, 0, 0, 42, 39); }, false);
   }
-  function counter(down = false) {
-    return cached(`counter_${down}`, 48, 40, (b) => {
+  function counter(down = false, throwing = 0) {
+    return cached(`counter_${down}_${throwing}`, 48, 40, (b) => {
       // 상점 주인 (뿔 모자 요정)
       if (!down) {
         b.r(20, 4, 8, 7, P.skin[0]); b.r(20, 9, 8, 2, P.skin[1]); b.r(22, 7, 1, 1, '#1d1f2b'); b.r(25, 7, 1, 1, '#1d1f2b'); b.r(23, 9, 2, 1, P.red[2]);
@@ -723,6 +723,10 @@
         b.r(18, 11, 19, 7, '#623535'); b.r(26, 11, 10, 6, P.red[2]); b.r(27, 11, 1, 6, '#ffffff');
         b.r(21, 12, 6, 5, P.skin[0]); b.r(22, 14, 3, 1, '#1d1f2b');
         b.r(17, 10, 4, 7, '#3f8a52'); b.r(20, 11, 1, 6, '#ffffff'); b.p(17, 9, '#ffffff');
+      } else if (throwing) {
+        const x = throwing < 0 ? 12 : 34;
+        for (let i = 0; i < 7; i++) b.r(x - throwing * (7 - i), 13 + i * 3, 4, 4, i > 4 ? '#fff7ed' : '#f6555c');
+        b.r(x, 33, 3, 3, P.skin[0]);
       }
     });
   }
@@ -1088,7 +1092,7 @@
       case 'hqback': return { img: hqBack(o.color), dx: 0, dy: -26, foot: 16 };
       case 'hqside': return { img: hqSide(o.v || 0), dx: 0, dy: 0, foot: 0 };
       case 'vault': return { img: vault(o.color, o.vaultLooks?.[0], o.vaultLooks?.[1], o.openCoins), dx: -5, dy: -23, shadow: [21, 36, 18, 2] };
-      case 'counter': return { img: counter(o.keeper?.hp === 0), dx: 0, dy: -24 };
+      case 'counter': return { img: counter(o.keeper?.hp === 0, o.keeper?.throwing ? o.keeper.dir === 2 ? -1 : 1 : 0), dx: 0, dy: -24 };
       case 'maptable': return { img: maptable(), dx: 0, dy: -8, shadow: [16, 22, 14, 2] };
       case 'crate': return { img: crate(o.v || 0), dx: 0, dy: -2 };
       default: return null;
