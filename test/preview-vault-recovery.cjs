@@ -57,8 +57,11 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await host.waitForFunction(() => document.body.dataset.phase === 'prepare' && WGame.G.me);
     const door = g.world.bases.find(base => base.id === own).door;
     const threshold = door.y * 16, hostPos = g.pos.get(a);
+    await host.bringToFront();
     Object.assign(hostPos, { x: door.x * 16 + 8, y: threshold - 13 });
-    await host.keyboard.down('s'); await delay(500); await host.keyboard.up('s');
+    await host.keyboard.down('s');
+    await host.waitForFunction(([id, line]) => WGame.G.snaps.at(-1)?.p.find(p => p[0] === id)?.[2] >= line - 5, [a, threshold]);
+    await delay(200); await host.keyboard.up('s');
     assert.ok(hostPos.y >= threshold - 5 && hostPos.y < threshold, `closed gate: ${hostPos.y} < ${threshold}`);
     await host.screenshot({ path: '/tmp/opencode/waristmas-gate.png' });
     const vaultTab = p => p.locator('[data-stab=vault]');
@@ -101,6 +104,21 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await host.locator('[data-buy=basic][data-max]').click();
     await host.waitForFunction(x => document.querySelector('#shop-gold').textContent === String(x), amount % cost);
     assert.equal(first.ammo.basic, shots + Math.floor(amount / cost) * 10);
+    await host.locator('[data-stab=upgrade]').click();
+    first.gold = 950;
+    await emit(host, 'game:act', { name: 'deposit', amount: 100 });
+    const max = host.locator('[data-upgrade-max=move]');
+    const targetLevel = Number(await max.getAttribute('data-to')), upgradeCost = Number(await max.getAttribute('data-cost'));
+    assert.ok(targetLevel > 1);
+    await max.click(); await host.waitForFunction(lv => document.querySelector('#shop-body .sn')?.textContent.includes(`${lv}단계`), targetLevel);
+    assert.equal(first.gold, 850 - upgradeCost);
+    const item = room.cfg.tables.items[0], grade = room.cfg.tables.grades[0];
+    for (let i = 0; i < 2; i++) Eco.addToBag(first, { kind: 'item', id: item.id, grade: grade.id });
+    await emit(host, 'game:act', { name: 'deposit', all: true });
+    await host.locator('[data-stab=sell]').click();
+    await host.waitForFunction(() => !document.querySelector('#shop-sellall').disabled);
+    await host.keyboard.press('Space'); await host.locator('#shop-body').getByText('팔 물건이 없어요.', { exact: false }).waitFor();
+    assert.equal(first.bag.length, 0);
     assert.ok(Rooms.adminSkipPhase(qa).ok);
     assert.equal(g.bossAt, Infinity);
     assert.equal(g.boss, null);
@@ -134,13 +152,30 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await mate.screenshot({ path: '/tmp/opencode/waristmas-battle-touch.png' });
 
     // Real loot action as the enemy, then simulate a fatal hit at a clear floor tile.
-    const l = g.lootable[own], carrier = g.pos.get(c), picker = g.pos.get(b), gold = v.gold;
-    assert.ok(gold >= 50);
+    const l = g.lootable[own], carrier = g.pos.get(c), picker = g.pos.get(b);
+    v.gold = 2430;
     Object.assign(carrier, { x: l.x, y: l.y + 11 });
     assert.ok((await emit(enemy, 'game:act', { name: 'loot' })).ok);
     carrier.loot.endsAt = 0; Combat.tick(room, 0);
+    await enemy.locator('#raid-vault[open]').waitFor();
+    assert.equal(await host.locator('#raid-vault[open]').count(), 0);
+    await pile(enemy, 'raid', 2).click();
+    assert.equal(await enemy.locator('#raid-vault .is-picked').count(), 1);
+    await enemy.screenshot({ path: '/tmp/opencode/waristmas-raid-desktop.png' });
+    v.gold = 156;
+    await enemy.locator('#raid-vault [role=status]').getByText('잔액이 달라졌어요.', { exact: false }).waitFor();
+    await enemy.keyboard.press('Escape');
+    await enemy.locator('#raid-vault[open]').waitFor({ state: 'hidden' });
+    assert.equal(v.gold, 156);
+    v.gold = 370; const gold = v.gold;
+    await enemy.waitForFunction(() => !WGame.G.bm?.loot);
+    Object.assign(carrier, { x: l.x, y: l.y + 11 });
+    assert.ok((await emit(enemy, 'game:act', { name: 'loot' })).ok);
+    carrier.loot.endsAt = 0;
+    await pile(enemy, 'raid', 0).click(); await enemy.locator('[data-raid-take]').click();
+    await enemy.locator('#cargo-hud').waitFor();
     const stolen = carrier.cargo.taken;
-    assert.equal(v.gold, gold - stolen); assert.ok(stolen > 0);
+    assert.equal(v.gold, gold - stolen); assert.equal(stolen, 100);
     await host.locator('#vault-alert').filter({ hasText: '눈바람 팀의 금고가 털렸어요!' }).waitFor();
     const away = [4, 5, 6, 7, 8].map(n => ({ x: l.base.x * 16 + 8, y: (l.base.y + n) * 16 + 10 })).find(({ x, y }) => !World.feetBlocked(g.world, x, y) && !World.inWater(g.world, x, y));
     assert.ok(away);
@@ -154,6 +189,20 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     Object.assign(picker, { x: l.x, y: l.y + 11 }); Combat.tick(room, 0);
     assert.equal(v.gold, gold); assert.equal(picker.cargo, null);
     assert.equal(Eco.statOf(room, b).loot, 0); assert.equal(Eco.statOf(room, c).loot, 0);
+
+    // A touch player can choose only the change and deliver it without crediting their wallet.
+    const rival = g.lootable[other], rivalVault = Eco.vaultOf(room, other), walletBefore = second.gold;
+    rivalVault.gold = 57;
+    Object.assign(picker, { x: rival.x, y: rival.y + 11 });
+    assert.ok((await emit(mate, 'game:act', { name: 'loot' })).ok);
+    picker.loot.endsAt = 0;
+    await pile(mate, 'raid', 3).tap();
+    assert.equal(await mate.locator('#raid-vault output').textContent(), '57G');
+    assert.ok(await mate.locator('[data-raid-take]').evaluate(b => b.getBoundingClientRect().bottom <= b.closest('dialog').getBoundingClientRect().bottom - 4));
+    await mate.screenshot({ path: '/tmp/opencode/waristmas-raid-touch.png' });
+    await mate.locator('[data-raid-take]').tap(); await mate.locator('#cargo-hud').waitFor();
+    Object.assign(picker, { x: l.x, y: l.y + 11 }); Combat.tick(room, 0);
+    assert.equal(v.gold, gold + 57); assert.equal(second.gold, walletBefore); assert.equal(rivalVault.gold, 0);
 
     room.cfg.boss.hp = 1;
     assert.ok(Combat.spawnBoss(room, 'santa').ok);

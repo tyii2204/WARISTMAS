@@ -547,7 +547,7 @@ const TUTORIAL_ACTIONS = {
   dig: ['dig', 'digCancel'], bag: ['tutorialBag'], board: ['board', 'tutorialBoardDone'],
   sell: ['shopCheck', 'sell'], buy: ['shopCheck', 'ammo'], upgrade: ['shopCheck', 'upgrade'],
   deposit: ['shopCheck', 'deposit'], interest: [], attack: ['throw', 'chargeStart', 'dig', 'digCancel'],
-  loot: ['loot', 'lootCancel'], carry: [], done: []
+  loot: ['loot', 'lootCancel', 'lootTake'], carry: [], done: []
 };
 function tutorialStep(room, step) { room.tutorial.step = step; broadcastRoom(room); }
 function startTutorial(user, outfit) {

@@ -593,6 +593,15 @@
         mmc.beginPath(); mmc.moveTo(x, y - 13); mmc.lineTo(x + 7, y - 6); mmc.lineTo(x, y + 1); mmc.lineTo(x - 7, y - 6); mmc.closePath(); mmc.fill(); mmc.stroke();
       }
     });
+    if (G.boss) {
+      const b = G.boss, x = b.x / T * sx, y = b.y / T * sy, r = big ? 17 : 11;
+      mmc.save(); mmc.translate(x, y);
+      mmc.fillStyle = b.type === 'santa' ? '#d54355' : '#689b3b'; mmc.strokeStyle = '#fff3c4'; mmc.lineWidth = 3;
+      mmc.beginPath(); mmc.moveTo(0, -r); mmc.lineTo(r, 0); mmc.lineTo(0, r); mmc.lineTo(-r, 0); mmc.closePath(); mmc.fill(); mmc.stroke();
+      mmc.fillStyle = '#fff9e4'; mmc.fillRect(-r / 2, -2, 3, 3); mmc.fillRect(r / 2 - 3, -2, 3, 3); mmc.fillRect(-2, 3, 4, 3);
+      if (big) { mmc.font = 'bold 22px Galmuri11, sans-serif'; mmc.textAlign = 'center'; mmc.strokeStyle = '#132437'; mmc.lineWidth = 5; const name = b.type === 'santa' ? '산타' : '그린치'; mmc.strokeText(name, 0, -r - 8); mmc.fillText(name, 0, -r - 8); }
+      mmc.restore();
+    }
   }
   function toggleBigMap() { const b = document.getElementById('hud-minimap'), big = b.classList.toggle('big'); b.setAttribute('aria-pressed', String(big)); b.setAttribute('aria-label', big ? '큰 지도 닫기' : '큰 지도 열기'); }
   // 미니맵과 M 키는 큰 지도, 팀 상황판은 왼쪽 팀원 상태바.
@@ -651,8 +660,8 @@
     }
     const push = Math.max(0, Math.min(1, (age - finishHoldMs) / (finishHitMs - finishHoldMs)));
     const pushIn = push * push * (3 - 2 * push);
-    const release = cinema ? Math.min(1, (cinema.until - now) / 330) : 0;
-    const blend = pushIn * release;
+    const release = cinema ? Math.min(1, (cinema.until - now) / 410) : 0;
+    const blend = pushIn * release * release * (3 - 2 * release);
     const ultSlow = !reduceMotion.matches && now - (G.ultGrade ?? -Infinity) < 280;
     const fxDt = dt * (cinema ? (age < finishHoldMs ? .012 : age < finishHitMs ? .06 : age < finishFallMs ? .2 : .65) : ultSlow ? .62 : 1);
     G.actorTime = cinema || ultSlow ? (G.actorTime ?? now) + fxDt * 1000 : now;
@@ -917,16 +926,8 @@
     }
     if (phase === 'prepare') for (const base of w.bases) {
       const h = WorldGen.HQ, x = (base.x + h.doorL) * T - cx, y = (base.y + h.bottom) * T + 1 - cy, width = (h.doorR - h.doorL + 1) * T;
-      vctx.fillStyle = '#281e24'; vctx.fillRect(x - 2, y - 28, width + 4, 32);
-      vctx.fillStyle = '#85553b'; vctx.fillRect(x, y - 26, width, 27);
-      for (let i = 2; i < width; i += 8) {
-        vctx.fillStyle = '#a8734d'; vctx.fillRect(x + i, y - 25, 4, 24);
-        vctx.fillStyle = '#4c3240'; vctx.fillRect(x + i + 5, y - 25, 1, 24);
-      }
-      vctx.fillStyle = '#4a3943'; vctx.fillRect(x, y - 22, width, 3); vctx.fillRect(x, y - 7, width, 3);
-      vctx.fillRect(x + width / 2 - 1, y - 26, 2, 27);
-      vctx.fillStyle = base.color; vctx.fillRect(x, y - 27, width, 2);
-      vctx.fillStyle = '#ffd98d'; vctx.fillRect(x + width / 2 - 7, y - 13, 3, 3); vctx.fillRect(x + width / 2 + 4, y - 13, 3, 3);
+      const gate = Art.closedGate(width, base.color);
+      vctx.drawImage(WinterLight.scenery(gate, x + cx, y + cy, sun), Math.round(x - 4), Math.round(y - 29));
     }
     // 눈덩이 + 맞은 효과
     if (G.boss) {
@@ -1160,23 +1161,28 @@
   // ---------------------------------------------------------- 6단계 그리기: 발자국 · 덫 · 눈 흩날림 · 금고 털기 원
   function drawSteps(people, cx, cy, now, meId) {
     for (const p of people) {
-      if (!p.moving || p.bush || (p.fl & (FL.dead | FL.slide))) continue;
+      if (!p.moving || p.bush || (p.fl & FL.dead)) continue;
       const L = G.lastStep[p.id];
-      if (L && Math.hypot(p.x - L.x, p.y - L.y) < 7) continue;
+      const skid = !!(p.fl & FL.slide) || p.me && G.slideUntil > now && !G.meDown;
+      if (L && Math.hypot(p.x - L.x, p.y - L.y) < (skid ? 3 : 7)) continue;
       const side = L ? -L.side : 1;
       G.lastStep[p.id] = { x: p.x, y: p.y, side };
       const h = p.dir === 2 || p.dir === 3;
-      G.steps.push({ x: p.x + (h ? 0 : side * 2), y: p.y + (h ? side * 1.5 : 0), h, t0: now });
-      if (p.me && window.Sfx) Sfx.play('step');
+      G.steps.push({ x: p.x + (skid || h ? 0 : side * 2), y: p.y + (!skid && h ? side * 1.5 : 0), h, skid, t0: now });
+      if (p.me && !skid && window.Sfx) Sfx.play('step');
     }
     if (G.steps.length > 400) G.steps.splice(0, G.steps.length - 400);
-    G.steps = G.steps.filter(f => now - f.t0 < 6000);
-    vctx.fillStyle = '#9fb2d3';
+    G.steps = G.steps.filter(f => now - f.t0 < (f.skid ? 1900 : 6000));
     for (const f of G.steps) {
       const x = Math.round(f.x - cx), y = Math.round(f.y - cy);
       if (x < -4 || y < -4 || x > view.width + 4 || y > view.height + 4) continue;
-      vctx.globalAlpha = 0.5 * (1 - (now - f.t0) / 6000);
-      if (f.h) vctx.fillRect(x - 1, y - 1, 2, 1); else vctx.fillRect(x, y - 1, 1, 2);
+      vctx.globalAlpha = (f.skid ? .72 : .5) * (1 - (now - f.t0) / (f.skid ? 1900 : 6000));
+      vctx.fillStyle = '#9fb2d3';
+      if (f.skid) {
+        if (f.h) vctx.fillRect(x - 3, y - 1, 7, 2); else vctx.fillRect(x - 1, y - 3, 2, 7);
+        vctx.fillStyle = '#effaff';
+        if (f.h) vctx.fillRect(x - 3, y + 1, 7, 1); else vctx.fillRect(x + 1, y - 3, 1, 7);
+      } else if (f.h) vctx.fillRect(x - 1, y - 1, 2, 1); else vctx.fillRect(x, y - 1, 1, 2);
     }
     vctx.globalAlpha = 1;
   }
@@ -1645,7 +1651,7 @@
     const radius = (34 + 9 * (1 - Math.min(1, age / 150)) + 9 * push) * p.z;
     ctx.save();
     ctx.fillStyle = finish.color || '#5e77a5';
-    ctx.globalAlpha = opacity * .77;
+    ctx.globalAlpha = opacity * .39;
     ctx.beginPath(); ctx.rect(0, 0, cv.width, cv.height);
     ctx.moveTo(x + radius, y); ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fill('evenodd');

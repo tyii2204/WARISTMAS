@@ -28,14 +28,27 @@
     sfxBus = ac.createGain(); sfxBus.gain.value = 0.8; sfxBus.connect(master);
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    ac.addEventListener('statechange', syncAudio);
     return ac;
   }
-  function unlock() {
-    if (!ensure()) return;
-    if (ac.state === 'suspended') ac.resume();
-    if (S.mode !== 'off') startMusic();
+  function syncAudio() {
+    if (ac?.state === 'running' && !document.hidden) startMusic(); else stopMusic();
+    setSiren(sirenWanted);
   }
-  ['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.addEventListener(ev, unlock, { passive: true }));
+  let lastResume = -Infinity;
+  function unlock(event) {
+    if (document.hidden || S.muted || !vol() || !(S.music && S.adminBgm || S.sfx && S.adminSfx)) return;
+    if (!ensure()) return;
+    if (ac.state !== 'running' && ac.state !== 'closed') {
+      if (event?.type === 'touchend' || event?.type === 'pointerup' || performance.now() - lastResume > 240) {
+        lastResume = performance.now();
+        ac.resume().then(syncAudio).catch(() => {});
+      }
+    } else syncAudio();
+  }
+  ['pointerdown', 'pointerup', 'keydown', 'touchend'].forEach(ev => window.addEventListener(ev, unlock, { passive: true, capture: true }));
+  ['pageshow', 'focus'].forEach(ev => window.addEventListener(ev, event => { if (ac) unlock(event); }));
+  document.addEventListener('visibilitychange', event => { if (document.hidden) syncAudio(); else if (ac) unlock(event); });
 
   // ---------------------------------------------------------- 악기
   const NOTE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -154,7 +167,7 @@
   };
   let lastPlay = {};
   function play(name, opt) {
-    if (!S.sfx || !S.adminSfx || S.muted || !ensure() || ac.state !== 'running') return;
+    if (!S.sfx || !S.adminSfx || S.muted || document.hidden || !ensure() || ac.state !== 'running') return;
     const fn = SFX[name]; if (!fn) return;
     const nowMs = performance.now();
     if (nowMs - (lastPlay[name] ?? -Infinity) < (opt?.count ? 12 : 45)) return;
@@ -166,7 +179,7 @@
   function setSiren(on, volume = sirenVolume) {
     sirenWanted = on;
     sirenVolume = Math.min(150, Math.max(0, Number(volume) || 0));
-    const audible = on && sirenVolume > 0 && ['battle', 'boss', 'duel', 'game'].includes(S.mode) && S.sfx && S.adminSfx && !S.muted && ac?.state === 'running';
+    const audible = on && !document.hidden && sirenVolume > 0 && ['battle', 'boss', 'duel', 'game'].includes(S.mode) && S.sfx && S.adminSfx && !S.muted && ac?.state === 'running';
     if (!audible && siren) {
       const t = ac.currentTime;
       siren.g.gain.setTargetAtTime(0, t, .025);
@@ -200,9 +213,9 @@
   const BATTLE_RIFF = ['D5', 'A4', 'D5', 'F5', 'E5', 'A4', 'C5', 'A4', 'G4', 'D5', 'G5', 'D5', 'F5', 'E5', 'C5', 'A4'];
   const DUEL_RIFF = ['D5', 'D6', 'A5', 'F5', 'D5', 'C#6', 'A5', 'G5', 'C5', 'C6', 'A5', 'G5', 'A4', 'A5', 'G5', 'C#6'];
   const BOSS_RIFF = ['D5', 'G#4', 'D5', 'F5', 'C#5', 'G#4', 'G4', 'C#5', 'F5', 'D5', 'G#5', 'G5', 'F5', 'C#5', 'G#4', 'A4'];
-  function musicOn() { return S.music && S.adminBgm && !S.muted && S.mode !== 'off'; }
+  function musicOn() { return S.music && S.adminBgm && !S.muted && !document.hidden && S.mode !== 'off'; }
   function startMusic() {
-    if (!ensure() || ac.state !== 'running' || mTimer || !musicOn()) return;
+    if (mTimer || !musicOn() || !ensure() || ac.state !== 'running') return;
     mIdx = 0; mBeat = 0; bassBeat = 0; mNextT = ac.currentTime + 0.15;
     mTimer = setInterval(schedule, 80);
   }
@@ -262,10 +275,10 @@
   }
   window.Sfx = {
     S, play, setMode, setSiren, unlock, SFX_NAMES: Object.keys(SFX), SONG_BEATS,
-    setVolume(v) { S.volume = Math.max(0, Math.min(100, Math.round(v))); if (S.volume > 0) S.muted = false; apply(); },
-    toggleMute() { S.muted = !S.muted; apply(); return S.muted; },
-    setMusic(on) { S.music = !!on; apply(); },
-    setSfx(on) { S.sfx = !!on; apply(); },
+    setVolume(v) { S.volume = Math.max(0, Math.min(100, Math.round(v))); if (S.volume > 0) S.muted = false; apply(); unlock(); },
+    toggleMute() { S.muted = !S.muted; apply(); if (!S.muted) unlock({ type: 'pointerup' }); return S.muted; },
+    setMusic(on) { S.music = !!on; apply(); if (on) unlock(); },
+    setSfx(on) { S.sfx = !!on; apply(); if (on) unlock(); },
     /** 어드민 설정(서버) 반영 + 처음 볼륨 */
     setAdmin(a) {
       if (!a) return;

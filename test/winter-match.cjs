@@ -71,6 +71,23 @@ test('both bosses hide poise, cancel a windup on stagger and resume afterwards',
   }
 });
 
+test('a swept tackle reaches the boss once and charges less than a snowball hit', () => {
+  const r = setup('battle'), g = r.game, s = g.pos.get(1);
+  r.cfg.combat.ultChargePerSec = 0;
+  const point = floor(r, (x, y) => [0, 8, 16, 24, 32, 40].every(n => !World.feetBlocked(g.world, x + n, y) && !World.inWater(g.world, x + n, y)));
+  assert.ok(Combat.spawnBoss(r, 'santa').ok);
+  const boss = g.boss, hp = boss.hp;
+  g.bossMove = null; Object.assign(s, point); Object.assign(boss, { x: point.x + 31, y: point.y, nextAt: Infinity });
+  assert.ok(Game.action(r, 1, 'tackle', { dx: 1, dy: 0 }).ok);
+  for (let i = 0; i < 12; i++) Game.tick(r);
+  const dealt = r.cfg.gather.tackleDamage;
+  assert.equal(boss.hp, hp - dealt);
+  assert.equal(s.ult, dealt * r.cfg.combat.ultChargePerDamage * .35);
+  s.ult = 0; r.cfg.tables.snowballs.find(b => b.id === 'basic').damage = dealt;
+  assert.equal(Combat.hitBoss(r, { owner: 1, type: 'basic', power: 1 }), true);
+  assert.equal(s.ult, dealt * r.cfg.combat.ultChargePerDamage);
+});
+
 test('final kill is sent once per actual enemy elimination, including before round end', () => {
   const r = setup('battle', [1, 2, 3]), g = r.game, v = g.pos.get(2);
   g.world.bases[0].color = '#c32445';
@@ -240,13 +257,44 @@ test('gathering: water freezes movement for five seconds instead of draining HP'
   assert.equal(Game.snapshotFor(r, 1).my.waterIceMs, 5000);
 });
 
-test('basic ammo depletes and respawn keeps zero', () => {
+test('basic ammo depletes and respawn tops it up without reducing larger reserves', () => {
   const r = setup('battle'), g = r.game, inv = Eco.invOf(r, 1);
   inv.ammo.basic = 1;
   assert.ok(Combat.throwBall(r, 1, { dx: 1 }).ok); assert.equal(inv.ammo.basic, 0);
   assert.equal(Combat.throwBall(r, 1, { dx: 1 }).empty, 'basic');
   Combat.kill(r, 1, 2, 'basic'); g.pos.get(1).respawnAt = 0; Game.tick(r);
-  assert.equal(inv.ammo.basic, 0);
+  assert.equal(inv.ammo.basic, 30);
+  inv.ammo.basic = 44;
+  Combat.kill(r, 1, 2, 'basic'); g.pos.get(1).respawnAt = 0; Game.tick(r);
+  assert.equal(inv.ammo.basic, 44);
+});
+
+test('melted snowman disables respawns without killing surviving teammates', () => {
+  const r = setup('battle', [1, 2, 3]), g = r.game, mate = g.pos.get(3);
+  const original = g.combatH.baseIdOf;
+  g.combatH.baseIdOf = uid => uid === 3 ? 'p2' : original(uid);
+  g.world.bases = g.world.bases.filter(b => b.id !== 'p3');
+  g.snowmen.p2 = 1;
+  Combat.kill(r, 2, 1, 'basic');
+  assert.equal(g.snowmen.p2, 0); assert.equal(g.pos.get(2).respawnAt, Infinity);
+  assert.equal(mate.dead, false); assert.equal(Combat.elimOf(r, 3), false);
+  Combat.tick(r, 1);
+  assert.equal(g.pos.get(2).dead, true); assert.equal(mate.dead, false);
+  Combat.kill(r, 3, 1, 'basic');
+  assert.equal(Combat.elimOf(r, 3), true);
+  assert.deepEqual(g.fx.filter(f => f.k === 'finalkill').map(f => f.v), [3]);
+});
+
+test('tiebreak emits a final kill for its deciding attack and ranks that side first', () => {
+  const r = setup('battle'), g = r.game;
+  g.finalKill = true; // a previous elimination must not suppress the duel finale
+  g.tiebreak = { sides: ['p1', 'p2'] };
+  Eco.addStat(r, 2, 'kills', 100);
+  Combat.kill(r, 2, 1, 'basic');
+  assert.ok(g.ending);
+  assert.deepEqual(g.fx.filter(f => f.k === 'finalkill').map(f => f.v), [2]);
+  const result = Combat.result(r);
+  assert.equal(result.winner, 'p1'); assert.equal(result.ranking[0].place, 1);
 });
 
 test('throwing has no cooldown; server charge alone sets range, speed and power', () => {
@@ -289,22 +337,27 @@ test('security stuns, notifies only the owner, and loot needs delivery', () => {
   s.stunUntil = 0;
   const started = Combat.lootStart(r, 1); assert.ok(started.ok); assert.ok(started.sec > r.cfg.vault.lootSec);
   s.loot.endsAt = 0; Combat.tick(r, 0);
+  assert.equal(s.cargo, undefined); assert.equal(v.gold, 1000);
+  assert.equal(Combat.lootTake(r, 1, { amount: 501 }).ok, false);
+  assert.ok(Combat.lootTake(r, 1, { amount: 500 }).ok);
   assert.equal(s.cargo.amount, 500); assert.equal(Eco.invOf(r, 1).gold, 0);
   assert.equal(Scoring.sides(r).find(t => t.id === 'p1').score, 0);
   assert.equal(Scoring.sides(r).find(t => t.id === 'p2').vaultStatus, 'carried');
   Combat.returnCargo(r, s); assert.equal(v.gold, 1000);
   assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
+  assert.ok(Combat.lootTake(r, 1, { amount: 500 }).ok);
   const own = g.world.bases.find(b => b.id === 'p1'); Object.assign(s, { x: own.x * 16 + 8, y: own.y * 16 + 12 });
-  Combat.tick(r, 0); assert.equal(Eco.invOf(r, 1).gold, 500); assert.equal(s.cargo, null); assert.equal(target.looted, 1);
+  Combat.tick(r, 0); assert.equal(Eco.invOf(r, 1).gold, 0); assert.equal(Eco.vaultOf(r, 'p1').gold, 500); assert.equal(s.cargo, null); assert.equal(target.looted, 1);
   assert.equal(Scoring.sides(r).find(t => t.id === 'p1').breakdown.loot, 190);
 });
 
 test('vault alarm is shared without money, and the siren still honors security level', () => {
-  for (const [level, balance, expectedCoins] of [[1, 0, 0], [2, 750, 8], [4, 2900, 20]]) {
+  for (const [level, balance, expectedCoins] of [[1, 100, 1], [2, 750, 8], [4, 2900, 20]]) {
     const r = setup('battle'), g = r.game, s = g.pos.get(1), v = Eco.vaultOf(r, 'p2'), l = g.lootable.p2;
     v.growth = { security: level }; v.gold = balance;
     Object.assign(s, { x: l.x, y: l.y + 11 });
     assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
+    assert.ok(Combat.lootTake(r, 1, { amount: 100 }).ok);
     const coins = id => Combat.snapExtra(r, id).lt.find(([side]) => side === 'p2')[5];
     assert.equal(coins(1), expectedCoins, 'open gold reflects the balance before the raid');
     assert.deepEqual(Combat.snapExtra(r, 2).alarms, [{ side: 'p2', notice: true, light: false, siren: false }], 'notice is immediate, siren and lights are delayed');
@@ -324,9 +377,45 @@ test('vault alarm is shared without money, and the siren still honors security l
   }
 });
 
+test('raid checks live funds, reserved gold, distance, expiry, and fractional denominations', () => {
+  const r = setup('battle'), g = r.game, s = g.pos.get(1), v = Eco.vaultOf(r, 'p2'), l = g.lootable.p2;
+  Object.assign(s, { x: l.x, y: l.y + 11 });
+  assert.match(Combat.lootStart(r, 1).error, /골드/);
+  v.gold = 375;
+  assert.ok(Combat.lootStart(r, 1).ok);
+  assert.equal(Combat.lootTake(r, 1, { amount: 100 }).ok, false);
+  s.loot.endsAt = 0; Combat.tick(r, 0);
+  v.pending = 310;
+  assert.equal(Combat.lootTake(r, 1, { amount: 100 }).ok, false);
+  assert.equal(Combat.lootTake(r, 1, { amount: 64 }).ok, false);
+  s.loot.expires = 0;
+  assert.equal(Combat.lootTake(r, 1, { amount: 65 }).ok, false);
+  Combat.tick(r, 0); assert.equal(l.by, null);
+  assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
+  s.x += 100;
+  assert.equal(Combat.lootTake(r, 1, { amount: 65 }).ok, false);
+  Combat.tick(r, 0); assert.equal(s.loot, null);
+  Object.assign(s, { x: l.x, y: l.y + 11 });
+  assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
+  assert.ok(Combat.lootTake(r, 1, { amount: 65 }).ok);
+  assert.equal(v.gold, 310); assert.equal(v.pending, 310);
+  assert.equal(Combat.lootTake(r, 1, { amount: 65 }).ok, false);
+});
+
+test('maximum character upgrade rejects stale quotes and never applies to shovels or vaults', () => {
+  const r = setup(), inv = Eco.invOf(r, 1), rows = r.cfg.tables.upgrades;
+  const cost = rows.filter(row => [2, 3].includes(Number(row.level))).reduce((sum, row) => sum + Number(row.price), 0);
+  inv.gold = cost;
+  for (const stat of ['drop', 'security', 'move']) assert.equal(Eco.buyUpgrade(r, 1, { stat, all: true, to: 3, cost: cost - 1 }).ok, false);
+  assert.equal(inv.gold, cost);
+  assert.ok(Eco.buyUpgrade(r, 1, { stat: 'move', all: true, to: 3, cost }).ok);
+  assert.equal(inv.gold, 0); assert.equal(Eco.level(inv, 'move'), 3);
+});
+
 test('admin can allow opening a vault through hits and hire with unlimited gold without spending team funds', () => {
   const r = setup('battle'), g = r.game, a = g.pos.get(1), l = g.lootable.p2;
   Object.assign(a, { x: l.x, y: l.y + 12 });
+  Eco.vaultOf(r, 'p2').gold = 100;
   r.cfg.vault.lootOnHit = 1;
   assert.ok(Combat.lootStart(r, 1).ok);
   Combat.damage(r, 1, 1, 2, 'basic'); assert.ok(a.loot);

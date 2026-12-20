@@ -701,13 +701,43 @@
     });
     return cached(`large_vault_${key}`, 42, 39, (_, ctx) => { ctx.imageSmoothingEnabled = false; ctx.drawImage(local, 0, 0, 42, 39); }, false);
   }
-  function counter(down = false, throwing = 0) {
-    return cached(`counter_${down}_${throwing}`, 48, 40, (b) => {
+  function closedGate(width, color) {
+    return cached(`gate_${width}_${color}`, width + 8, 34, b => {
+      const mid = 4 + (width >> 1);
+      b.r(1, 5, width + 6, 27, '#422f32');
+      b.r(4, 4, width, 26, '#84624e');
+      for (let x = 5; x < width + 3; x += 6) {
+        b.r(x, 6, 4, 23, x % 4 === 1 ? '#ac805a' : '#9a6f51');
+        b.r(x + 1, 10 + x % 7, 1, 9, '#bd9063');
+        b.r(x + 4, 6, 1, 23, '#614746');
+      }
+      b.r(mid - 1, 6, 2, 24, '#302934');
+      for (const y of [11, 23]) {
+        b.r(4, y, width, 3, '#51434a'); b.r(5, y, width - 2, 1, '#746469');
+        for (let x = 7; x < width; x += 10) b.p(x, y + 1, '#c8b7aa');
+      }
+      b.r(2, 4, 3, 26, '#654d44'); b.r(width + 3, 4, 3, 26, '#654d44');
+      b.r(mid - 7, 16, 3, 4, '#ffe0a0'); b.r(mid + 4, 16, 3, 4, '#e0ad65');
+      b.r(2, 2, width + 4, 3, color);
+      b.r(0, 0, width + 8, 2, '#f4f9fe'); b.r(1, 2, width + 6, 1, '#b9d8e7');
+      for (let x = 3; x < width; x += 13) b.r(x, 3, 4, 2, '#deeaf4');
+      b.r(0, 31, width + 8, 2, '#d9ecf6'); b.r(4, 30, width, 1, '#afbfd6');
+    });
+  }
+  function counter(down = false, throwing = 0, tier = 0) {
+    const hat = ['#3f8a52','#368078','#52679c','#6d3c64'][tier] || '#3f8a52';
+    const coat = [P.red[2],'#635134','#4f6384','#864353'][tier] || P.red[2];
+    return cached(`counter_${down}_${throwing}_${tier}`, 48, 40, (b) => {
       // 상점 주인 (뿔 모자 요정)
       if (!down) {
         b.r(20, 4, 8, 7, P.skin[0]); b.r(20, 9, 8, 2, P.skin[1]); b.r(22, 7, 1, 1, '#1d1f2b'); b.r(25, 7, 1, 1, '#1d1f2b'); b.r(23, 9, 2, 1, P.red[2]);
-        b.r(19, 2, 10, 3, '#3f8a52'); b.r(21, 0, 6, 2, '#3f8a52'); b.r(26, -1, 3, 2, '#3f8a52'); b.p(29, 0, '#ffffff'); b.r(19, 4, 10, 1, '#ffffff');
-        b.r(18, 11, 12, 6, P.red[2]); b.r(18, 11, 12, 1, '#ffffff');
+        if (tier < 2) { b.r(19, 2, 10, 3, hat); b.r(21, 0, 6, 2, hat); b.r(27, 0, 2, 2, hat); b.p(29, 0, '#fff'); }
+        else { b.r(18, 2, 12, 3, hat); b.r(20, 0, 8, 2, hat); b.r(23, 0, 2, 3, tier === 3 ? '#ffd37e' : '#b6dbe7'); }
+        b.r(19, 4, 10, 1, tier === 3 ? '#edbf6c' : '#fff');
+        b.r(18, 11, 12, 6, coat); b.r(18, 11, 12, 1, tier ? '#b9d9df' : '#fff');
+        if (tier === 1) { b.r(19, 12, 2, 4, '#e3bd7d'); b.p(25, 14, '#f5d898'); }
+        if (tier >= 2) { b.r(16, 11, 5, 3, hat); b.r(28, 11, 5, 3, hat); b.r(30, 13, 5, 3, tier === 3 ? '#d6ad55' : '#a4c3d3'); }
+        if (tier === 3) { b.r(23, 12, 2, 4, '#ffcc68'); b.p(24, 13, '#fff3bd'); }
       }
       // 계산대
       b.r(0, 16, 48, 6, P.wood[3]); b.r(0, 16, 48, 2, P.wood[4]); b.r(0, 22, 48, 16, P.wood[2]);
@@ -722,10 +752,10 @@
       if (down) {
         b.r(18, 11, 19, 7, '#623535'); b.r(26, 11, 10, 6, P.red[2]); b.r(27, 11, 1, 6, '#ffffff');
         b.r(21, 12, 6, 5, P.skin[0]); b.r(22, 14, 3, 1, '#1d1f2b');
-        b.r(17, 10, 4, 7, '#3f8a52'); b.r(20, 11, 1, 6, '#ffffff'); b.p(17, 9, '#ffffff');
+        b.r(17, 10, 4, 7, hat); b.r(20, 11, 1, 6, '#ffffff'); b.p(17, 9, '#ffffff');
       } else if (throwing) {
         const x = throwing < 0 ? 12 : 34;
-        for (let i = 0; i < 7; i++) b.r(x - throwing * (7 - i), 13 + i * 3, 4, 4, i > 4 ? '#fff7ed' : '#f6555c');
+        for (let i = 0; i < 7; i++) b.r(x - throwing * (7 - i), 13 + i * 3, 4, 4, i > 4 ? '#fff7ed' : coat);
         b.r(x, 33, 3, 3, P.skin[0]);
       }
     });
@@ -1092,7 +1122,7 @@
       case 'hqback': return { img: hqBack(o.color), dx: 0, dy: -26, foot: 16 };
       case 'hqside': return { img: hqSide(o.v || 0), dx: 0, dy: 0, foot: 0 };
       case 'vault': return { img: vault(o.color, o.vaultLooks?.[0], o.vaultLooks?.[1], o.openCoins), dx: -5, dy: -23, shadow: [21, 36, 18, 2] };
-      case 'counter': return { img: counter(o.keeper?.hp === 0, o.keeper?.throwing ? o.keeper.dir === 2 ? -1 : 1 : 0), dx: 0, dy: -24 };
+      case 'counter': return { img: counter(o.keeper?.hp === 0, o.keeper?.throwing ? o.keeper.dir === 2 ? -1 : 1 : 0, o.keeper?.tier), dx: 0, dy: -24 };
       case 'maptable': return { img: maptable(), dx: 0, dy: -8, shadow: [16, 22, 14, 2] };
       case 'crate': return { img: crate(o.v || 0), dx: 0, dy: -2 };
       default: return null;
@@ -1240,5 +1270,5 @@
     c.globalAlpha = Math.sin(sp * Math.PI) * 0.9; R(sx, y0 - 3, 1, 5, '#fff'); R(sx - 2, y0 - 1, 5, 1, '#fff'); c.globalAlpha = 1;
   }
 
-  window.Art = { drawLogo, silhouette, drawOutlined, tintOver, levelLook, angelRing, emotes, emoteSprite, shovelGrade, trapIcon, ball, ballIcon, grave, FX_COL, bagIcon, overrides, itemIcon, itemCard, shovelIcon, coin, aura, hole, hqRoof, hqFront, T, P, shade, mix, mk, brush, outline, renderGround, tree, bush, rock, pile, tuft, fence, lamp, flag, deco, cabin, safe, snowman, bigTree, character, drawCharacter, shadowBlob, objectSprite, override, H };
+  window.Art = { drawLogo, silhouette, drawOutlined, tintOver, levelLook, angelRing, emotes, emoteSprite, shovelGrade, trapIcon, ball, ballIcon, grave, FX_COL, bagIcon, overrides, itemIcon, itemCard, shovelIcon, coin, aura, hole, hqRoof, hqFront, closedGate, T, P, shade, mix, mk, brush, outline, renderGround, tree, bush, rock, pile, tuft, fence, lamp, flag, deco, cabin, safe, snowman, bigTree, character, drawCharacter, shadowBlob, objectSprite, override, H };
 })();
