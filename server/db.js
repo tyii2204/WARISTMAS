@@ -78,6 +78,12 @@ CREATE TABLE IF NOT EXISTS match_xp (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   PRIMARY KEY (match_id, user_id)
 );
+-- Start the average leaderboard empty; historical profile totals are not part of it.
+CREATE TABLE IF NOT EXISTS ranking_stats (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  points INTEGER NOT NULL,
+  matches INTEGER NOT NULL CHECK (matches > 0)
+);
 `);
 
 if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'display_name')) {

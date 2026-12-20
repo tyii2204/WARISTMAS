@@ -117,9 +117,10 @@
   }
 
   let rankPage = 0, rankRequest = 0;
-  const rankEmpty = '아직 순위가 없어요. 첫 정식 경기부터 기록해요.';
+  const rankEmpty = '아직 새 랭킹 기록이 없어요. 정식 경기를 완료하면 기록돼요.';
+  const rankNumber = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 });
   function rankRows(rows) {
-    return `<ol class="rank-list" aria-label="기여도 순위">${rows.map(r => `<li value="${r.rank}"><span class="rank-place">${r.rank}위</span><span class="rank-person"><b>${esc(r.name)}</b><small>Lv. ${r.level}${r.title ? ` · ${esc(r.title)}` : ''}</small></span><strong>${r.score.toLocaleString('ko-KR')}점</strong></li>`).join('')}</ol>`;
+    return `<ol class="rank-list" aria-label="평균 기여도 순위">${rows.map(r => `<li value="${r.rank}"><span class="rank-place">${r.rank}위</span><span class="rank-person"><b>${esc(r.name)}</b><small>Lv. ${r.level}${r.title ? ` · ${esc(r.title)}` : ''} · ${rankNumber.format(r.matches)}경기</small></span><strong>${rankNumber.format(r.score)}점</strong></li>`).join('')}</ol>`;
   }
   async function loadRanking(page) {
     const full = page !== undefined, target = $(full ? '#rank-full' : '#rank-summary'), request = full ? ++rankRequest : 0;
