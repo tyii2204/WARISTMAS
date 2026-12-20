@@ -244,26 +244,26 @@ test('basic ammo depletes and respawn keeps zero', () => {
   const r = setup('battle'), g = r.game, inv = Eco.invOf(r, 1);
   inv.ammo.basic = 1;
   assert.ok(Combat.throwBall(r, 1, { dx: 1 }).ok); assert.equal(inv.ammo.basic, 0);
-  g.pos.get(1).cdUntil = 0;
   assert.equal(Combat.throwBall(r, 1, { dx: 1 }).empty, 'basic');
   Combat.kill(r, 1, 2, 'basic'); g.pos.get(1).respawnAt = 0; Game.tick(r);
   assert.equal(inv.ammo.basic, 0);
 });
 
-test('effective cooldown is per shot and an early release has a shorter range', () => {
+test('throwing has no cooldown; server charge alone sets range, speed and power', () => {
   const r = setup('battle'), g = r.game, s = g.pos.get(1), inv = Eco.invOf(r, 1);
-  r.cfg.combat.throwCooldownPct = 200;
-  r.cfg.tables.snowballs.find(row => row.id === 'basic').cooldown = .65;
-  inv.ammo.basic = 10; inv.ammo.stone = 10;
-  assert.equal(Combat.throwBall(r, 1, { dx: 1, strength: .1 }).cd, 1.3);
-  assert.equal(Combat.throwBall(r, 1, { dx: 1, ball: 'stone', strength: 1 }).cd, true);
-  s.cdUntil = 0;
+  inv.ammo.basic = 10;
+  assert.ok(Combat.throwBall(r, 1, { dx: 1, strength: 1, dist: 200 }).ok);
   assert.ok(Combat.chargeStart(r, 1, { id: 1 }).ok);
   s.throwCharge.at -= r.cfg.combat.chargeSec * 1000;
-  assert.equal(Combat.throwBall(r, 1, { dx: 1, strength: 1, chargeId: 1 }).cd, 1.3);
+  assert.ok(Combat.throwBall(r, 1, { dx: 1, strength: 0, dist: 8, chargeId: 1 }).ok);
+  assert.ok(Combat.chargeStart(r, 1, { id: 2 }).ok);
+  s.throwCharge.at -= r.cfg.combat.chargeSec * 1000;
+  assert.ok(Combat.throwBall(r, 1, { dx: 10, strength: 1, dist: 600, chargeId: 2 }).ok);
   assert.ok(g.balls[0].range < g.balls[1].range && g.balls[0].sp < g.balls[1].sp);
   assert.ok(g.balls[0].power < g.balls[1].power);
-  assert.deepEqual(g.balls.map(b => [b.x, b.y]), [[s.x, s.y - 9], [s.x, s.y - 9]]);
+  assert.equal(inv.ammo.basic, 7);
+  assert.deepEqual(g.balls.slice(1).map(b => [b.range, b.sp, b.power, b.dx]), Array(2).fill([g.balls[1].range, g.balls[1].sp, g.balls[1].power, 1]));
+  assert.ok(g.balls.every(b => b.x === s.x && b.y === s.y - 9));
 });
 
 test('natural recovery waits after a hit, caps at full health and does not revive', () => {
@@ -424,12 +424,15 @@ for (const type of ['grinch', 'santa']) test(`${type}: only the winning side rec
   r.cfg.combat.chargeSec = 0;
   r.cfg.boss.hp = 4; g.snowmen.p1 = 30;
   assert.ok(Combat.spawnBoss(r, type).ok); assert.equal(Combat.spawnBoss(r, type).ok, false);
+  const announcement = g.fx.find(f => f.k === 'boss');
+  assert.equal(announcement.melt, 20); assert.equal(announcement.gold, r.cfg.boss.gold);
   const b = g.boss;
   assert.equal(b.max, 8);
   const s = g.pos.get(1); Object.assign(s, { x: b.x - 13, y: b.y - 2 });
   assert.ok(Combat.throwBall(r, 1, { dx: 1 }).ok); Combat.tick(r, .033);
   assert.equal(g.boss, null);
   assert.equal(Eco.invOf(r, 2).gold, 0); assert.equal(Eco.vaultOf(r, 'p2').gold, 0);
+  assert.equal(g.snowmen.p2, 80);
   if (type === 'grinch') { assert.equal(Eco.invOf(r, 1).gold, 2000); assert.equal(g.snowmen.p2, 80); }
   else { assert.equal(Eco.vaultOf(r, 'p1').gold, 2000); assert.equal(g.snowmen.p1, 55); assert.equal(g.bossBuff.p1, 1.25); }
 });
@@ -502,10 +505,12 @@ test('practice dummy uses the admin position, allows an in-game HP change, and g
   assert.equal(Eco.statOf(r, 1).kills, 0);
 });
 
-test('automatic boss spawn is scheduled no later than 90 seconds remaining, or immediately for short battles', () => {
+test('automatic boss spawn skips round one and follows timing settings from round two', () => {
   for (const duration of [30, 90, 150, 300]) {
     const r = setup('battle'); r.cfg.boss.chance = 100; r.settings.battleSec = duration;
     Game.onPhase(r, 'battle');
+    assert.equal(r.game.bossAt, Infinity); Combat.tick(r, 0); assert.equal(r.game.boss, null);
+    r.game.round = 2; Game.onPhase(r, 'battle');
     const { bossAt, battleStartedAt } = r.game;
     assert.ok(bossAt >= battleStartedAt && bossAt <= battleStartedAt + Math.max(0, duration - 90) * 1000);
     if (duration <= 90) { Combat.tick(r, 0); assert.ok(r.game.boss); }
@@ -560,6 +565,7 @@ test('boss sidesteps an incoming shot and enrages once at 30% HP', () => {
   g.bossMove.home = q;
   const ball = (offset, speed) => ({ id: 99, x: q.x - offset, y: b.y - 12, dx: 1, dy: 0, v0: speed, sp: speed, range: 100, left: 100, owner: 1, type: 'basic', power: 1 });
   g.balls.push(ball(45, 240)); Combat.tick(r, .033); assert.ok(g.bossMove.dodge); assert.notEqual(b.y, q.y);
+  assert.ok(g.bossMove.dodgeReady - Date.now() > 4000);
   g.balls = [ball(7, 320)]; Combat.tick(r, .025);
   assert.equal(b.phase, 2); assert.ok(b.hp <= b.max * .30);
   assert.equal(g.fx.filter(f => f.k === 'bossrage').length, 1);

@@ -61,7 +61,7 @@
     state.socket.emit(ev, data || {}, res);
   });
   const hatColor = (id) => (state.hats.find(h => h.id === id) || state.teams.find(t => t.id === id) || { color: '#ccc' }).color;
-  const teamInfo = (id) => state.teams.find(t => t.id === id) || { name: '-', color: '#ccc' };
+  const teamInfo = (id) => state.room?.teams?.find(t => t.id === id) || state.teams.find(t => t.id === id) || { name: '-', color: '#ccc' };
   const fmtTime = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
   const serverNow = () => Date.now() + state.clockSkew;
 
@@ -469,7 +469,10 @@
         const empties = Math.max(0, r.settings.teamSize - members.length);
         const canMove = myP && myP.team !== t.id && members.length < r.settings.teamSize && r.status === 'lobby';
         return `<div class="team-box glass" style="--tc:${t.color}">
-          <div class="tb-head"><span class="tb-dot"></span>${t.name} 팀<span class="tb-count">${members.length}/${r.settings.teamSize}</span></div>
+          <div class="tb-head"><span class="tb-dot"></span><span>${esc(t.name)} 팀</span><span class="tb-count">${members.length}/${r.settings.teamSize}</span></div>
+          ${t.leaderId ? `<p class="team-lead-note">팀장 · ${esc(members.find(p => p.userId === t.leaderId)?.username || '')}</p>` : ''}
+          ${isHost && r.status === 'lobby' && members.length ? `<label class="team-form">팀장 임명<select data-team-leader="${t.id}"><option value="" disabled ${t.leaderId ? '' : 'selected'}>팀원 선택</option>${members.map(p => `<option value="${p.userId}" ${p.userId === t.leaderId ? 'selected' : ''}>${esc(p.username)}</option>`).join('')}</select></label>` : ''}
+          ${t.leaderId === me && r.status === 'lobby' ? `<form class="team-form" data-team-name><label>팀 이름<input name="name" value="${esc(t.name)}" maxlength="32" required autocomplete="off" aria-describedby="team-name-error"></label><p id="team-name-error" class="team-error" aria-live="polite"></p><button class="btn btn-glass" type="submit">이름 저장</button></form>` : ''}
           ${isHost && r.status === 'lobby' ? palette(r, t) : ''}
           ${members.map(p => playerCard(p, r)).join('')}
           ${Array.from({ length: empties }, () => '<div class="slot-empty">빈 자리</div>').join('')}
@@ -483,6 +486,19 @@
         Array.from({ length: empties }, () => '<div class="slot-empty" style="display:flex;align-items:center;justify-content:center;min-height:150px">빈 자리</div>').join('');
     }
     paintCharacters(box);
+    box.querySelectorAll('[data-team-leader]').forEach(el => el.addEventListener('change', async () => {
+      const x = await emit('room:teamLeader', { team: el.dataset.teamLeader, userId: Number(el.value) });
+      if (!x.ok) { toast(x.error, true); renderLobby(); }
+    }));
+    box.querySelectorAll('[data-team-name]').forEach(form => form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const button = form.querySelector('button'), field = form.elements.name;
+      if (button.disabled) return;
+      button.disabled = true; button.textContent = '저장 중…';
+      const x = await emit('room:teamName', { name: new FormData(form).get('name') });
+      button.disabled = false; button.textContent = '이름 저장';
+      if (!x.ok) { form.querySelector('.team-error').textContent = x.error; field.setAttribute('aria-invalid', 'true'); field.focus(); }
+    }));
     box.querySelectorAll('[data-color-team]').forEach(el => el.addEventListener('change', async () => {
       const x = await emit('room:color', { team: el.dataset.colorTeam, color: el.value });
       if (!x.ok) { toast(x.error, true); renderLobby(); }
@@ -573,8 +589,8 @@
       : '눈더미 옆에서 E로 파요. Shift + 이동 키로 달려요.\n스페이스는 태클, T는 선택한 덫 설치. 팔기는 본부 안에서만 돼요.' },
     prepare: { name: '준비', title: '준비 단계', desc: () => '본부 안에서 E 또는 상점 버튼으로 팔고 강화하세요. 모두 준비완료하면 전투가 시작돼요.' },
     battle: { name: '전투', title: '전투 단계', desc: () => coarse()
-      ? '화면 오른쪽에서 조준 막대를 밀었다 떼면 그 방향으로 던져요. 더 많이 밀면 더 빠르고 멀리 날아가요.\n원 안으로 돌아오면 취소돼요.'
-      : '마우스로 조준하고 눌렀다 떼면 던져요. 커서가 가까우면 가까이, 멀면 멀리 날아가요.\n1~6 눈덩이, 7~9 덫 고르기. Q·오른쪽 클릭 궁극기, 스페이스 태클, T 설치.' },
+      ? '오른쪽 조준 막대를 밀었다 떼면 그 방향으로 던져요. 오래 누르면 더 강하고 빠르게, 더 멀리 날아가요.\n원 안으로 돌아오면 취소돼요.'
+      : '마우스로 방향을 정하고 눌렀다 떼면 던져요. 오래 누르면 더 강하고 빠르게, 더 멀리 날아가요.\n1~6 눈덩이, 7~9 덫 고르기. Q·오른쪽 클릭 궁극기, 스페이스 태클, T 설치.' },
     result: { name: '결과', title: '라운드 결과', desc: () => '다음 라운드가 있으면 10초 안에 시작해요.' },
     final: { name: '최종', title: '최종 순위', desc: () => '모든 라운드가 끝났어요!' }
   };
@@ -627,6 +643,7 @@
     $('#game-title').textContent = ph.title;
     $('#game-desc').innerHTML = esc(ph.desc()).replace(/\n/g, '<br>');
     document.body.dataset.phase = g.phase;
+    $('#screen-game').classList.toggle('is-spectator', state.role === 'spectator');
     if (renderGame.lastPhase !== g.phase + g.round) {
       const first = renderGame.lastPhase == null;
       renderGame.lastPhase = g.phase + g.round;
@@ -1131,7 +1148,7 @@
     const icon = (spec, i) => {
       const n = available < spec.value ? 0 : Math.min(6, 1 + Math.floor(Math.log2(balance / spec.value)));
       const art = Array.from({ length: n || 1 }, (_, k) => `<svg viewBox="0 0 16 16" aria-hidden="true" style="--x:${k % 2 ? 7 : -5}px;--y:${Math.floor(k / 2) * -7}px">${spec.icon}</svg>`).join('');
-      return `<button type="button" class="vault-pile ${n ? '' : 'pile-empty'}" data-pile="${key}" data-value="${i}" aria-label="${spec.name} ${goldText(spec.value)} 선택" ${n ? '' : 'disabled'}><span class="vault-sprites">${art}</span><span>${spec.name} <b>${goldText(spec.value)}</b></span><span class="vault-picked" hidden></span></button>`;
+      return `<div class="vault-object ${n ? '' : 'pile-empty'}"><button type="button" class="vault-pile" data-pile="${key}" data-value="${i}" aria-label="${spec.name} ${goldText(spec.value)} 선택" ${n ? '' : 'disabled'}><span class="vault-sprites">${art}</span><span class="vault-picked" hidden></span></button><span class="vault-caption">${spec.name} <b>${goldText(spec.value)}</b></span></div>`;
     };
     return `<section class="vault-scene vault-${withdraw ? 'safe' : 'pocket'}"><header><div><span>${title}</span><strong>${goldText(balance)}</strong></div><div><span>${amountTitle}</span><output data-vault-total="${key}" aria-live="polite">0G</output></div></header>
       <div class="vault-shelf">${vaultKinds.map(icon).join('')}${!balance ? '<span class="vault-empty">비어 있어요</span>' : ''}</div>
@@ -1507,7 +1524,14 @@
     if (f.k === 'freeze') { if (f.v === state.user.id) arenaNotice('frozen'); return; }
     if (f.k === 'smDamage' || (f.k === 'boom' && f.amt < 0)) { snowNotice(f.side, f.damage ?? -f.amt); return; }
     if (f.k === 'kill') snowNotice(f.side, f.melt);
-    if (f.k === 'boss') { bigBanner(f.type === 'santa' ? '산타 출현!' : '그린치 출현!', '맵 중앙 부근에서 보스를 찾아요', 3200); Sfx.play('tiebreak'); return; }
+    if (f.k === 'boss') {
+      const santa = f.type === 'santa', rewards = [];
+      if (f.gold) rewards.push(`${santa ? '승리 팀 금고' : '승리 팀원 나눔'} ${goldText(f.gold)}`);
+      if (f.heal) rewards.push(`아군 눈사람 최대 체력의 ${f.heal}% 회복`);
+      if (f.buff) rewards.push(`남은 전투 투척 피해 +${f.buff}%`);
+      bigBanner(`${santa ? '산타' : '그린치'} 출현! 적 눈사람 최대 체력 −${f.melt}%`, rewards.length ? `처치 보상 · ${rewards.join(' · ')}` : '맵 중앙 부근에서 보스를 찾아요', 5500);
+      Sfx.play('tiebreak'); return;
+    }
     if (f.k === 'bossrage') { bigBanner(f.type === 'santa' ? '산타가 화났어요!' : '그린치가 화났어요!', '2페이즈 · 눈덩이가 더 세지고 빨라져요', 2500); Sfx.play('tiebreak'); return; }
     if (f.k === 'bosswin') { toast(`${f.type === 'santa' ? '산타' : '그린치'} 처치! ${f.side === mySide() ? `우리 팀 보상 ${f.amt.toLocaleString()}G` : '다른 팀이 보상을 받았어요'}`); return; }
     if (f.k === 'intrusion') { toast('침입 감지! 누군가 우리 금고를 열고 있어요', true); return; }

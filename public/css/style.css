@@ -817,17 +817,33 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
 .vault-scene header div + div { text-align:right; }
 .vault-scene header span { font-size:.76rem; color:#d7e1ef; }
 .vault-scene header :is(strong,output) { color:#fff2c5; font-size:clamp(1rem,4vw,1.45rem); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
-.vault-shelf { position:relative; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:7px 7px 10px; border:2px solid #111423; border-bottom:6px solid #667991; border-radius:5px; background:#0b1426; }
-.vault-pocket .vault-shelf { border-color:#241917; border-bottom-color:#976446; background:#211815; }
-.vault-pile { position:relative; display:grid; place-items:center; gap:2px; min-width:0; min-height:65px; padding:4px 1px; border:1px solid #50617a; border-radius:6px; background:#ffffff09; color:#e7eff9; font:inherit; font-size:.76rem; cursor:pointer; touch-action:manipulation; }
+.vault-shelf { --wall:#293d52; --side:#162333; --floor:#435c6d; --seam:#1c3044; position:relative; isolation:isolate; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:end; gap:3px; min-height:110px; padding:16px 10% 9px; border:5px solid #6b8294; outline:2px solid #0c1420; box-shadow:inset 0 0 0 2px #0b1426; background:var(--side); }
+.vault-shelf::before,.vault-shelf::after { content:''; position:absolute; inset:0; z-index:-1; }
+.vault-shelf::before { clip-path:polygon(17% 20%,83% 20%,83% 65%,17% 65%); background:repeating-linear-gradient(0deg,var(--wall) 0 15px,var(--seam) 15px 17px); }
+.vault-shelf::after { clip-path:polygon(0 100%,17% 65%,83% 65%,100% 100%); background:repeating-linear-gradient(0deg,var(--floor) 0 12px,var(--seam) 12px 14px); }
+.vault-pocket .vault-shelf { --wall:#533829; --side:#37251f; --floor:#6a503b; --seam:#493025; border-color:#876447; }
+.vault-object { display:grid; justify-items:center; min-width:0; text-align:center; }
+.vault-object:nth-child(2) { transform:translateY(-9px); }
+.vault-pile { position:relative; display:grid; place-items:center; min-width:44px; min-height:48px; padding:0; border:0; background:none; color:#262013; font:inherit; font-size:.76rem; cursor:pointer; touch-action:manipulation; }
 .vault-pile[aria-disabled="true"] { cursor:default; }
-.vault-pile.pile-empty { opacity:.56; }
-.vault-pile.is-picked { border-color:#ffe178; background:#ffe1781b; box-shadow:inset 0 0 0 1px #ffe178; }
-.vault-pile b { white-space:nowrap; color:#ffe594; }
+.vault-object.pile-empty .vault-sprites { opacity:.45; }
+.vault-pile.is-picked .vault-sprites { filter:drop-shadow(1px 0 #fff0a3) drop-shadow(-1px 0 #fff0a3) drop-shadow(0 1px #fff0a3) drop-shadow(0 -1px #fff0a3); }
+.vault-caption { font-size:.74rem; line-height:1.25; color:#fff; text-shadow:0 1px 2px #000,0 0 5px #000; }
+.vault-caption b { white-space:nowrap; color:#ffe594; }
 .vault-sprites { display:grid; place-items:center; align-items:end; min-height:45px; padding-top:12px; }
 .vault-sprites svg { width:30px; height:30px; grid-area:1/1; transform:translate(var(--x),var(--y)); shape-rendering:crispEdges; }
 .vault-picked { position:absolute; top:2px; right:3px; padding:1px 3px; border-radius:4px; background:#ffe178; color:#262013; font-weight:800; }
 .vault-empty { grid-column:1/-1; text-align:center; color:#d2d9df; font-size:.75rem; }
+.team-lead-note { margin:4px 0; font-size:.82rem; overflow-wrap:anywhere; }
+.tb-head > span:nth-child(2) { overflow-wrap:anywhere; }
+.team-form,.team-form label { display:grid; gap:4px; min-width:0; font-size:.82rem; }
+.team-form { margin:6px 0; }
+.team-form :is(input,select) { width:100%; min-width:0; }
+.team-error { margin:0; color:#ffbdc6; }
+.team-error:empty { display:none; }
+.team-form :is(input,select,button):focus-visible,.vault-pile:focus-visible { outline:2px solid #ffdf8e; outline-offset:3px; }
+.vault-pile:not(.is-picked):not([aria-disabled="true"]):hover .vault-sprites { filter:brightness(1.18); }
+.vault-pile.is-picked:not([aria-disabled="true"]):hover .vault-sprites { opacity:.92; }
 .vault-actions,.vault-reset { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:8px; }
 .vault-actions .btn { flex:1 1 auto; min-height:44px; }
 .vault-withdraw { color:#282013; background:#ffd76f; border-color:#ffe9ad; font-weight:800; }
@@ -1059,6 +1075,15 @@ body:is([data-phase=result],[data-phase=final]) #screen-game #hud-top { z-index:
 #btn-avatar { min-height:44px; font-size:12px; }
 #screen-game .layout-detached { position:absolute; right:14px; bottom:104px; }
 #screen-game #vault-alert:not(:empty) { inset:50% auto auto 50%; translate:-50% -50%; padding:.28em .7em; width:max-content; max-width:95%; border:1px solid #ffacbb80; border-radius:12px; background:#331b2fbb; opacity:1; }
+#screen-game #vault-alert,#big-banner { word-break:keep-all; overflow-wrap:anywhere; }
+#screen-game.hud-touch { --chat-low:max(9px, env(safe-area-inset-bottom)); --touch-chat-height:clamp(64px, 18dvh, 86px); }
+#screen-game.hud-touch .game-chat { left:max(9px, env(safe-area-inset-left)); bottom:var(--chat-low); }
+#screen-game.hud-touch .joystick:not(.live) { display:block; left:max(15px, env(safe-area-inset-left)); bottom:calc(var(--chat-low) + var(--touch-chat-height) + 12px); width:88px; height:88px; }
+body[data-phase=battle] #screen-game.hud-touch:not(.is-spectator) .aimstick { display:block; pointer-events:auto; touch-action:none; }
+body[data-phase=battle] #screen-game.hud-touch:not(.is-spectator) .aimstick:not(.live) { right:max(44px, env(safe-area-inset-right)); bottom:calc(var(--chat-low) + 104px); width:88px; height:88px; opacity:.66; }
+.aimstick:not(.live) :is(.aim-in,.aim-knob) { left:50%; top:50%; translate:-50% -50%; }
+#screen-game.hud-touch .joystick:not(.live) #joy-knob { left:50%; top:50%; translate:-50% -50%; }
+.aimstick.live { position:fixed; }
 #avatar-dialog #avatar-tabs button:focus-visible, #screen-main button:focus-visible, #ranking-dialog button:focus-visible { outline:2px solid #ffe2a2; outline-offset:2px; }
 @media (max-height:500px) and (min-width:641px) {
   #screen-main.active { grid-template-columns:minmax(0,1fr) minmax(220px,1.35fr) minmax(0,1fr); padding-block:48px 32px; }
