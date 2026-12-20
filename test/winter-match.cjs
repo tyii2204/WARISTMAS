@@ -353,11 +353,28 @@ test('throwing has no cooldown; server charge alone sets range, speed and power'
   assert.ok(Combat.throwBall(r, 1, { dx: 10, strength: 1, dist: 600, chargeId: 2 }).ok);
   assert.ok(g.balls[0].range < g.balls[1].range && g.balls[0].sp < g.balls[1].sp);
   assert.ok(g.balls[0].power < g.balls[1].power);
-  assert.equal(g.balls[0].power * r.cfg.tables.snowballs.find(b => b.id === 'basic').damage, 1);
+  assert.equal(g.balls[0].power * r.cfg.tables.snowballs.find(b => b.id === 'basic').damage, .25);
   assert.equal(g.balls[1].power, Eco.meView(r, 1).power);
   assert.equal(inv.ammo.basic, 7);
   assert.deepEqual(g.balls.slice(1).map(b => [b.range, b.sp, b.power, b.dx]), Array(2).fill([g.balls[1].range, g.balls[1].sp, g.balls[1].power, 1]));
   assert.ok(g.balls.every(b => b.x === s.x && b.y === s.y - 9));
+});
+
+test('consecutive short charges deal less than half the former damage', () => {
+  const r = setup('battle'), g = r.game, s = g.pos.get(1);
+  const base = r.cfg.tables.snowballs.find(b => b.id === 'basic').damage;
+  const full = base * Eco.meView(r, 1).power;
+  Eco.invOf(r, 1).ammo.basic = 3;
+  for (let id = 1; id <= 3; id++) {
+    assert.ok(Combat.chargeStart(r, 1, { id }).ok);
+    s.throwCharge.at -= r.cfg.combat.chargeSec * 200;
+    assert.ok(Combat.throwBall(r, 1, { dx: 1, chargeId: id }).ok);
+  }
+  assert.equal(g.balls.length, 3);
+  for (const ball of g.balls) {
+    assert.ok(ball.power * base >= .25 + (full - .25) * .19 ** 2);
+    assert.ok(ball.power * base < (1 + (full - 1) * .2) / 2);
+  }
 });
 
 test('natural recovery waits after a hit, caps at full health and does not revive', () => {

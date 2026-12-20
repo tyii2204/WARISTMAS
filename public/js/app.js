@@ -1121,7 +1121,7 @@
     const tab = $(`#shop-tabs [data-stab="${shopTab}"]`);
     (tab?.hidden ? $('#shop-body .training-focus:not(:disabled)') || $('#modal-shop [data-close]') : tab)?.focus({ preventScroll: true });
   }
-  $$('#shop-tabs .tab').forEach(t => t.addEventListener('click', () => { shopTab = t.dataset.stab; renderShop(); }));
+  $$('#shop-tabs .tab').forEach(t => t.addEventListener('click', () => { clearVaultDrag?.(); shopTab = t.dataset.stab; renderShop({ resetScroll: true }); }));
   async function act(name, payload) {
     const r = await emit('game:act', { name, ...(payload || {}) });
     if (!r.ok) { toast(r.error, true); Sfx.play('cancel'); } else if (r.msg) toast(r.msg);
@@ -1139,62 +1139,90 @@
     { value: 500, name: '금괴', icon: '<path fill="#66391f" d="M3 4h10l3 9H0z"/><path fill="#e78f24" d="M3 4h10l2 7H1z"/><path fill="#ffdf68" d="M4 4h8l1 4H3z"/><path fill="#fff6ae" d="M5 4h5v1H5z"/>' },
     { value: 1000, name: '다이아', icon: '<path fill="#19527b" d="M4 2h8l4 4-8 9-8-9z"/><path fill="#71d9fa" d="M4 3h8l3 3-7 8-7-8z"/><path fill="#d3faff" d="m1 6 3-3h8l3 3H1z"/><path fill="#38accf" d="m4 6 4 8-7-8zm8 0h3l-7 8z"/><path fill="#fff" d="M6 3h2v2H6z"/>' }
   ];
-  const pickedVault = { wd: [0, 0, 0], dep: [0, 0, 0] };
-  let vaultBusy = false, vaultNotice = '', clearVaultDrag = null;
+  const pickedVault = { wd: [0, 0, 0, 0], dep: [0, 0, 0, 0] };
+  const pickedChange = {};
+  let vaultBusy = false, vaultNotice = '', clearVaultDrag = null, activeVaultBody = null, vaultShopDirty = false;
   const goldText = n => `${n.toLocaleString('ko-KR')}G`;
-  const selectionTotal = key => pickedVault[key].reduce((n, c, i) => n + c * vaultKinds[i].value, 0);
+  const vaultSpecs = (available, raid = false) => available % 100 && (raid || available < 100) ? [...vaultKinds, { ...vaultKinds[0], name: '잔돈', value: available % 100 }] : vaultKinds;
+  const selectionTotal = (key, specs) => specs.reduce((n, spec, i) => n + pickedVault[key][i] * spec.value, 0);
   function clearVaultSelection(key) {
     for (const k of key ? [key] : ['wd', 'dep']) pickedVault[k].fill(0);
     vaultNotice = '';
   }
-  const vaultOffsets = [[24,42,-6,53],[5,34,8,48],[43,34,-10,48],[22,25,6,43],[38,20,-4,42],[49,15,12,37],[4,21,-12,38],[27,8,-8,36],[42,7,9,34],[13,0,10,33],[58,18,-5,33]];
-  function vaultArt(key, balance, available, specs = vaultKinds) {
+  const vaultOffsets = [[17,9,-14,.7],[56,4,13,.64],[40,8,-5,.79],[5,22,6,.83],[63,20,8,.77],[36,27,-11,.93],[19,37,-8,1]];
+  const vaultIcon = spec => `<svg viewBox="0 0 16 16" aria-hidden="true">${spec.icon}</svg>`;
+  function vaultArt(key, balance, available, specs = vaultSpecs(available)) {
     const piles = specs.map((spec, i) => {
-      const n = Math.max(0, Math.min(vaultOffsets.length, 1 + Math.floor(Math.log2(balance / spec.value))));
-      if (!n) return '';
-      const art = vaultOffsets.slice(0, n).map(([x,y,r,width], k) => `<svg viewBox="0 0 16 16" aria-hidden="true" style="--x:${x}%;--y:${y}%;--r:${r}deg;--scale:${width}%;--shade:${.72 + y / 140};--z:${y + k}">${spec.icon}</svg>`).join('');
-      return `<div class="vault-object vault-object-${i}"><button type="button" title="${spec.name} ${goldText(spec.value)}" class="vault-pile" data-pile="${key}" data-value="${i}" aria-label="${spec.name} ${goldText(spec.value)} 선택" ${available < spec.value ? 'disabled' : ''}><span class="vault-sprites">${art}</span><span class="vault-picked" hidden></span></button><span class="vault-caption">${spec.name} <b>${goldText(spec.value)}</b></span></div>`;
+      if (available < spec.value) return '';
+      const n = Math.min(vaultOffsets.length, 1 + Math.floor(Math.log2(balance / spec.value)));
+      const art = vaultOffsets.slice(-n).map(([x,y,r,scale]) => `<span style="--x:${x}%;--y:${y}%;--r:${r}deg;--size:${scale};--shade:${.72 + y / 130}">${vaultIcon(spec)}</span>`).join('');
+      return `<button type="button" title="${spec.name} ${goldText(spec.value)}" class="vault-pile vault-object-${i}" data-pile="${key}" data-value="${i}" aria-label="${spec.name} ${goldText(spec.value)} 선택"><span class="vault-sprites">${art}</span><span class="vault-picked" hidden></span><span class="vault-caption">${spec.name} <b>${goldText(spec.value)}</b></span></button>`;
     }).join('');
-    return `<div class="vault-shelf">${piles || '<span class="vault-empty">비어 있어요</span>'}</div>`;
+    return `<div class="vault-shelf${specs.length > 3 ? ' with-change' : ''}">${piles || '<span class="vault-empty">옮길 돈이 없어요</span>'}</div>`;
   }
-  function wireVaultDrag(body, target, drop) {
+  function wireVaultDrag(body, target, drop, onIdle) {
+    const scroller = body.closest('dialog') || body;
     for (const pile of body.querySelectorAll('[data-pile]')) {
       let drag = null, suppress = false;
+      const overZone = (x, y) => {
+        const el = document.elementFromPoint(x, y);
+        if (drag.zone.contains(el)) return true;
+        if (!scroller.contains(el) || el?.closest('button, .vault-scene, .vault-bag')) return false;
+        const rect = drag.zone.getBoundingClientRect();
+        return x >= rect.left - 10 && x <= rect.right + 10 && y >= rect.top - 10 && y <= rect.bottom + 10;
+      };
+      const drawDrag = () => {
+        if (!drag?.ghost) return;
+        const { px, py, ghost } = drag;
+        ghost.style.transform = `translate3d(${px}px,${py}px,0) translate(-50%,-50%)`;
+        const over = overZone(px, py);
+        drag.zone.classList.toggle('drop-over', over);
+        if (!over) {
+          const r = scroller.getBoundingClientRect();
+          if (px >= r.left && px <= r.right && py >= r.top - 18 && py <= r.bottom + 18) {
+            const speed = py < r.top + 30 ? -8 : py > r.bottom - 30 ? 8 : 0;
+            if (speed) scroller.scrollTop += speed;
+          }
+        }
+        drag.frame = requestAnimationFrame(drawDrag);
+      };
       pile.onpointerdown = e => {
         suppress = false;
-        if (e.button !== 0 || !e.isPrimary || pile.disabled || pile.getAttribute('aria-disabled') === 'true') return;
+        if (clearVaultDrag || e.button !== 0 || !e.isPrimary || pile.disabled || (pile.dataset.dragDisabled ?? pile.getAttribute('aria-disabled')) === 'true') return;
         const zone = target(pile.dataset.pile);
         if (!zone) return;
         drag = { x: e.clientX, y: e.clientY, id: e.pointerId, zone };
         pile.setPointerCapture(e.pointerId);
+        activeVaultBody = body;
         clearVaultDrag = () => {
           if (!drag) return;
-          const { zone, ghost, id } = drag; drag = clearVaultDrag = null;
+          const { zone, ghost, id, frame } = drag; drag = clearVaultDrag = activeVaultBody = null;
+          cancelAnimationFrame(frame);
           ghost?.remove(); zone.classList.remove('drop-ready', 'drop-over');
           if (pile.hasPointerCapture(id)) pile.releasePointerCapture(id);
         };
       };
       pile.onpointermove = e => {
         if (!drag || drag.id !== e.pointerId) return;
-        if (!drag.ghost && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) >= 7) {
+        drag.px = e.clientX; drag.py = e.clientY;
+        if (!drag.ghost && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) >= 4) {
           drag.ghost = document.createElement('span'); drag.ghost.className = 'vault-drag-ghost';
           const icon = pile.querySelector('svg'); if (icon) drag.ghost.append(icon.cloneNode(true));
           drag.ghost.setAttribute('aria-hidden', 'true');
-          (pile.closest('dialog') || document.body).append(drag.ghost);
+          drag.ghost.inert = true;
+          (body.closest('dialog') || document.body).append(drag.ghost);
           drag.zone.classList.add('drop-ready');
-        }
-        if (drag.ghost) {
-          drag.ghost.style.left = `${e.clientX}px`; drag.ghost.style.top = `${e.clientY}px`;
-          drag.zone.classList.toggle('drop-over', drag.zone.contains(document.elementFromPoint(e.clientX, e.clientY)));
+          drawDrag();
         }
       };
       const finish = e => {
         if (!drag || drag.id !== e.pointerId) return;
-        const { zone, ghost } = drag;
+        const moved = !!drag.ghost || e.type === 'pointerup' && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) >= 4;
+        const commit = moved && e.type === 'pointerup' && overZone(e.clientX, e.clientY);
         clearVaultDrag?.();
-        if (!ghost) return;
-        suppress = true;
-        if (e.type === 'pointerup' && zone.contains(document.elementFromPoint(e.clientX, e.clientY))) drop(pile);
+        suppress = moved;
+        if (commit) drop(pile);
+        if (onIdle) setTimeout(onIdle, 0);
       };
       pile.onpointerup = pile.onpointercancel = pile.onlostpointercapture = finish;
       pile.addEventListener('click', e => { if (e.detail && suppress) { suppress = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
@@ -1204,49 +1232,58 @@
     const withdraw = key === 'wd', amountTitle = withdraw ? '선택한 출금액' : '선택한 입금액';
     return `<section class="vault-scene vault-${withdraw ? 'safe' : 'pocket'}" data-vault-zone="${key}"><header><div><span>${withdraw ? '' : `<img src="${Art.bagIcon().toDataURL()}" width="18" height="18" alt="">`}${title}</span><strong>${goldText(balance)}</strong></div><div><span>${amountTitle}</span><output data-vault-total="${key}" aria-live="polite">0G</output></div></header>
       ${vaultArt(key, balance, available)}
-      <div class="vault-actions"><button type="button" class="btn ${withdraw ? 'vault-withdraw' : 'btn-primary'}" data-transfer="${key}">${withdraw ? '출금' : '입금'}</button><button type="button" class="btn btn-glass" data-transfer="${key}" data-all>전체 ${withdraw ? '출금' : '입금'}</button></div></section>`;
+      <div class="vault-actions"><button type="button" class="btn ${withdraw ? 'vault-withdraw' : 'btn-primary'}" data-transfer="${key}">${withdraw ? '출금' : '입금'}</button><button type="button" class="btn btn-glass" data-transfer="${key}" data-all>전체 ${withdraw ? '출금' : '입금'}</button>${withdraw ? '<button type="button" class="btn btn-glass vault-reset" data-vault-reset>선택 취소</button>' : ''}</div></section>`;
   }
   function bindVault(body, me) {
+    const available = { wd: vaultFunds(me), dep: me.gold };
+    const specs = { wd: vaultSpecs(available.wd), dep: vaultSpecs(available.dep) };
+    const selected = key => selectionTotal(key, specs[key]);
     wireVaultDrag(body, key => body.querySelector(`[data-vault-zone="${key === 'wd' ? 'dep' : 'wd'}"]`), async pile => {
-      if (vaultBusy || pile.getAttribute('aria-disabled') === 'true' || pile.hidden) return;
+      if (vaultBusy || pile.dataset.dragDisabled === 'true' || pile.hidden) return;
       const key = pile.dataset.pile;
       vaultBusy = true; refresh();
       try {
-        const r = await act(key === 'wd' ? 'withdraw' : 'deposit', { amount: vaultKinds[+pile.dataset.value].value });
+        const r = await act(key === 'wd' ? 'withdraw' : 'deposit', { amount: specs[key][+pile.dataset.value].value });
         if (r.ok) clearVaultSelection(key); else vaultNotice = r.error;
       } finally { vaultBusy = false; if (!$('#modal-shop').classList.contains('hidden')) renderShop(); }
-    });
-    const available = { wd: vaultFunds(me), dep: me.gold };
-    for (const key of ['wd', 'dep']) if (selectionTotal(key) > available[key]) {
-      pickedVault[key].fill(0); vaultNotice = '잔액이 달라졌어요. 금액을 다시 골라 주세요.';
+    }, () => { if (!vaultBusy && vaultShopDirty && !$('#modal-shop').classList.contains('hidden')) renderShop(); });
+    for (const key of ['wd', 'dep']) {
+      if (pickedChange[key] !== specs[key][3]?.value) {
+        if (pickedVault[key][3]) vaultNotice = '잔액이 달라졌어요. 금액을 다시 골라 주세요.';
+        pickedVault[key][3] = 0; pickedChange[key] = specs[key][3]?.value;
+      }
+      if (selected(key) > available[key]) {
+        pickedVault[key].fill(0); vaultNotice = '잔액이 달라졌어요. 금액을 다시 골라 주세요.';
+      }
     }
     const refresh = () => {
       for (const key of ['wd', 'dep']) {
-        const total = selectionTotal(key);
+        const total = selected(key);
         body.querySelector(`[data-vault-total="${key}"]`).value = goldText(total);
         body.querySelectorAll(`[data-pile="${key}"]`).forEach(b => {
-          const i = Number(b.dataset.value), spec = vaultKinds[i], n = pickedVault[key][i], badge = b.querySelector('.vault-picked');
+          const i = Number(b.dataset.value), spec = specs[key][i], n = pickedVault[key][i], badge = b.querySelector('.vault-picked');
           b.classList.toggle('is-picked', n > 0); badge.hidden = !n; badge.textContent = `×${n}`;
           const canAdd = total + spec.value <= available[key];
           b.setAttribute('aria-disabled', String(!canAdd || vaultBusy));
+          b.dataset.dragDisabled = String(vaultBusy || available[key] < spec.value);
           b.setAttribute('aria-label', `${spec.name} ${goldText(spec.value)} 더하기${n ? `, ${n}번 선택` : ''}`);
         });
         body.querySelectorAll(`[data-transfer="${key}"]`).forEach(b => { b.disabled = vaultBusy || !(b.hasAttribute('data-all') ? available[key] : total); });
       }
       body.querySelector('[data-vault-notice]').textContent = vaultNotice;
-      body.querySelector('[data-vault-reset]').disabled = vaultBusy || !(selectionTotal('wd') || selectionTotal('dep') || vaultNotice);
+      body.querySelector('[data-vault-reset]').disabled = vaultBusy || !(selected('wd') || selected('dep') || vaultNotice);
     };
     body.querySelectorAll('[data-pile]').forEach(b => b.addEventListener('click', () => {
       const key = b.dataset.pile, i = Number(b.dataset.value);
       if (vaultBusy) return;
-      if (selectionTotal(key) + vaultKinds[i].value > available[key]) vaultNotice = '선택할 수 있는 잔액이 부족해요.';
+      if (selected(key) + specs[key][i].value > available[key]) vaultNotice = '선택할 수 있는 잔액이 부족해요.';
       else { pickedVault[key][i]++; vaultNotice = ''; Sfx.play('click'); }
       refresh();
     }));
     body.querySelector('[data-vault-reset]').addEventListener('click', () => { clearVaultSelection(); refresh(); });
     body.querySelectorAll('[data-transfer]').forEach(b => b.addEventListener('click', async () => {
       if (vaultBusy) return;
-      const key = b.dataset.transfer, amount = selectionTotal(key);
+      const key = b.dataset.transfer, amount = selected(key);
       const all = b.hasAttribute('data-all');
       vaultBusy = true; refresh();
       try {
@@ -1269,19 +1306,19 @@
     if (raidDismissed) return;
     const session = `${loot.side}:${loot.endsAt}`, view = `${session}:${loot.limit}`;
     if (raidView === view) return;
+    if (raidSession === session && activeVaultBody?.id === 'raid-vault-body') return;
     clearVaultDrag?.();
-    const specs = [...vaultKinds], remainder = loot.limit % 100;
-    if (remainder) specs.push({ ...vaultKinds[0], name: '잔돈', value: remainder });
+    const specs = vaultSpecs(loot.limit, true);
     let busy = false, notice = raidView ? '잔액이 달라졌어요. 다시 골라 주세요.' : '';
     raidSession = session; raidView = view;
     const picked = specs.map(() => 0), total = () => picked.reduce((sum,n,i) => sum + n * specs[i].value, 0);
     const base = WGame.G.world?.bases.find(b => b.id === loot.side);
     $('#raid-vault-title').textContent = `${base?.name || '적'}${state.room.mode === 'team' ? ' 팀' : ''} 금고`;
     const body = $('#raid-vault-body');
-    body.innerHTML = `<section class="vault-scene raid-safe"><header><div><span>약탈 한도</span><strong>${goldText(loot.limit)}</strong></div></header>${vaultArt('raid', loot.limit, loot.limit, specs)}</section><section class="vault-bag" data-raid-bag><img src="${Art.bagIcon().toDataURL()}" width="34" height="34" alt=""><div><b>내 가방</b><div class="raid-bag-items">물건을 여기에 놓으세요</div></div><output aria-label="가방에 담은 금액" aria-live="polite">0G</output></section><p class="vault-notice" role="status"></p><div class="vault-actions"><button type="button" class="btn btn-glass" data-raid-reset>비우기</button><button type="button" class="btn vault-withdraw" data-raid-take>가져가기</button></div>`;
+    body.innerHTML = `<section class="vault-scene raid-safe"><header><div><span>약탈 한도</span><strong>${goldText(loot.limit)}</strong></div></header>${vaultArt('raid', loot.limit, loot.limit, specs)}</section><section class="vault-bag" data-raid-bag><img src="${Art.bagIcon().toDataURL()}" width="34" height="34" alt=""><div class="raid-bag-heading"><b>내 가방</b><output aria-label="가방에 담은 금액" aria-live="polite">0G</output></div><div class="raid-bag-items"></div></section><p class="vault-notice" role="status"></p><div class="vault-actions"><button type="button" class="btn btn-glass" data-raid-reset>비우기</button><button type="button" class="btn vault-withdraw" data-raid-take>가져가기</button></div>`;
     const refresh = () => {
       const amount = total(); body.querySelector('output').value = goldText(amount);
-      body.querySelector('.raid-bag-items').textContent = picked.map((n, i) => n ? `${specs[i].name} ×${n}` : '').filter(Boolean).join(' · ') || '물건을 여기에 놓으세요';
+      body.querySelector('.raid-bag-items').innerHTML = picked.map((n, i) => n ? `<span class="raid-bag-item" title="${specs[i].name} ${goldText(specs[i].value * n)}"><span class="raid-bag-icon" aria-hidden="true">${vaultIcon(specs[i])}</span><span class="sr-only">${specs[i].name} </span><b>×${n}</b><small>${goldText(specs[i].value * n)}</small></span>` : '').join('') || '<span>돈을 여기에 놓으세요</span>';
       body.querySelector('.vault-notice').textContent = notice;
       body.querySelector('[data-raid-take]').disabled = busy || !amount;
       body.querySelector('[data-raid-reset]').disabled = busy || !amount;
@@ -1331,8 +1368,10 @@
     const button = (label, cost, ten) => { const attrs = `data-buy="${esc(id)}" data-kind="${kind}" ${ten ? 'data-ten' : ''}`; return `<button type="button" class="btn btn-primary" ${attrs} ${wallet(me) < cost ? 'disabled' : ''}>${label} · ${cost.toLocaleString()}G</button>${vaultBuy(attrs, cost, me)}`; };
     return `<div class="pack-buttons">${kind === 'ammo' ? (id === 'basic' ? button('+10개', price, true) : button('6개', price, false)) : button(`${size}개`, price, false) + button('+10개', tenCost, true)}${price > 0 ? `<button type="button" class="btn btn-glass buy-maximum" data-buy="${esc(id)}" data-kind="${kind}" data-max ${me.gold < price ? 'disabled' : ''}>최대로 사기 · 최대 ${Math.floor(me.gold / price).toLocaleString()}묶음</button>` : ''}</div>`;
   };
-  function renderShop() {
+  function renderShop({ resetScroll = false } = {}) {
     const me = state.me; if (!me || !Array.isArray(me.bag)) return;
+    if (activeVaultBody?.id === 'shop-body' && shopTab === 'vault') { vaultShopDirty = true; return; }
+    vaultShopDirty = false;
     me.tier = me.tier || { id: 'light', name: '가벼움', speed: 1 }; me.traps = me.traps || {};
     const training = state.room?.game?.tutorial?.step;
     const battle = battleShop(), allowed = key => training ? trainingTab[training] === key : !battle || ['ammo', 'vault'].includes(key);
@@ -1398,8 +1437,7 @@
         <p class="vault-notice" data-vault-notice role="status"></p>
         ${vaultScene('wd', v.gold, vaultFunds(me), v.team ? '팀 금고 총액' : '내 금고 총액')}
         ${vaultScene('dep', me.gold, me.gold, '내 가방 · 보유 골드')}
-        <div class="vault-meta">다음 라운드 예상 이자 <b>+${goldText(v.nextInterest)}</b>${v.pending ? ` · 출금 대기 ${goldText(v.pending)}` : ''}</div>
-        <div class="vault-reset"><button type="button" class="btn btn-glass" data-vault-reset>선택 취소</button></div>`;
+        <div class="vault-meta">다음 라운드 예상 이자 <b>+${goldText(v.nextInterest)}</b>${v.pending ? ` · 출금 대기 ${goldText(v.pending)}` : ''}</div>`;
       if (!battle && !training) html += growthRows(['interest', 'security'], T.upgrades, me, w);
       if (v.keeper && !training) {
         const k = v.keeper, o = k.offer;
@@ -1409,7 +1447,7 @@
       html += `<div class="vault-log">${v.log.length ? v.log.map(l => `<div>· ${esc(l.text)}</div>`).join('') : '<div>아직 기록이 없어요.</div>'}</div>
         <p class="muted-note">금고에 넣은 골드는 ${v.team ? '팀원 누구나 꺼낼 수 있어요.' : '나중에 꺼내 쓸 수 있어요.'}</p>`;
     }
-    const scroll = body.scrollTop;
+    const scroll = resetScroll ? 0 : body.scrollTop;
     const focused = document.activeElement;
     const focusKeys = body.contains(focused) && focused instanceof HTMLButtonElement ? Object.entries(focused.dataset) : null;
     clearVaultDrag?.();
