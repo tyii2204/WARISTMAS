@@ -53,6 +53,29 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await host.waitForFunction(() => document.body.dataset.phase === 'gather');
     const qa = { ...accounts[0].user, isAdmin: true };
     const g = room.game, first = Eco.invOf(room, a), second = Eco.invOf(room, b), v = Eco.vaultOf(room, own);
+    const baseShop = g.world.bases.find(base => base.id === own);
+    for (const uid of [a,b]) Object.assign(g.pos.get(uid), { x:baseShop.x*16+8, y:baseShop.y*16+8 });
+    const gatherPositions = [];
+    for (const [p,touch] of [[host,false],[mate,true]]) {
+      const gatherShop = p.locator('#btn-gather-shop');
+      await gatherShop.waitFor(); gatherPositions.push(await gatherShop.boundingBox());
+      if (touch) await gatherShop.tap(); else await gatherShop.click();
+      await p.locator('#modal-shop:not(.hidden)').waitFor();
+      await p.locator('#modal-shop [data-close]').click();
+    }
+    await mate.locator('#btn-game-menu').tap();
+    const menu = mate.locator('#game-menu');
+    await menu.waitFor();
+    assert.ok(await menu.evaluate(el => el.offsetWidth < 235 && el.offsetHeight < 180 && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'));
+    await mate.screenshot({ path:'/tmp/opencode/animal-game-menu-touch.png' });
+    const settings = mate.locator('#btn-game-sound');
+    await settings.tap();
+    const music = mate.locator('#snd-music'), musicWasOn = await music.isChecked();
+    await music.setChecked(!musicWasOn);
+    await mate.locator('#btn-game-sound-back').tap();
+    await settings.tap(); assert.equal(await music.isChecked(),!musicWasOn);
+    await mate.locator('#btn-game-sound-back').tap(); await mate.locator('#btn-game-resume').tap();
+    await menu.waitFor({state:'hidden'});
     first.gold = 1827; second.gold = 0; v.gold = 1350; v.growth = { security: 4, interest: 7 };
     assert.ok(Rooms.adminSkipPhase(qa).ok);
     await host.waitForFunction(() => document.body.dataset.phase === 'prepare' && WGame.G.me);
@@ -75,6 +98,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
       if (phase === 'battle') {
         await shop.waitFor();
         assert.ok(await shop.evaluate(el => { const r = el.getBoundingClientRect(); return r.left > innerWidth / 2 && r.top > innerHeight / 2 && innerHeight - r.bottom < 25; }));
+        assert.deepEqual(await shop.boundingBox(), gatherPositions[p === host ? 0 : 1]);
       }
       if (touch) { await shop.tap(); await vaultTab(p).tap(); } else { await shop.click(); await vaultTab(p).click(); }
     };

@@ -10,7 +10,7 @@
     pickup: ['줍기', '#btn-pickup'], gatherShop: ['채집 상점', '#btn-gather-shop'], battleShop: ['전투 상점', '#btn-battle-shop'],
     hp: ['내 체력', '#me-hp'], stamina: ['기력', '#me-sta'], moveStick: ['이동 조이스틱', '#joystick'], aimStick: ['조준 조이스틱', '#aimstick']
   };
-  const independent = new Set(['dig', 'tackle', 'trap', 'ult', 'pickup', 'gatherShop']);
+  const independent = new Set(['dig', 'tackle', 'trap', 'ult', 'pickup']);
   function place(el, x, y, size) {
     if (!el) return;
     const factor = size >= 60 && size <= 160 ? size / 100 : 1;

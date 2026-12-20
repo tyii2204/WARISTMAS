@@ -59,6 +59,41 @@ async function walk(page, player, points, stop = () => false) {
     p.on('pageerror', e => errors.push(e.message));
     await p.addInitScript(t => localStorage.setItem('waristmas_token', t), account.token);
     await p.goto(base); await p.locator('#main-xp').getByText('Lv. 15').waitFor();
+    const checked = await p.evaluate(() => {
+      const groups = { hat:11, scarf:12, coat:11, accessory:5 };
+      const colors = Avatar.accents, styles = Avatar.options.style;
+      function sheet(outfit,color,walking=false) {
+        return [0,1,2,3].map(dir => {
+          const canvas = Art.character(color,dir,walking?dir:0,Avatar.clean({ ...outfit,version:2 }));
+          if (canvas.width !== 20 || canvas.height !== 28) throw new Error('잘못된 캐릭터 크기');
+          return canvas.toDataURL();
+        }).join('|');
+      }
+      let checks=0;
+      const forms = new Set();
+      for (let style=0;style<styles.length;style++) {
+        const color = colors[style % colors.length], dressed = { style,hat:13,scarf:14,coat:15,accessory:12 };
+        forms.add(sheet(dressed,colors[0]));
+        for (const [group,start] of Object.entries(groups)) {
+          const baseline = sheet({ ...dressed,[group]:0 },color,true), choices = new Set();
+          for (let i=start;i<Avatar.options[group].length;i++) {
+            const sprite = sheet({ ...dressed,[group]:i },color,true);
+            if (sprite === baseline || choices.has(sprite)) throw new Error(`그림 차이 없음: ${styles[style]}/${group}/${i}`);
+            choices.add(sprite); checks += 4;
+          }
+        }
+        for (const hat of [0,1,2,5,10,11,12,13,14]) {
+          const baseline = sheet({ ...dressed,hat,accessory:0 },color);
+          for (const accessory of [1,2,5,6,10]) {
+            if (sheet({ ...dressed,hat,accessory },color) === baseline) throw new Error(`소품 가림: ${styles[style]}/${hat}/${accessory}`);
+            checks += 4;
+          }
+        }
+      }
+      if (forms.size !== styles.length) throw new Error('외형 그림 중복');
+      return checks;
+    });
+    assert.equal(checked, 3640);
     await p.locator('#btn-avatar').click();
     await p.locator('[data-group=hat]').click(); await p.locator('[data-look="10"]').click();
     assert.ok(await p.locator('#avatar-dialog .avatar-save').isDisabled()); assert.equal(Profile.get(uid).outfit, null);
@@ -74,16 +109,35 @@ async function walk(page, player, points, stop = () => false) {
     assert.equal(Profile.get(uid).outfit.accessory, 4); assert.equal(Profile.get(uid).outfit.scarf, 11);
     await p.locator('[data-group=title]').click();
     assert.equal(await p.locator('[data-look="9"]').getAttribute('aria-pressed'), 'true'); await p.locator('#avatar-close').click();
+    await p.locator('#btn-avatar').click(); await p.locator('[data-look="13"]').click();
+    await p.locator('[data-group=hat]').click(); await p.locator('[data-look="11"]').click();
+    await p.locator('[data-group=scarf]').click(); await p.locator('[data-look="13"]').click();
+    await p.locator('[data-group=accessory]').click(); await p.locator('[data-look="5"]').click();
+    await p.locator('[data-group=coat]').click(); await p.locator('[data-look="11"]').click();
+    assert.equal(await p.locator('#avatar-current-style').textContent(), '레서판다');
+    await p.locator('#avatar-turn').click(); await p.locator('#avatar-turn').click();
+    await p.locator('#avatar-dialog').screenshot({ path:'/tmp/opencode/animal-wardrobe-desktop.png' });
+    await p.locator('#avatar-dialog .avatar-save').click(); await p.locator('#avatar-dialog').waitFor({ state:'hidden' });
+    const saved = Profile.get(uid).outfit;
+    assert.deepEqual([saved.style,saved.hat,saved.scarf,saved.coat,saved.accessory],[13,11,13,11,5]);
+    await p.reload(); await p.locator('#main-xp').getByText('Lv. 15').waitFor();
     await p.setViewportSize({ width: 390, height: 844 });
     await p.locator('#btn-avatar').click(); await p.locator('#avatar-turn').click();
+    assert.equal(await p.locator('#avatar-current-style').textContent(),'레서판다');
+    assert.match(await p.locator('#avatar-dialog').evaluate(e => getComputedStyle(e).fontFamily), /Galmuri11/);
     await p.locator('#avatar-colors [aria-label="파랑"]').click();
     assert.equal(await p.locator('#avatar-colors [aria-label="파랑"]').getAttribute('aria-pressed'), 'true');
     assert.ok(await p.locator('#avatar-dialog').evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.ok(await p.locator('#avatar-dialog .avatar-save').evaluate(el => el.getBoundingClientRect().bottom <= el.closest('dialog').getBoundingClientRect().bottom));
     await p.screenshot({ path: '/tmp/opencode/waristmas12-wardrobe-mobile.png' });
     await p.locator('#avatar-close').click(); await p.setViewportSize({ width: 1280, height: 800 });
     await p.locator('#btn-tutorial').click();
     const step = n => p.locator('#tutorial-guide').getByText(`눈싸움 훈련소 · ${n <= 2 ? n : n + 1}/12`, { exact: true }).waitFor();
     await step(1); assert.equal(Rooms.listRooms().length, 0);
+    assert.deepEqual(await p.evaluate(uid => {
+      const {style,hat,scarf,coat,accessory} = WGame.G.getState().room.players.find(p => p.userId === uid).outfit;
+      return [style,hat,scarf,coat,accessory];
+    },uid),[13,11,13,11,5]);
     assert.equal((await emit(p, 'game:act', { name: 'board' })).ok, false);
     const room = Rooms.rooms.get(Rooms.membership.get(uid).roomId), g = room.game, inv = Eco.invOf(room, uid);
     room.cfg.gather.extraChance = 95; room.cfg.gather.extraCount = 2; inv.growth.drop = 2;
