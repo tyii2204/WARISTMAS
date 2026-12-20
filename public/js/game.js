@@ -18,7 +18,7 @@
     flakes: [], lastSend: 0, sentX: 0, sentY: 0, anim: {}, running: false, snowmen: {},
     piles: [], dig: null, pops: [], hooks: {},
     // 4단계 전투
-    balls: [], fx: [], bm: null, ballSel: 'basic', mouse: null, mouseDown: false, aimTouch: null, ultMode: false, cdUntil: 0,
+    balls: [], fx: [], bm: null, ballSel: 'basic', mouse: null, mouseDown: false, aimTouch: null, ultMode: false,
     // 6단계: 기력·달리기·태클·덫, 발자국, 맞는 연출, 모아 던지기
     my: null, traps: [], steps: [], hurt: {}, charge: null, run: false, digFx: [], lastStep: {}
   };
@@ -92,7 +92,7 @@
     G.steps = []; G.hurt = {}; G.traps = []; G.drops = []; G.digFx = []; G.charge = null;
     G.marks = []; G.parts = []; G.dmgPops = []; G.fxLights = []; G.streak = 0; G.lastKill = 0;
     G.waves = []; G.shake = G.recoil = G.ultGrade = G.confirmFlash = G.finisher = G.projection = null;
-    G.cdUntil = G.serverCd = 0; G.bossHurt = -Infinity;
+    G.bossHurt = -Infinity;
     G.actorTime = null; G.finishVisual = new Map(); G.confirmAt = -Infinity;
     finalBanner.classList.add('hidden');
     applyPiles(w.pileState);
@@ -115,7 +115,6 @@
     const rt = performance.now();
     G.balls = (s.b || []).map(([id, x, y, type, dx, dy, sp, left, owner, rage]) => ({ id, x, y, type, dx, dy, sp, left, owner, rage, t0: rt }));
     G.bm = s.me || null; G.boss = s.boss || null; G.dummies = s.dummies || []; G.dummyLocked = s.tb || s.lw;
-    G.serverCd = rt + (G.bm?.cd || 0);
     G.vaultLooks = s.vaultLooks;
     G.keepers = s.keepers || []; G.alarms = s.alarms || []; G.alarmReceivedAt = rt;
     if ((G.charge || G.aimTouch || G.mouseDown) && (G.bm?.frozen || G.bm?.dead || G.bm?.elim)) { G.charge = G.aimTouch = null; G.mouseDown = false; aimShow(null); }
@@ -190,12 +189,10 @@
   }
   function aimFrom(wx, wy) {
     if (!G.me) return null; const dx = wx - G.me.x, dy = wy - (G.me.y - 9), d = Math.hypot(dx, dy);
-    return d < 2 ? null : { dx: dx / d, dy: dy / d, dist: d };
+    return d < 2 ? null : { dx: dx / d, dy: dy / d };
   }
   function faceDir() { const d = G.me ? G.me.dir : 0; return [{ dx: 0, dy: 1 }, { dx: 0, dy: -1 }, { dx: -1, dy: 0 }, { dx: 1, dy: 0 }][d] || { dx: 0, dy: 1 }; }
   const specialBall = id => ['stone', 'ice', 'firework', 'magma', 'frost'].includes(id);
-  const coolLeft = (now = performance.now()) => Math.max(0, Math.max(G.cdUntil || 0, G.serverCd || 0) - now);
-  const cooling = () => coolLeft() > 0;
   /** 던지기 요청 (판정은 서버) */
   const tutorialStep = () => G.getState?.().room?.game?.tutorial?.step;
   const mayAim = () => !tutorialStep() || tutorialStep() === 'attack';
@@ -206,28 +203,22 @@
     if (ult || G.ultMode) {
       if (tutorialStep()) return;
       G.ultMode = false;
-      G.socket.emit('game:act', { name: 'ult', dx: aim.dx, dy: aim.dy, dist: aim.dist, strength: aim.strength }, (r) => { if (r && !r.ok && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); else if (r && r.ok && window.Sfx) Sfx.play('ult'); });
+      G.socket.emit('game:act', { name: 'ult', dx: aim.dx, dy: aim.dy }, (r) => { if (r && !r.ok && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); else if (r && r.ok && window.Sfx) Sfx.play('ult'); });
       if (G.hooks.onUltMode) G.hooks.onUltMode(false);
       return;
     }
     if (!hasAmmo()) return emptyAmmo();
-    const t = performance.now(); if (cooling()) { G.coolHint = t; return; }
     G.charge = null;
-    const selected = G.ballSel, row = ballRow(selected); G.cdUntil = t + Math.max(.1, Number(row?.cooldown) || .5) * 1000;
+    const selected = G.ballSel;
     G.me.dir = Math.abs(aim.dx) > Math.abs(aim.dy) ? (aim.dx < 0 ? 2 : 3) : (aim.dy < 0 ? 1 : 0);
-    G.socket.emit('game:act', { name: 'throw', ball: selected, dx: +aim.dx.toFixed(3), dy: +aim.dy.toFixed(3), strength: +throwStrength(aim).toFixed(3), chargeId: aim.chargeId }, (r) => {
+    G.socket.emit('game:act', { name: 'throw', ball: selected, dx: +aim.dx.toFixed(3), dy: +aim.dy.toFixed(3), chargeId: aim.chargeId }, (r) => {
       if (!r) return;
-      if (!r.ok && r.cd) { G.cdUntil = 0; G.coolHint = performance.now(); return; }
-      if (!r.ok) { G.cdUntil = 0; if (r.empty) return emptyAmmo(); if (r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); }
+      if (!r.ok) { if (r.empty) return emptyAmmo(); if (r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); }
       if (r.ok) Sfx.play(specialBall(selected) ? 'specialThrow' : 'throw', { ball: selected });
       if (r.ok && G.bm?.ammo) G.bm.ammo[selected] = r.ammo;
     });
   }
-  function throwStrength(aim) {
-    const c = G.world.combat || {}, mx = c.range || 220, mn = Math.min(mx, c.minRange || 48);
-    return Math.max(0, Math.min(1, aim.strength ?? (((aim.dist || mx) - mn) / (mx - mn || 1))));
-  }
-  /** 모아 던지기: 쿨타임이 끝난 뒤에는 힘을 다 모으지 않아도 놓는 순간 발사. */
+  /** 힘을 다 모으지 않아도 놓는 순간 발사. */
   function chargeSec() { return Math.max(0, Number((G.world.combat || {}).chargeSec) || 0); }
   function chargeRatio(c, now) {
     const duration = chargeSec() * 1000;
@@ -236,24 +227,15 @@
   function chargeStart() {
     if (meBlocked() || G.meDown || !battleOn() || !mayAim()) return false;
     if (!hasAmmo()) { emptyAmmo(); return false; }
-    const now = performance.now(), queued = cooling();
     if (!G.charge) {
-      G.charge = { t0: now, queued, id: ++chargeSeq };
+      G.charge = { t0: performance.now(), id: ++chargeSeq };
       G.socket.emit('game:act', { name: 'chargeStart', id: G.charge.id });
     }
-    if (queued) G.coolHint = now;
     return true;
   }
-  function startReadyCharge(now) {
-    if (G.charge?.queued && coolLeft(now) === 0) { G.charge.queued = false; G.charge.t0 = now; }
-  }
   function chargeRelease(aim) {
-    const now = performance.now();
-    startReadyCharge(now);
     const c = G.charge; G.charge = null;
-    if (!c || c.queued || !aim || cooling()) return;
-    const charge = chargeRatio(c, now);
-    throwAt({ ...aim, strength: Math.min(throwStrength(aim), charge), chargeId: c.id });
+    if (c && aim) throwAt({ ...aim, chargeId: c.id });
   }
   function ballRow(id) { return (G.world && G.world.snowballs || []).find(r => r.id === id); }
   function selectBall(id, silent = false) { if (!ballRow(id)) return; G.ballSel = id; if (G.hooks.onBallSel) G.hooks.onBallSel(id, silent); }
@@ -283,7 +265,7 @@
   const AIM_R = 60, AIM_IN = 24;
   function aimShow(a) {
     if (!aimEl) return;
-    if (!a) { aimEl.classList.remove('live', 'cancel', 'ult'); aimKnob.style.transform = ''; return; }
+    if (!a) { aimEl.classList.remove('live', 'cancel', 'ult'); aimKnob.style.transform = aimEl.style.left = aimEl.style.top = ''; return; }
     aimEl.style.left = (a.sx - AIM_R) + 'px'; aimEl.style.top = (a.sy - AIM_R) + 'px';
     aimEl.classList.add('live'); aimEl.classList.toggle('ult', !!a.ult);
     let dx = a.x - a.sx, dy = a.y - a.sy; const d = Math.hypot(dx, dy);
@@ -296,12 +278,13 @@
     const scr = document.getElementById('screen-game');
     const begin = (t, ult) => { if (!ult && !chargeStart()) return false; G.aimTouch = { id: t.identifier, sx: t.clientX, sy: t.clientY, x: t.clientX, y: t.clientY, left: false, ult }; aimShow(G.aimTouch); return true; };
     scr.addEventListener('touchstart', (e) => {
-      if (!active() || !battleOn() || G.aimTouch) return;
+      if (!active() || !battleOn() || !mayAim() || G.getState().role !== 'player' || G.aimTouch) return;
       const t = e.changedTouches[0];
       const ultBtn = e.target.closest && e.target.closest('#btn-ult');
       if (ultBtn) { const r = ultBtn.getBoundingClientRect(); begin(t, true); G.aimTouch.sx = r.left + r.width / 2; G.aimTouch.sy = r.top + r.height / 2; G.aimTouch.fromBtn = true; aimShow(G.aimTouch); e.preventDefault(); return; }
-      if (isUi(e.target) || t.clientX <= window.innerWidth * 0.6) return;
-      begin(t, G.ultMode); e.preventDefault();
+      const onStick = aimEl.contains(e.target);
+      if (!onStick && (isUi(e.target) || t.clientX <= window.innerWidth * 0.6)) return;
+      if (begin(t, G.ultMode)) e.preventDefault();
     }, { passive: false });
     window.addEventListener('touchmove', (e) => {
       const a = G.aimTouch; if (!a) return;
@@ -326,13 +309,12 @@
     };
     window.addEventListener('touchend', endAim); window.addEventListener('touchcancel', endAim);
   }
-  /** 터치 조준: 원 밖으로 끈 방향, 궁극기는 끈 거리만큼 멀리 */
+  /** 터치 조준: 원 밖으로 끈 방향만 사용. */
   function touchAim() {
     const a = G.aimTouch; if (!a || !G.me) return null;
     const dx = a.x - a.sx, dy = a.y - a.sy, d = Math.hypot(dx, dy);
     if (d <= AIM_IN) return null;
-    const strength = Math.min(1, (d - AIM_IN) / (AIM_R - AIM_IN));
-    return { dx: dx / d, dy: dy / d, strength };
+    return { dx: dx / d, dy: dy / d };
   }
   function currentAim() {
     if (G.aimTouch) return touchAim();
@@ -342,12 +324,9 @@
 
   // ---------------------------------------------------------- 충돌 (서버와 같은 규칙)
   const blocked = (x, y) => WorldGen.feetBlocked(G.world, x, y);
-  /** 준비 단계: 본부 밖으로 못 나감 (서버와 같은 규칙) */
   function feetInHQ(b, x, y) { return [[-5, -3], [5, -3], [-5, 0], [5, 0]].every(([ox, oy]) => WorldGen.inHQ(b, Math.floor((x + ox) / T), Math.floor((y + oy - 2) / T))); }
   function blockedMe(x, y, phase) {
-    if (blocked(x, y)) return true;
-    if (phase === 'prepare') { const b = myBase(); if (b && feetInHQ(b, G.me.x, G.me.y) && !feetInHQ(b, x, y)) return true; }
-    return false;
+    return blocked(x, y) || (phase === 'prepare' && WorldGen.feetAtGate(G.world, x, y, G.me.y));
   }
 
   function applyMeCorrection(dt, phase) {
@@ -376,7 +355,7 @@
     if (e.code === 'KeyT' && !e.repeat) placeTrap();
     if (e.code === 'KeyI' && G.hooks.onBag) G.hooks.onBag();
     if (e.code === 'Escape' && G.dig) G.socket.emit('game:act', { name: 'digCancel' }, () => {});
-    if (e.code === 'KeyF' && !e.repeat) { if (nearDrop()) { e.preventDefault(); pickup(); } else if (battleOn()) { const a = currentAim() || { ...faceDir(), dist: 999 }; throwAt(chargeSec() && !G.ultMode ? { ...a, strength: 0 } : a); } }
+    if (e.code === 'KeyF' && !e.repeat) { if (nearDrop()) { e.preventDefault(); pickup(); } else if (battleOn() && !G.charge) throwAt(currentAim() || faceDir()); }
     if ((e.code === 'KeyQ' || e.code === 'KeyR') && !e.repeat && battleOn()) { const a = currentAim(); if (a) throwAt(a, true); else toggleUlt(); }
     if (e.code === 'Escape' && G.ultMode) toggleUlt(false);
   });
@@ -426,7 +405,7 @@
   const joyEl = document.getElementById('joystick'), knob = document.getElementById('joy-knob');
   if (joyEl) {
     const R = 60, M = R * 0.84, sprintAt = R * 1.34, limit = R * 1.4;
-    const isUi = (el) => el?.closest('button, input, label, select, summary, dialog, .glass, .modal, .hud-act, a, #game-emotes');
+    const isUi = (el) => el?.closest('button, input, label, select, summary, dialog, .glass, .modal, .hud-act, a, #game-emotes, #aimstick');
     const place = (x, y) => { joyEl.style.left = (x - R) + 'px'; joyEl.style.top = (y - R) + 'px'; joyEl.style.bottom = 'auto'; };
     const start = (e) => {
       if (G.joy || !active()) return;
@@ -677,10 +656,11 @@
     const ultSlow = !reduceMotion.matches && now - (G.ultGrade ?? -Infinity) < 280;
     const fxDt = dt * (cinema ? (age < finishHoldMs ? .012 : age < finishHitMs ? .06 : age < finishFallMs ? .2 : .65) : ultSlow ? .62 : 1);
     G.actorTime = cinema || ultSlow ? (G.actorTime ?? now) + fxDt * 1000 : now;
-    if (phase === 'battle') startReadyCharge(now);
     const demoAlarm = G.testAlarm?.until > now ? G.testAlarm : null;
     const alarms = phase === 'battle' && now - G.alarmReceivedAt < 1000 ? G.alarms : [];
-    const banner = demoAlarm ? demoAlarm.event === 'alarm' ? '본부 경보! · 시험' : '금고 털림! · 시험' : alarms.some(a => a.notice) ? '금고 털림!' : '';
+    const namedAlarms = alarms.filter(a => a.notice).map(a => G.world.bases.find(b => b.id === a.side)?.name).filter(Boolean);
+    const suffix = st.room.mode === 'team' ? ' 팀' : ' 님';
+    const banner = demoAlarm ? demoAlarm.event === 'alarm' ? '본부 경보! · 시험' : '금고 털림! · 시험' : namedAlarms.length ? `${namedAlarms.join(', ')}${suffix}의 금고가 털렸어요!` : '';
     if (alarmBanner.textContent !== banner) { alarmBanner.textContent = banner; if (banner) Sfx.play('vaultAlarm'); }
     const lit = G.world.bases.filter(b => alarms.some(a => a.light && a.side === b.id) || b.id === demoAlarm?.side);
     const listener = G.me || { x: G.cam.x + view.width / 2, y: G.cam.y + view.height / 2 };
@@ -937,10 +917,16 @@
     }
     if (phase === 'prepare') for (const base of w.bases) {
       const h = WorldGen.HQ, x = (base.x + h.doorL) * T - cx, y = (base.y + h.bottom) * T + 1 - cy, width = (h.doorR - h.doorL + 1) * T;
-      vctx.fillStyle = '#133e86'; vctx.fillRect(x, y - 4, width, 8);
-      vctx.fillStyle = '#3d9dff'; vctx.fillRect(x, y - 3, width, 6);
-      vctx.fillStyle = '#b7f1ff'; vctx.fillRect(x, y - 1, width, 2);
-      for (let i = 3; i < width; i += 8) vctx.fillRect(x + i, y - 5, 2, 10);
+      vctx.fillStyle = '#281e24'; vctx.fillRect(x - 2, y - 28, width + 4, 32);
+      vctx.fillStyle = '#85553b'; vctx.fillRect(x, y - 26, width, 27);
+      for (let i = 2; i < width; i += 8) {
+        vctx.fillStyle = '#a8734d'; vctx.fillRect(x + i, y - 25, 4, 24);
+        vctx.fillStyle = '#4c3240'; vctx.fillRect(x + i + 5, y - 25, 1, 24);
+      }
+      vctx.fillStyle = '#4a3943'; vctx.fillRect(x, y - 22, width, 3); vctx.fillRect(x, y - 7, width, 3);
+      vctx.fillRect(x + width / 2 - 1, y - 26, 2, 27);
+      vctx.fillStyle = base.color; vctx.fillRect(x, y - 27, width, 2);
+      vctx.fillStyle = '#ffd98d'; vctx.fillRect(x + width / 2 - 7, y - 13, 3, 3); vctx.fillRect(x + width / 2 + 4, y - 13, 3, 3);
     }
     // 눈덩이 + 맞은 효과
     if (G.boss) {
@@ -956,8 +942,8 @@
     drawDigFx(cx, cy, now);
     drawParts(cx, cy, fxDt, people);
     // 조준선 (전투 중 마우스를 올리거나 오른쪽 화면을 누르고 있을 때)
-    if (!cinema && phase === 'battle' && !isSpec && G.me && !meBlocked() && mayAim()) drawAim(cx, cy, now);
-    if (!cinema && phase === 'battle' && !isSpec && (G.charge || now - G.coolHint < 330)) drawCharge(people.find(q => q.me), cx, cy, now);
+    if (!cinema && phase === 'battle' && !isSpec && G.me && !meBlocked() && mayAim()) drawAim(cx, cy);
+    if (!cinema && phase === 'battle' && !isSpec && G.charge) drawCharge(people.find(q => q.me), cx, cy, now);
     // 파기 진행 막대 + 상호작용 표시
     const meD = people.find(q => q.me);
     if (phase === 'battle' && (!st.room.game.tutorial || st.room.game.tutorial.step === 'loot')) drawLoots(cx, cy, t, meD, isSpec);
@@ -1060,15 +1046,22 @@
     const { cx, cy, z, ox, oy } = G.projection, d = G.dpr;
     const tx = (target.x - cx) * z + ox, ty = (target.y - cy) * z + oy - (bot ? 34 * z : 0);
     const mx = cv.width * .5, my = cv.height * .52, dx = tx - mx, dy = ty - my;
-    const top = Math.min(140 * d, cv.height * .39), bottom = cv.height - Math.min(100 * d, cv.height * .21);
-    const side = Math.min(140 * d, cv.width * .22);
+    const top = Math.min(180 * d, cv.height * .45), bottom = cv.height - Math.min(125 * d, cv.height * .30);
+    const side = Math.min(170 * d, cv.width * .24);
     const f = Math.min(1, (mx - side) / (Math.abs(dx) || 1), (dy > 0 ? bottom - my : my - top) / (Math.abs(dy) || 1));
     const label = bot ? '연습 눈사람' : step === 'loot' ? '적 본부' : '우리 본부';
-    ctx.save(); ctx.translate(Math.round(mx + dx * f), Math.round(my + dy * f));
-    ctx.save(); ctx.rotate(f < 1 ? Math.atan2(dy, dx) : Math.PI / 2);
-    ctx.beginPath(); ctx.moveTo(13 * d, 0); ctx.lineTo(-7 * d, -8 * d); ctx.lineTo(-3 * d, 0); ctx.lineTo(-7 * d, 8 * d); ctx.closePath();
-    ctx.lineWidth = 4 * d; ctx.lineJoin = 'round'; ctx.strokeStyle = '#172038'; ctx.stroke(); ctx.fillStyle = '#ffe07f'; ctx.fill(); ctx.restore();
-    ctx.font = `bold ${13 * d}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 4 * d; ctx.strokeStyle = '#172038'; ctx.strokeText(label, 0, -17 * d); ctx.fillStyle = '#fff4ca'; ctx.fillText(label, 0, -17 * d); ctx.restore();
+    const s = (step === 'loot' ? 3 : 2.4) * d;
+    ctx.save(); ctx.translate(Math.round(mx + dx * f), Math.round(my + dy * f - (f === 1 ? 26 * d : 0)));
+    ctx.save(); ctx.rotate(f < 1 ? Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * Math.PI / 4 : Math.PI / 2); ctx.scale(s, s);
+    const arrow = [[-7,-2],[0,-2],[0,-5],[2,-5],[2,-4],[4,-4],[4,-3],[6,-3],[6,-2],[8,-2],[8,2],[6,2],[6,3],[4,3],[4,4],[2,4],[2,5],[0,5],[0,2],[-7,2]];
+    ctx.beginPath(); arrow.forEach(([x,y], i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y)); ctx.closePath();
+    ctx.lineJoin = 'miter'; ctx.lineWidth = 2; ctx.strokeStyle = '#19223b'; ctx.stroke(); ctx.fillStyle = '#ffcf63'; ctx.fill();
+    ctx.fillStyle = '#fff1b0'; ctx.fillRect(-6,-1,12,1); ctx.fillStyle = '#d18a36'; ctx.fillRect(-6,1,9,1); ctx.restore();
+    ctx.font = `bold ${14 * d}px system-ui, sans-serif`; ctx.textAlign = 'center';
+    const labelWidth = Math.ceil(ctx.measureText(label).width + 17 * d);
+    ctx.fillStyle = '#19223b'; ctx.fillRect(-labelWidth / 2, -53 * d, labelWidth, 23 * d);
+    ctx.fillStyle = '#ffcf63'; ctx.fillRect(-labelWidth / 2, -53 * d, labelWidth, 2 * d);
+    ctx.fillStyle = '#fff4ca'; ctx.fillText(label, 0, -36 * d); ctx.restore();
   }
 
   // ---------------------------------------------------------- 7단계: 그림자 · 밤 조명
@@ -1478,23 +1471,6 @@
     vctx.globalAlpha = 1;
   }
   function ballTravel(b, now) { return Math.min(b.left, b.sp * Math.max(0, Math.min((now - b.t0) / 1000, .075))); }
-  function landingDistance(x, y, dx, dy, range) {
-    for (let d = Math.min(4, range); d > 0; d = Math.min(d + 4, range)) {
-      if (WorldGen.solidAt(G.world, x + dx * d, y + dy * d + 9)) return Math.max(0, d - 3);
-      if (d >= range) break;
-    }
-    return range;
-  }
-  function landingMark(x, y, ult) {
-    x = Math.round(x); y = Math.round(y);
-    if (x < -9 || y < -9 || x > view.width + 9 || y > view.height + 9) return;
-    const r = ult ? 6 : 5;
-    vctx.save(); vctx.globalAlpha = 1;
-    vctx.fillStyle = '#202c47'; vctx.beginPath(); vctx.ellipse(x, y, r + 1, r * .65 + 1, 0, 0, Math.PI * 2); vctx.fill();
-    vctx.fillStyle = '#f2f8ff'; vctx.beginPath(); vctx.ellipse(x, y, r, r * .65, 0, 0, Math.PI * 2); vctx.fill();
-    vctx.fillStyle = '#91b9dc'; vctx.fillRect(x - 1, y, 3, 1);
-    vctx.restore();
-  }
   function drawBallTrails(cx, cy, now) {
     const tracks = G.ballTrails;
     for (const b of G.balls) {
@@ -1502,8 +1478,7 @@
       let track = tracks.get(b.id);
       if (!track) {
         if (tracks.size >= 128) tracks.delete(tracks.keys().next().value);
-        const end = landingDistance(b.x, b.y, b.dx, b.dy, b.left);
-        track = { points: [{ x, y, at: now }], endX: b.x + b.dx * end, endY: b.y + b.dy * end };
+        track = { points: [{ x, y, at: now }] };
         tracks.set(b.id, track);
       }
       track.seen = now;
@@ -1528,8 +1503,6 @@
       const mv = ballTravel(b, now);
       const x = b.x + b.dx * mv - cx, y = b.y + b.dy * mv - cy;
       const img = Art.ball(b.type), n = b.type === 'ult' ? 15 : b.type === 'basic' ? 8 : 11;
-      const track = G.ballTrails.get(b.id);
-      if (track) landingMark(track.endX - cx, track.endY - cy, b.type === 'ult');
       Art.shadowBlob(vctx, Math.round(x), Math.round(y + 9), 3, 1, 0.25);
       const tc = b.owner != null && G.colors[b.owner];
       if (tc) { vctx.globalAlpha = 0.45; vctx.fillStyle = tc; vctx.beginPath(); vctx.arc(Math.round(x), Math.round(y), n / 2 + 1.5, 0, 7); vctx.fill(); vctx.globalAlpha = 1; }
@@ -1602,20 +1575,12 @@
     }
     vctx.globalAlpha = 1;
   }
-  function drawAim(cx, cy, now) {
+  function drawAim(cx, cy) {
     const a = currentAim(); if (!a) return;
-    const touch = !!G.aimTouch;
-    const c = G.world.combat || {}, ult = touch ? G.aimTouch.ult : G.ultMode;
-    const strength = G.charge ? Math.min(throwStrength(a), chargeRatio(G.charge, now)) : throwStrength(a), color = '#14141a';
-    const max = (c.range || 220) * (1 + ((G.getState().me?.power || 1) - 1) / 2);
-    const range = ult ? Math.min(c.ultRange || 200, a.dist || c.ultRange || 200) : WinterMotion.throwProfile(strength, Math.min(max, c.minRange || 48), max, 1).range;
-    // 터치 위치는 방향과 힘만 정한다. 점선은 캐릭터의 투척 위치에서 시작한다.
     const x0 = G.me.x - cx, y0 = G.me.y - 9 - cy;
-    const len = touch ? 13 + 27 * strength : landingDistance(x0 + cx, y0 + cy, a.dx, a.dy, range);
-    vctx.save(); vctx.fillStyle = color;
-    for (let d = touch ? 0 : 10; d < len; d += 8) vctx.fillRect(Math.round(x0 + a.dx * d), Math.round(y0 + a.dy * d), 2, 2);
+    vctx.save(); vctx.fillStyle = '#14141a';
+    for (let d = 9; d < 40; d += 7) vctx.fillRect(Math.round(x0 + a.dx * d), Math.round(y0 + a.dy * d), 2, 2);
     vctx.restore();
-    if (!touch) landingMark(x0 + a.dx * len, y0 + a.dy * len, ult);
   }
   // ---------------------------------------------------------- 7단계 손맛: 흔들림 · 타격 정지 · 눈 자국 · 눈가루 · 연속 처치
   function kick(amp, ms) { if (reduceMotion.matches) return; const now = performance.now(); if (G.shake && now < G.shake.until && G.shake.amp * (G.shake.until - now) / G.shake.dur > amp) return; G.shake = { amp, dur: ms, until: now + ms }; }
@@ -1849,17 +1814,7 @@
   }
   /** 힘 모으기: 머리 옆에서 눈덩이가 점점 커지고, 다 모이면 금빛으로 떨림 */
   function drawCharge(meD, cx, cy, now) {
-    if (!meD) return;
-    const remaining = coolLeft(now);
-    if (remaining && (G.charge?.queued || now - G.coolHint < 330)) {
-      const age = now - G.coolHint, x = Math.round(meD.x - cx + 13 + (!reduceMotion.matches && age < 330 ? Math.sin(age / 16) * 3 * (1 - age / 330) : 0));
-      const y = Math.round(meD.y - cy - 22);
-      vctx.save(); vctx.fillStyle = '#26354d'; vctx.strokeStyle = '#ffd489'; vctx.lineWidth = 2;
-      vctx.beginPath(); vctx.arc(x, y, 9, 0, Math.PI * 2); vctx.fill(); vctx.stroke();
-      vctx.font = 'bold 7px sans-serif'; vctx.textAlign = 'center'; vctx.textBaseline = 'middle'; vctx.fillStyle = '#ffffff';
-      vctx.fillText(`${(Math.ceil(remaining / 100) / 10).toFixed(1)}`, x, y); vctx.restore(); return;
-    }
-    if (!G.charge || G.charge.queued) return;
+    if (!meD || !G.charge) return;
     const f = chargeRatio(G.charge, now), full = f >= 1;
     if (full && !G.charge.dinged) { G.charge.dinged = true; if (window.Sfx) Sfx.play('charged'); }
     const jx = full && !reduceMotion.matches ? Math.round(Math.sin(now / 21)) : 0, jy = full && !reduceMotion.matches ? Math.round(Math.cos(now / 29)) : 0;

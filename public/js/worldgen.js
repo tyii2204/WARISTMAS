@@ -83,6 +83,9 @@
   const HQ = { left: -5, right: 5, top: -6, bottom: 2, inL: -4, inR: 4, inT: -4, inB: 1, doorL: -1, doorR: 1 };
   /** 타일 (tx, ty) 가 이 기지 본부 실내인지 */
   function inHQ(base, tx, ty) { return tx >= base.x + HQ.inL && tx <= base.x + HQ.inR && ty >= base.y + HQ.inT && ty <= base.y + HQ.inB; }
+  function feetAtGate(w, x, y, fromY = y) {
+    return w.bases.some(b => x + 5 >= (b.x + HQ.doorL) * TILE && x - 5 < (b.x + HQ.doorR + 1) * TILE && Math.max(y, fromY) >= (b.y + HQ.bottom) * TILE && Math.min(y, fromY) - 3 < (b.y + HQ.bottom) * TILE + 4);
+  }
 
   /**
    * @param seed  숫자
@@ -410,5 +413,5 @@
     }
   }
 
-  return { generate, scenes, winterSize, solidAt, feetBlocked, inWater, TILE, hash, noise, HQ, inHQ };
+  return { generate, scenes, winterSize, solidAt, feetBlocked, feetAtGate, inWater, TILE, hash, noise, HQ, inHQ };
 });

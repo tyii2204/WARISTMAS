@@ -33,14 +33,34 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     // Ensure both browsers with the shared vault are on the same team.
     if (room.players.get(c).team === own) assert.ok(Rooms.switchTeam(accounts[2].user, other).ok);
     if (room.players.get(b).team !== own) assert.ok(Rooms.switchTeam(accounts[1].user, own).ok);
+    assert.equal((await emit(mate, 'room:teamLeader', { team: own, userId: b })).ok, false);
+    assert.equal((await emit(host, 'room:teamLeader', { team: own, userId: c })).ok, false);
+    await host.locator(`[data-team-leader=${own}]`).selectOption(String(a));
+    await host.locator('[data-team-name]').waitFor();
+    await host.locator(`[data-team-leader=${own}]`).selectOption(String(b));
+    assert.equal((await emit(host, 'room:teamName', { name: '잘못된 변경' })).ok, false);
+    await mate.locator('[data-team-name] input').fill('눈바람');
+    await mate.locator('[data-team-name] button').tap();
+    await host.getByText('눈바람 팀', { exact: true }).waitFor();
+    assert.ok(Rooms.switchTeam(accounts[1].user, other).ok);
+    assert.equal(Rooms.fullState(room).teams.find(t => t.id === own).leaderId, null);
+    assert.ok(Rooms.switchTeam(accounts[1].user, own).ok);
+    assert.equal((await emit(mate, 'room:teamName', { name: '잘못된 변경' })).ok, false);
     for (const p of [mate, enemy]) assert.ok((await emit(p, 'room:ready', { ready: true })).ok);
-    room.cfg.room.startCountdownSec = 0; room.cfg.room.teamMinPerTeam = 1; room.cfg.boss.chance = 0; room.cfg.phase.tiebreakSec = 0;
+    room.cfg.room.startCountdownSec = 0; room.cfg.room.teamMinPerTeam = 1; room.cfg.boss.chance = 100; room.cfg.phase.tiebreakSec = 0;
     const started = await emit(host, 'room:start'); assert.ok(started.ok, started.error);
     await host.waitForFunction(() => document.body.dataset.phase === 'gather');
     const qa = { ...accounts[0].user, isAdmin: true };
     const g = room.game, first = Eco.invOf(room, a), second = Eco.invOf(room, b), v = Eco.vaultOf(room, own);
     first.gold = 1427; second.gold = 0; v.gold = 1350;
     assert.ok(Rooms.adminSkipPhase(qa).ok);
+    await host.waitForFunction(() => document.body.dataset.phase === 'prepare' && WGame.G.me);
+    const door = g.world.bases.find(base => base.id === own).door;
+    const threshold = door.y * 16, hostPos = g.pos.get(a);
+    Object.assign(hostPos, { x: door.x * 16 + 8, y: threshold - 13 });
+    await host.keyboard.down('s'); await delay(500); await host.keyboard.up('s');
+    assert.ok(hostPos.y >= threshold - 5 && hostPos.y < threshold, `closed gate: ${hostPos.y} < ${threshold}`);
+    await host.screenshot({ path: '/tmp/opencode/waristmas-gate.png' });
     const vaultTab = p => p.locator('[data-stab=vault]');
     const open = async (p, phase, touch = false) => {
       await p.waitForFunction(ph => document.body.dataset.phase === ph, phase);
@@ -82,11 +102,36 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await host.waitForFunction(x => document.querySelector('#shop-gold').textContent === String(x), amount % cost);
     assert.equal(first.ammo.basic, shots + Math.floor(amount / cost) * 10);
     assert.ok(Rooms.adminSkipPhase(qa).ok);
+    assert.equal(g.bossAt, Infinity);
+    assert.equal(g.boss, null);
     for (const p of [host, mate]) { if (await p.locator('#modal-shop:not(.hidden)').count()) await p.locator('#modal-shop [data-close]').click(); }
+    await host.waitForFunction(() => document.body.dataset.phase === 'battle');
+    await host.keyboard.down('s'); await delay(500); await host.keyboard.up('s');
+    assert.ok(hostPos.y > threshold + 8, `open gate: ${hostPos.y} > ${threshold}`);
+    Object.assign(g.pos.get(b), { x: door.x * 16 + 8, y: threshold - 32 });
     await open(mate, 'battle', true);
     await transfer(mate, 'dep', true).tap();
     await mate.waitForFunction(() => document.querySelector('.vault-pocket strong')?.textContent === '0G');
     await mate.locator('#modal-shop [data-close]').tap();
+    await mate.locator('#big-banner').waitFor({ state: 'hidden' });
+    const aimBox = await mate.locator('#aimstick').boundingBox(), moveBox = await mate.locator('#joystick').boundingBox(), chatBox = await mate.locator('.game-chat').boundingBox();
+    assert.ok(aimBox && moveBox && chatBox && moveBox.y + moveBox.height < chatBox.y);
+    const cdp = await mate.context().newCDPSession(mate);
+    const drag = async (box, dx, dy) => {
+      const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] });
+      await delay(170);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const matePos = g.pos.get(b), beforeMove = matePos.x;
+    await drag(moveBox, 45, 0);
+    assert.ok(matePos.x > beforeMove + 5);
+    const touchAmmo = second.ammo.basic;
+    await drag(aimBox, -44, 0); await drag(aimBox, -44, 0);
+    assert.equal(second.ammo.basic, touchAmmo - 2);
+    assert.deepEqual(await mate.locator('#aimstick').boundingBox(), aimBox);
+    await mate.screenshot({ path: '/tmp/opencode/waristmas-battle-touch.png' });
 
     // Real loot action as the enemy, then simulate a fatal hit at a clear floor tile.
     const l = g.lootable[own], carrier = g.pos.get(c), picker = g.pos.get(b), gold = v.gold;
@@ -96,6 +141,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     carrier.loot.endsAt = 0; Combat.tick(room, 0);
     const stolen = carrier.cargo.taken;
     assert.equal(v.gold, gold - stolen); assert.ok(stolen > 0);
+    await host.locator('#vault-alert').filter({ hasText: '눈바람 팀의 금고가 털렸어요!' }).waitFor();
     const away = [4, 5, 6, 7, 8].map(n => ({ x: l.base.x * 16 + 8, y: (l.base.y + n) * 16 + 10 })).find(({ x, y }) => !World.feetBlocked(g.world, x, y) && !World.inWater(g.world, x, y));
     assert.ok(away);
     Object.assign(carrier, away); Combat.kill(room, c, a, 'basic');
@@ -109,15 +155,26 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     assert.equal(v.gold, gold); assert.equal(picker.cargo, null);
     assert.equal(Eco.statOf(room, b).loot, 0); assert.equal(Eco.statOf(room, c).loot, 0);
 
+    room.cfg.boss.hp = 1;
+    assert.ok(Combat.spawnBoss(room, 'santa').ok);
+    await host.locator('#big-banner').filter({ hasText: '적 눈사람 최대 체력 −20%' }).waitFor();
+    assert.match(await host.locator('#big-banner').textContent(), /승리 팀 금고 2,000G/);
+    const boss = g.boss, beforeHp = g.snowmen[other];
+    g.balls.push({ id: g.ballSeq++, x: boss.x - 3, y: boss.y - 12, dx: 1, dy: 0, sp: 100, v0: 100, power: 1, left: 40, range: 40, owner: a, type: 'basic' });
+    Combat.tick(room, .03);
+    assert.equal(g.boss, null);
+    assert.ok(Math.abs(g.snowmen[other] - (beforeHp - room.cfg.snowman.hp * .2)) < 1);
+
     g.snowmen[other] = g.snowmen[own] - 1;
     assert.ok(Rooms.adminSkipPhase(qa).ok);
     assert.equal(g.phase, 'result');
+    assert.ok(g.roundResult.ranking.some(t => t.name === '눈바람'));
     assert.ok(g.phaseEndsAt - Date.now() >= 9800);
     await host.waitForFunction(() => document.querySelector('#result-wait').textContent.includes('자동 시작'));
     await delay(300); assert.equal(g.round, 1);
     await host.waitForFunction(() => document.body.dataset.phase === 'gather', null, { timeout: 12000 });
     assert.equal(g.round, 2);
     assert.deepEqual(errors, []);
-    console.log('desktop/touch vault, exact/max transfers and buying, simultaneous withdrawal, loot recovery and timed next round verified');
+    console.log('team leadership, prepare gate, touch controls, vault transfers and recovery, named alarm, boss reward and timed next round verified');
   } finally { await browser.close(); }
 })().then(() => process.exit(0), e => { console.error(e); process.exit(1); });

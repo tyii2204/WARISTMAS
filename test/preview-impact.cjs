@@ -29,12 +29,12 @@ const shots = '/tmp/opencode/';
     await desktop.addInitScript(token => localStorage.setItem('waristmas_token', token), admin.token);
     await mobile.addInitScript(token => localStorage.setItem('waristmas_token', token), guest.token);
     const settings = await desktop.newPage(); await settings.goto(base + '/admin');
-    for (const [id, value] of [['impact-waveSize', '140'], ['impact-waveWarp', '9'], ['impact-hitFlash', '17'], ['combat-hitPushPx', '12'], ['combat-throwCooldownPct', '150'], ['combat-chargeSec', '1.4'], ['boss-poise', '20']]) await settings.locator(`#s-${id}`).fill(value);
+    for (const [id, value] of [['impact-waveSize', '140'], ['impact-waveWarp', '9'], ['impact-hitFlash', '17'], ['combat-hitPushPx', '12'], ['combat-chargeSec', '1.4'], ['boss-poise', '20']]) await settings.locator(`#s-${id}`).fill(value);
     await settings.locator('#btn-save').click();
     await settings.getByText('저장했어요. 다음에 만들어지는 방부터 적용됩니다.', { exact: true }).waitFor();
     await settings.reload();
     assert.equal(await settings.locator('#s-impact-waveSize').inputValue(), '140');
-    assert.equal(await settings.locator('#s-combat-throwCooldownPct').inputValue(), '150');
+    assert.equal(await settings.locator('#s-combat-throwCooldownPct').count(), 0);
     await settings.close();
     const a = await desktop.newPage(), b = await mobile.newPage(), errors = [];
     await Promise.all([a, b].map(async p => {
@@ -62,7 +62,6 @@ const shots = '/tmp/opencode/';
     assert.ok((await emit(a, 'admin:skipPhase')).ok); await Promise.all([phase(a, 'battle'), phase(b, 'battle')]);
     const g = room.game, w = g.world, src = g.pos.get(admin.user.id), dst = g.pos.get(guest.user.id);
     assert.equal(room.cfg.combat.hitPushPx, 12);
-    assert.ok(Math.abs(await a.evaluate(() => WGame.G.world.snowballs.find(row => row.id === 'basic').cooldown) - .675) < .001);
     assert.equal(await a.evaluate(() => WGame.G.world.impact.waveWarp), 9);
     const spot = Array.from(w.ground, (_, i) => ({ x: i % w.w * 16 + 8, y: Math.floor(i / w.w) * 16 + 10 }))
       .filter(p => [0, 10, 20, 30, 40, 50, 60].every(n => !World.feetBlocked(w, p.x + n, p.y) && !World.inWater(w, p.x + n, p.y)) && w.bases.every(h => Math.hypot(p.x / 16 - h.x, p.y / 16 - h.y) > 9))
@@ -82,48 +81,31 @@ const shots = '/tmp/opencode/';
       await pos.dispose();
     };
     await a.locator('#big-banner').waitFor({ state: 'hidden' });
-    // Use real mouse events for a press that begins during the authoritative cooldown.
-    src.cdUntil = Date.now() + 4000;
-    await a.waitForFunction(() => WGame.G.bm?.cd > 0);
+    // Pressing starts the charge immediately; canceling a drag off the canvas does not fire.
     const before = Eco.statOf(room, admin.user.id).throws;
-    await aim(85, 'left');
-    assert.equal(await a.evaluate(() => WGame.G.charge), null);
-    src.cdUntil = Date.now() + 80;
-    await a.waitForFunction(() => WGame.G.bm?.cd === 0);
-    assert.equal(Eco.statOf(room, admin.user.id).throws, before);
-    src.cdUntil = Date.now() + 900;
-    await a.waitForFunction(() => WGame.G.bm?.cd > 100 && WGame.G.bm.cd < 900);
     await aim(85, 'left', true);
-    await a.waitForFunction(() => WGame.G.charge?.queued);
-    await a.waitForFunction(() => WGame.G.charge && !WGame.G.charge.queued);
-    assert.equal(Eco.statOf(room, admin.user.id).throws, before);
+    await a.waitForFunction(() => WGame.G.charge);
     await a.locator('#hud-snow').hover(); await a.mouse.up();
     assert.equal(await a.evaluate(() => WGame.G.charge), null);
+    assert.equal(Eco.statOf(room, admin.user.id).throws, before);
 
-    // Real touch input controls throw power without using the touched point as a target.
+    // Real touch input aims from the default stick, then releases immediately.
     const cdp = await mobile.newCDPSession(b);
     const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-    const point = await b.waitForFunction(() => {
-      for (let y = 102; y < innerHeight - 65; y += 12) for (let x = Math.round(innerWidth * .65); x < innerWidth - 66; x += 20) if (document.elementFromPoint(x, y)?.id === 'world') return { x, y };
-    });
-    const { x, y } = await point.jsonValue(); await point.dispose();
+    await b.locator('#big-banner').waitFor({ state: 'hidden' });
+    const stick = await b.locator('#aimstick').boundingBox();
+    const x = Math.round(stick.x + stick.width / 2), y = Math.round(stick.y + stick.height / 2);
+    assert.ok(await b.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('#aimstick') !== null, [x, y]));
     const mobileInv = Eco.invOf(room, guest.user.id);
     const stock = mobileInv.ammo.basic;
-    dst.cdUntil = Date.now() + 3000;
-    await b.waitForFunction(() => WGame.G.bm?.cd > 0);
-    await touch('touchStart', x, y); await touch('touchMove', x, y - 41);
-    assert.equal(await b.evaluate(() => WGame.G.charge?.queued), true);
-    await touch('touchEnd');
-    assert.equal(mobileInv.ammo.basic, stock);
-    dst.cdUntil = Date.now() + 900; await b.waitForFunction(() => WGame.G.bm?.cd > 100 && WGame.G.bm.cd < 900);
-    await touch('touchStart', x, y); await touch('touchMove', x, y - 41);
+    await touch('touchStart', x, y); await touch('touchMove', x + 44, y);
     await b.waitForFunction(() => WGame.G.aimTouch?.left);
-    await b.waitForFunction(() => WGame.G.charge && !WGame.G.charge.queued);
-    assert.equal(mobileInv.ammo.basic, stock, 'holding through cooldown starts charging without firing');
+    await b.waitForFunction(() => WGame.G.charge);
+    assert.equal(mobileInv.ammo.basic, stock, 'holding starts charging without firing');
     const releaseAt = await b.evaluate(() => performance.now());
     await touch('touchEnd'); await b.waitForFunction(stock => WGame.G.bm.ammo.basic === stock - 1, stock);
     const touchShot = await b.evaluate(() => qaShot);
-    assert.ok(touchShot.at - releaseAt < 400 && touchShot.strength < .5);
+    assert.ok(touchShot.at - releaseAt < 400 && touchShot.dx === 1 && !('strength' in touchShot));
 
     const inv = Eco.invOf(room, admin.user.id);
     inv.ammo.stone = 2;
@@ -140,14 +122,13 @@ const shots = '/tmp/opencode/';
     await aim(85, 'left');
     await a.waitForFunction(() => qaSounds.includes('specialHit'));
     const mouseShot = await a.evaluate(() => qaShot);
-    assert.ok(mouseShot.at - mouseReleaseAt < 400 && mouseShot.strength < .1);
+    assert.ok(mouseShot.at - mouseReleaseAt < 400 && !('strength' in mouseShot));
     assert.equal(g.phase, 'battle'); assert.equal(inv.gold, gold);
     assert.equal(await a.evaluate(() => WGame.G.finisher), null);
     assert.ok(await a.evaluate(() => qaSounds.includes('specialThrow') && qaSounds.includes('specialHit')));
     await a.locator('#final-kill-banner').waitFor({ state: 'hidden' });
     Object.assign(dst, dstPos);
     await a.keyboard.press('1'); await a.waitForFunction(() => WGame.G.ballSel === 'basic');
-    await a.waitForFunction(() => WGame.G.bm?.cd === 0 && performance.now() >= WGame.G.cdUntil);
     const previousFlash = await a.evaluate(() => WGame.G.confirmFlash);
     await aim(85, 'left');
     await a.waitForFunction(({ victim, previousFlash }) => window.qaHit?.v === victim && qaHit.b === 'basic' &&
@@ -168,14 +149,13 @@ const shots = '/tmp/opencode/';
     await b.waitForFunction(() => WGame.G.bm?.frozen);
     assert.equal(await b.evaluate(() => WGame.G.waves.length), 0);
     // Final kill must be visible over the battlefield before the normal settlement.
-    src.cdUntil = Math.min(src.cdUntil, Date.now());
-    await a.waitForFunction(() => WGame.G.bm?.cd === 0 && performance.now() >= WGame.G.cdUntil);
-    g.snowmen['p' + guest.user.id] = 1; dst.hp = 2;
+    g.snowmen['p' + guest.user.id] = 1;
+    Object.assign(dst, { x: spot.x + 29, y: spot.y, hp: 2, knock: null });
+    await aim(85, 'left');
     const reducedShot = b.locator('#final-kill-banner').waitFor().then(async () => {
       assert.ok(await b.evaluate(() => WGame.G.projection.z === WGame.G.zoom * WGame.G.dpr && !document.querySelector('#screen-game').classList.contains('finisher-iris')));
       await b.screenshot({ path: shots + 'waristmas13-finisher-mobile.png' });
     });
-    await aim(85, 'left');
     await a.waitForFunction(() => WGame.G.finisher && performance.now() - WGame.G.finisher.at >= 125 && WGame.G.projection.z === WGame.G.zoom * WGame.G.dpr && document.querySelector('#screen-game').classList.contains('finisher-iris'));
     assert.equal(await a.evaluate(() => WGame.G.finisher.color), w.bases.find(base => base.id === 'p' + admin.user.id).color);
     assert.equal(await a.locator('#toast').isVisible(), false);

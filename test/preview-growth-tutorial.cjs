@@ -125,6 +125,7 @@ async function walk(page, player, points, stop = () => false) {
       await delay(650);
     }
     await step(10);
+    await p.screenshot({ path: '/tmp/opencode/waristmas-tutorial-arrow.png' });
     assert.ok(g.keepers.some(k => k.side === 'practice' && k.tier > 0 && k.hp > 0));
     assert.equal(g.snowmen.practice, room.cfg.snowman.hp);
     const l = g.lootable.practice;

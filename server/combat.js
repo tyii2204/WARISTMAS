@@ -49,11 +49,11 @@ function start(room, H) {
   g.boss = null; g.bossUsed = false; g.bossBuff = {};
   const lastSpawn = (g.phaseEndsAt || g.battleStartedAt + room.settings.battleSec * 1000) - 90000;
   const latest = Math.max(0, lastSpawn - g.battleStartedAt - 1000);
-  g.bossAt = Math.random() * 100 < (room.cfg.boss?.chance || 0) ? g.battleStartedAt + latest * (.25 + Math.random() * .75) : Infinity;
+  g.bossAt = !room.tutorial && g.round > 1 && Math.random() * 100 < (room.cfg.boss?.chance || 0) ? g.battleStartedAt + latest * (.25 + Math.random() * .75) : Infinity;
   for (const [uid, s] of g.pos) {
     const inv = Eco.invOf(room, uid);
     if (g.round === 1) inv.ammo.basic = Math.max(inv.ammo.basic || 0, 30);
-    Object.assign(s, { hp: maxHp(room, uid), dead: false, respawnAt: 0, stunUntil: 0, slowUntil: 0, slowPct: 0, burn: null, invulnUntil: 0, cdUntil: 0, ult: 0, kills: 0, deaths: 0 });
+    Object.assign(s, { hp: maxHp(room, uid), dead: false, respawnAt: 0, stunUntil: 0, slowUntil: 0, slowPct: 0, burn: null, invulnUntil: 0, ult: 0, kills: 0, deaths: 0 });
     s.dig = null; s.throwCharge = null; s.loot = null; s.vaultTraps = new Set();
   }
   g.combatH = H;  // game.js 의 도우미 (막힘 판정, 부활 위치, 진영 ID)
@@ -96,21 +96,18 @@ function dirOf(p) {
 function face(s, d) { s.dir = Math.abs(d.dx) > Math.abs(d.dy) ? (d.dx < 0 ? 2 : 3) : (d.dy < 0 ? 1 : 0); }
 
 const Motion = require('../public/js/motion');
-function throwCooldown(room, row) {
-  return Math.max(.1, (Number(row.cooldown) || .5) * (Number(room.cfg.combat.throwCooldownPct) || 100) / 100);
-}
+const BOSS_MELT = 20;
 function chargeStart(room, uid, p) {
   const e = canAct(room, uid); if (e) return { ok: false, error: e };
   if (!Number.isSafeInteger(p.id) || p.id < 1) return { ok: false };
   const s = room.game.pos.get(uid);
-  s.throwCharge = { id: p.id, at: Math.max(now(), s.cdUntil || 0) };
+  s.throwCharge = { id: p.id, at: now() };
   return { ok: true };
 }
 function throwBall(room, uid, p) {
   const e = canAct(room, uid); if (e) return { ok: false, error: e };
   const g = room.game, s = g.pos.get(uid), t = now();
   const d = dirOf(p); if (!d) return { ok: false, error: '방향이 없어요' };
-  if (t < s.cdUntil) return { ok: false, cd: true };
   const row = ballRow(room, String(p.ball || 'basic')) || balls(room)[0];
   if (!row) return { ok: false, error: '눈덩이 표가 비어 있어요' };
   const inv = Eco.invOf(room, uid);
@@ -119,21 +116,16 @@ function throwBall(room, uid, p) {
     if (n <= 0) return { ok: false, empty: row.id };
     inv.ammo[row.id] = n - 1;
   }
-  const cooldown = throwCooldown(room, row);
-  s.cdUntil = t + cooldown * 1000;
   s.dig = null; face(s, d);
   const c = room.cfg.combat, reach = 1 + Eco.bonus(room.cfg, inv, 'throw') / 200;
   const maxR = (Number(c.throwRangePx) || 220) * reach, minR = Math.min(maxR, Number(c.throwMinRangePx) || 48);
   const baseSpeed = Math.max(30, (Number(row.speed) || 260) * Math.max(0.2, (Number(c.ballSpeedPct) || 100) / 100)) * reach;
-  const force = p.strength ?? (Number(p.dist) > 0 ? (Number(p.dist) - minR) / (maxR - minR || 1) : 1);
-  const strength = Math.max(0, Math.min(1, Number.isFinite(Number(force)) ? Number(force) : 1));
   const chargeMs = c.chargeSec * 1000;
   const startedAt = s.throwCharge && s.throwCharge.id === p.chargeId ? s.throwCharge.at : t;
   const charged = chargeMs > 0 ? Math.max(0, Math.min(1, (t - startedAt) / chargeMs)) : 1;
   s.throwCharge = null;
   const power = throwPower(room, uid, inv) * (.6 + charged * .4);
-  const { range } = Motion.throwProfile(Math.min(strength, charged), minR, maxR, baseSpeed);
-  const { v0 } = Motion.throwProfile(charged, minR, maxR, baseSpeed);
+  const { range, v0 } = Motion.throwProfile(charged, minR, maxR, baseSpeed);
   g.balls.push({
     id: g.ballSeq++, x: s.x, y: s.y - 9, dx: d.dx, dy: d.dy, ox: s.x, oy: s.y,
     sp: v0, v0, range, left: range,
@@ -141,7 +133,7 @@ function throwBall(room, uid, p) {
   });
   Eco.addStat(room, uid, 'throws');
   fx(room, { k: 'launch', x: Math.round(s.x), y: Math.round(s.y - 9), by: uid, b: row.id, ...d });
-  return { ok: true, ammo: inv.ammo ? inv.ammo[row.id] : null, cd: cooldown };
+  return { ok: true, ammo: inv.ammo[row.id] };
 }
 
 function ultimate(room, uid, p) {
@@ -149,7 +141,7 @@ function ultimate(room, uid, p) {
   const g = room.game, s = g.pos.get(uid), c = room.cfg.combat;
   if (s.ult < c.ultChargeNeeded) return { ok: false, error: '궁극기 게이지가 아직 덜 찼어요' };
   const d = dirOf(p); if (!d) return { ok: false, error: '방향이 없어요' };
-  const dist = Number.isFinite(p.strength) ? Math.max(16, c.ultRangePx * (.2 + .8 * Math.max(0, Math.min(1, p.strength)))) : Math.max(16, Math.min(c.ultRangePx, Number(p.dist) || c.ultRangePx));
+  const dist = c.ultRangePx;
   s.ult = 0; s.dig = null; face(s, d);
   const inv = Eco.invOf(room, uid);
   g.balls.push({ id: g.ballSeq++, x: s.x, y: s.y - 9, dx: d.dx, dy: d.dy, ox: s.x, oy: s.y, sp: c.ultSpeed, left: dist, owner: uid, type: 'ult', power: throwPower(room, uid, inv), ult: true });
@@ -639,7 +631,7 @@ function spawnBoss(room, kind) {
   const hp = c.hp * Math.max(1, g.pos.size);
   g.bossUsed = true; g.boss = { type, ...spot, hp, max: hp, dir: 1, nextAt: now() + 850, aim: null, phase: 1, moving: false };
   g.bossMove = { home: spot, dodge: null, dodgeReady: 0, poise: c.poise, poiseAt: 0, staggerUntil: 0 };
-  fx(room, { k: 'boss', type });
+  fx(room, { k: 'boss', type, melt: BOSS_MELT, gold: c.gold, heal: type === 'santa' ? c.heal : 0, buff: type === 'santa' ? c.buff : 0 });
   return { ok: true };
 }
 
@@ -656,7 +648,7 @@ function moveBoss(room, t, dt) {
   if (t < m.staggerUntil || b.aim) return;
   if (m.dodge && t >= m.dodge.until) m.dodge = null;
   if (!m.dodge && t >= m.dodgeReady) {
-    let threat, soon = .4;
+    let threat, soon = .24;
     for (const p of g.balls) {
       if (p.bossShot) continue;
       const x = b.x - p.x, y = b.y - 12 - p.y, ahead = x * p.dx + y * p.dy, eta = ahead / p.sp;
@@ -665,9 +657,9 @@ function moveBoss(room, t, dt) {
       const escape = [side, -side].map(k => ({ dx: -p.dy * k, dy: p.dx * k })).find(d => [12, 24].every(n => clear(b.x + d.dx * n, b.y + d.dy * n)));
       if (escape) { threat = escape; soon = eta; }
     }
-    if (threat) { m.dodge = { ...threat, until: t + 275 }; m.dodgeReady = t + (b.phase === 2 ? 950 : 1450); }
+    if (threat) { m.dodge = { ...threat, until: t + 240 }; m.dodgeReady = t + (b.phase === 2 ? 3500 : 5500); }
   }
-  let x = m.home.x + Math.cos(t / 1600) * 50, y = m.home.y + Math.sin(t / 1600) * 36;
+  let x = m.home.x + Math.cos(t / 3200) * 36, y = m.home.y + Math.sin(t / 3200) * 26;
   let best = c.attackRange * 1.55;
   for (const [uid, p] of g.pos) {
     if (p.dead || !room.players.get(uid)?.connected || elimOf(room, uid)) continue;
@@ -675,12 +667,13 @@ function moveBoss(room, t, dt) {
     if (d < 1 || d >= best || Math.hypot(p.x - m.home.x, p.y - m.home.y) > c.attackRange * 1.65) continue;
     best = d;
     const dx = (p.x - b.x) / d, dy = (p.y - b.y) / d;
-    const radial = Math.max(-.7, Math.min(.85, (d - 92) / 65)), side = Math.floor(t / 2700) % 2 ? 1 : -1;
-    x = b.x + dx * radial * 70 - dy * side * 38; y = b.y + dy * radial * 70 + dx * side * 38;
+    const radial = Math.max(0, Math.min(45, d - 85));
+    x = b.x + dx * radial; y = b.y + dy * radial;
   }
   const angle = m.dodge ? Math.atan2(m.dodge.dy, m.dodge.dx) : Math.atan2(y - b.y, x - b.x);
-  const speed = m.dodge ? 138 : c.moveSpeed * (b.aim ? .68 : 1) * (b.phase === 2 ? 1.18 : 1);
+  const speed = m.dodge ? 68 : c.moveSpeed * .65 * (b.phase === 2 ? 1.1 : 1);
   b.moving = false;
+  if (!m.dodge && Math.hypot(x - b.x, y - b.y) < 2) return;
   for (const turn of m.dodge ? [0] : [0, .7, -.7, 1.5, -1.5, Math.PI]) {
     const dx = Math.cos(angle + turn) * speed * dt, dy = Math.sin(angle + turn) * speed * dt;
     if (!clear(b.x + dx, b.y + dy)) continue;
@@ -791,13 +784,11 @@ function hitBoss(room, b) {
     Eco.addStat(room, b.owner, 'reward', c.gold);
     g.snowmen[side] = Math.min(snowMax(room), g.snowmen[side] + snowMax(room) * c.heal / 100);
     g.bossBuff[side] = 1 + c.buff / 100;
-  } else {
-    Eco.payShare(room, us, c.gold, 'reward', b.owner);
-    for (const id of Object.keys(g.snowmen)) if (id !== side && !g.elim[id]) {
-      const before = g.snowmen[id];
-      g.snowmen[id] = Math.max(0, before - snowMax(room) * c.melt / 100); g.lastHit[id] = side;
-      if (g.snowmen[id] < before) fx(room, { k: 'smDamage', side: id, damage: +(before - g.snowmen[id]).toFixed(1) });
-    }
+  } else Eco.payShare(room, us, c.gold, 'reward', b.owner);
+  for (const id of Object.keys(g.snowmen)) if (id !== side && !g.elim[id]) {
+    const before = g.snowmen[id];
+    g.snowmen[id] = Math.max(0, before - snowMax(room) * BOSS_MELT / 100);
+    if (g.snowmen[id] < before) { g.lastHit[id] = side; fx(room, { k: 'smDamage', side: id, damage: +(before - g.snowmen[id]).toFixed(1) }); }
   }
   us.forEach(u => g.combatH.sendMe?.(u));
   fx(room, { k: 'bossDown', x: boss.x, y: boss.y, boss: boss.type, by: b.owner, gold: c.gold, b: boss.type });
@@ -912,7 +903,7 @@ function snapExtra(room, viewerId) {
   const s = g.pos.get(viewerId);
   if (s && g.phase === 'battle') {
     const inv = g.inv.get(viewerId);
-    out.me = { hp: Math.round(s.hp), hpRatio: s.hp / maxHp(room, viewerId), max: maxHp(room, viewerId), ult: Math.floor(s.ult), ultMax: room.cfg.combat.ultChargeNeeded, dead: !!s.dead, frozen: !s.dead && t < s.freezeUntil, respawnIn: s.dead && isFinite(s.respawnAt) ? Math.max(0, s.respawnAt - t) : null, elim: elimOf(room, viewerId), cd: Math.max(0, s.cdUntil - t), slow: speedMult(s, t), ammo: inv ? inv.ammo : {}, k: s.kills, d: s.deaths, cargo: s.cargo?.amount || 0,
+    out.me = { hp: Math.round(s.hp), hpRatio: s.hp / maxHp(room, viewerId), max: maxHp(room, viewerId), ult: Math.floor(s.ult), ultMax: room.cfg.combat.ultChargeNeeded, dead: !!s.dead, frozen: !s.dead && t < s.freezeUntil, respawnIn: s.dead && isFinite(s.respawnAt) ? Math.max(0, s.respawnAt - t) : null, elim: elimOf(room, viewerId), slow: speedMult(s, t), ammo: inv ? inv.ammo : {}, k: s.kills, d: s.deaths, cargo: s.cargo?.amount || 0,
       loot: s.loot ? { endsAt: s.loot.endsAt, sec: s.loot.sec, side: s.loot.side } : null };
   }
   return out;
@@ -1017,5 +1008,5 @@ function finalStandings(room) {
   return { sides, players, rounds: g.round, mvp: mvp ? mvp.uid : null, roundMvps: g.mvps || [] };
 }
 
-module.exports = { maxHp, start, stop, tick, throwBall, chargeStart, throwCooldown, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill, advanceKnock,
+module.exports = { maxHp, start, stop, tick, throwBall, chargeStart, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill, advanceKnock,
   lootStart, lootCancel, tiedTop, finalStandings, playerRows, spawnBoss, practiceDummy, returnCargo, syncKeepers, keeperView, hireKeeper };
