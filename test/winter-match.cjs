@@ -7,11 +7,11 @@ const Combat = require('../server/combat');
 const World = require('../public/js/worldgen');
 const Scoring = require('../server/scoring');
 
-function setup(phase = 'gather') {
+function setup(phase = 'gather', ids = [1, 2]) {
   const cfg = Object.fromEntries(Object.entries(definitions.settings).map(([k, s]) => [k, Object.fromEntries(Object.entries(s.items).map(([id, r]) => [id, r.value]))]));
   cfg.tables = structuredClone(Object.fromEntries(Object.entries(definitions.tables).map(([k, s]) => [k, s.rows])));
   cfg.snowman.meltTotalPct = 0; cfg.boss.chance = 0;
-  const players = new Map([1, 2].map(id => [id, { userId: id, username: `플레이어${id}`, connected: true }]));
+  const players = new Map(ids.map(id => [id, { userId: id, username: `플레이어${id}`, connected: true }]));
   const room = { cfg, players, settings: { mode: 'solo', battleSec: 150 }, timers: {}, id: 'test', game: { round: 1, phase } };
   Game.create(room, null, [], []); Game.stop(room); Game.onPhase(room, phase);
   return room;
@@ -71,8 +71,9 @@ test('both bosses hide poise, cancel a windup on stagger and resume afterwards',
   }
 });
 
-test('final kill is sent once, only on a decisive enemy takedown', () => {
-  const r = setup('battle'), g = r.game, v = g.pos.get(2);
+test('final kill is sent once per actual enemy elimination, including before round end', () => {
+  const r = setup('battle', [1, 2, 3]), g = r.game, v = g.pos.get(2);
+  g.world.bases[0].color = '#c32445';
   r.cfg.snowman.deathMeltPct = 10;
   v.hp = 1; Combat.damage(r, 2, 4, 1, 'basic', { dx: 1, dy: 0 });
   assert.equal(g.fx.some(f => f.k === 'finalkill'), false);
@@ -80,8 +81,13 @@ test('final kill is sent once, only on a decisive enemy takedown', () => {
   Combat.damage(r, 2, 4, 1, 'basic', { dx: 1, dy: 0 });
   assert.equal(g.fx.filter(f => f.k === 'finalkill').length, 1);
   assert.equal(g.fx.find(f => f.k === 'finalkill').v, 2);
+  assert.equal(g.fx.find(f => f.k === 'finalkill').color, '#c32445');
+  assert.equal(g.ending, false);
   Combat.tick(r, 0);
   assert.equal(g.fx.filter(f => f.k === 'finalkill').length, 1);
+  g.pos.get(3).hp = 1; g.snowmen.p3 = 1;
+  Combat.damage(r, 3, 4, 1, 'basic', { dx: 1, dy: 0 });
+  assert.deepEqual(g.fx.filter(f => f.k === 'finalkill').map(f => f.v), [2, 3]);
 });
 
 test('vault keeper uses configured throw speed, damage and delay', () => {
@@ -235,6 +241,18 @@ test('basic ammo depletes and respawn keeps zero', () => {
   assert.equal(Combat.throwBall(r, 1, { dx: 1 }).empty, 'basic');
   Combat.kill(r, 1, 2, 'basic'); g.pos.get(1).respawnAt = 0; Game.tick(r);
   assert.equal(inv.ammo.basic, 0);
+});
+
+test('effective cooldown is per shot and an early release has a shorter range', () => {
+  const r = setup('battle'), g = r.game, s = g.pos.get(1), inv = Eco.invOf(r, 1);
+  r.cfg.combat.throwCooldownPct = 200;
+  r.cfg.tables.snowballs.find(row => row.id === 'basic').cooldown = .65;
+  inv.ammo.basic = 10; inv.ammo.stone = 10;
+  assert.equal(Combat.throwBall(r, 1, { dx: 1, strength: .1 }).cd, 1.3);
+  assert.equal(Combat.throwBall(r, 1, { dx: 1, ball: 'stone', strength: 1 }).cd, true);
+  s.cdUntil = 0;
+  assert.equal(Combat.throwBall(r, 1, { dx: 1, strength: 1 }).cd, 1.3);
+  assert.ok(g.balls[0].range < g.balls[1].range && g.balls[0].sp < g.balls[1].sp);
 });
 
 test('security stuns, notifies only the owner, and loot needs delivery', () => {
