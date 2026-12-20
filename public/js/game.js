@@ -498,6 +498,7 @@
     const st = G.getState(); if (!active() || st.role !== 'player') return null;
     const phase = st.room.game && st.room.game.phase;
     const step = tutorialStep();
+    if (phase === 'battle' && G.bm?.dead) return !step && !G.bm.elim ? { kind: 'shop', label: '보급 상점' } : null;
     if (G.dig) return { kind: 'digging', label: '파는 중…' };
     if (phase === 'battle' && G.bm && G.bm.loot) return { kind: 'looting', label: '터는 중…' };
     if (phase === 'battle' && !st.room.game.tiebreak && (!step || step === 'loot')) { const l = nearestLoot(); if (l) return { kind: 'loot', label: '금고 털기', loot: l }; }

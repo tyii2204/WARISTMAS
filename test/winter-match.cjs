@@ -406,6 +406,7 @@ test('security stuns, notifies only the owner, and loot needs delivery', () => {
   assert.equal(s.cargo.amount, 500); assert.equal(Eco.invOf(r, 1).gold, 0);
   assert.equal(Scoring.sides(r).find(t => t.id === 'p1').score, 0);
   assert.equal(Scoring.sides(r).find(t => t.id === 'p2').vaultStatus, 'carried');
+  Combat.lootCancel(r, 1, '');
   Combat.returnCargo(r, s); assert.equal(v.gold, 1000);
   assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
   assert.ok(Combat.lootTake(r, 1, { amount: 500 }).ok);
@@ -423,11 +424,11 @@ test('vault alarm is shared without money, and the siren still honors security l
     assert.equal(Combat.snapExtra(r, 1).me.loot.balance, undefined);
     assert.ok(Combat.lootTake(r, 1, { amount: 100 }).ok);
     const coins = id => Combat.snapExtra(r, id).lt.find(([side]) => side === 'p2')[5];
-    assert.equal(coins(1), 1, 'open gold shows the taken amount, not the balance');
+    assert.equal(coins(1), 0, 'open door art does not show the money');
     assert.deepEqual(Combat.snapExtra(r, 2).alarms, [{ side: 'p2', notice: true, light: false, siren: false }], 'notice is immediate, siren and lights are delayed');
     g.alarms.p2.at = Date.now() - 1;
     Object.assign(g.pos.get(2), { x: 20, y: 20 });
-    assert.equal(coins(2), -1, 'do not reveal the stash outside headquarters');
+    assert.equal(coins(2), null, 'do not reveal the stash outside headquarters');
     const publicAlarm = [{ side: 'p2', notice: true, light: true, siren: level >= 4 }];
     assert.deepEqual(Combat.snapExtra(r, 2).alarms, publicAlarm);
     assert.deepEqual(Combat.snapExtra(r, 1).alarms, publicAlarm);
@@ -444,7 +445,11 @@ test('vault alarm is shared without money, and the siren still honors security l
 test('raid checks live funds, reserved gold, distance, expiry, and fractional denominations', () => {
   const r = setup('battle'), g = r.game, s = g.pos.get(1), v = Eco.vaultOf(r, 'p2'), l = g.lootable.p2;
   Object.assign(s, { x: l.x, y: l.y + 11 });
-  assert.match(Combat.lootStart(r, 1).error, /골드/);
+  assert.ok(Combat.lootStart(r, 1).ok);
+  assert.equal(Combat.snapExtra(r, 1).me.loot.limit, undefined);
+  s.loot.endsAt = 0; Combat.tick(r, 0);
+  assert.equal(Combat.snapExtra(r, 1).me.loot.limit, 0);
+  Combat.lootCancel(r, 1, '');
   v.gold = 375;
   assert.ok(Combat.lootStart(r, 1).ok);
   assert.equal(Combat.lootTake(r, 1, { amount: 100 }).ok, false);
@@ -464,6 +469,35 @@ test('raid checks live funds, reserved gold, distance, expiry, and fractional de
   assert.ok(Combat.lootTake(r, 1, { amount: 65 }).ok);
   assert.equal(v.gold, 310); assert.equal(v.pending, 310);
   assert.equal(Combat.lootTake(r, 1, { amount: 65 }).ok, false);
+});
+
+test('raid transfers one bundle at a time and hides the balance and upgrades from other players', () => {
+  const r = setup('battle'), g = r.game, s = g.pos.get(1), l = g.lootable.p2, v = Eco.vaultOf(r, 'p2');
+  r.cfg.score.vaultGold = 1; r.cfg.vault.showBalance = 1;
+  v.gold = 2430; v.growth = { interest: 6, security: 3 };
+  const rivalRow = id => Game.snapshotFor(r, id, false).scores.find(row => row[0] === 'p2');
+  assert.deepEqual(rivalRow(1).slice(1, 3), [0, null]);
+  assert.deepEqual(rivalRow(2).slice(1, 3), [2430, 2430]);
+  assert.equal(Game.snapshotFor(r, 1, false).vaultLooks.p2, undefined);
+  Object.assign(s, { x: l.x, y: l.y + 11 });
+  assert.ok(Combat.lootStart(r, 1).ok);
+  assert.equal(Combat.snapExtra(r, 1).me.loot.interest, undefined);
+  s.loot.endsAt = 0; Combat.tick(r, 0);
+  assert.equal(Combat.snapExtra(r, 1).me.loot.interest, 6);
+  assert.equal(Combat.lootTake(r, 1, { amount: 200 }).ok, false);
+  assert.equal(Combat.lootTake(r, 1, { amount: 1000 }).loot.limit, 215);
+  assert.equal(v.gold, 1430);
+  assert.equal(Combat.lootTake(r, 1, { amount: 100 }).loot.limit, 115);
+  assert.equal(Combat.lootTake(r, 1, { amount: 100 }).loot.limit, 15);
+  assert.equal(Combat.lootTake(r, 1, { amount: 100 }).ok, false);
+  assert.equal(Combat.lootTake(r, 1, { amount: 15 }).loot.limit, 0);
+  assert.equal(l.outstanding, 1); assert.equal(v.gold, 1215);
+  assert.equal(Combat.snapExtra(r, 2).me.loot, null);
+  assert.equal(Combat.snapExtra(r, 1).me.loot.taken, 1215);
+  Combat.lootCancel(r, 1, '');
+  assert.equal(s.cargo.amount, 1215);
+  Combat.returnCargo(r, s);
+  assert.equal(v.gold, 2430); assert.equal(l.outstanding, 0);
 });
 
 test('maximum character upgrade rejects stale quotes and never applies to shovels or vaults', () => {
@@ -611,6 +645,11 @@ test('battle shop: withdraw and buy exactly ten in own HQ, nothing else', () => 
   assert.ok(act('ammo', { id: 'basic', ten: true }).ok);
   assert.equal(inv.ammo.basic, n + 10); assert.equal(inv.gold, 0);
   a.downUntil = Date.now() + 1000; assert.equal(act('shopCheck').ok, false);
+  a.dead = true; enter(enemy); inv.gold = price;
+  assert.ok(act('shopCheck').ok);
+  assert.ok(act('ammo', { id: 'basic', ten: true }).ok);
+  assert.equal(act('ammo', { id: 'basic', fromVault: true, ten: true }).ok, false);
+  assert.equal(act('withdraw', { all: true }).ok, false);
 });
 
 test('trap +10 is atomic; running exhausts stamina until sprint is released', () => {

@@ -280,6 +280,11 @@ function shopOpen(room, uid, action = 'shopCheck') {
     if (!['shopCheck', 'ammo', 'deposit', 'withdraw', 'hireKeeper'].includes(action)) return '전투 중에는 눈덩이 구매, 금고 입출금, 경호원 고용만 할 수 있어요';
     const s = room.game.pos.get(uid);
     const t = Date.now();
+    if (s?.dead && !Combat.elimOf(room, uid) && !room.tutorial) {
+      if (action === 'shopCheck') return null;
+      if (action === 'ammo') return null; // Pocket purchases are available while waiting to respawn.
+      return '금고와 경호원은 부활한 뒤 우리 본부에서 이용해 주세요';
+    }
     if (!s || Combat.frozen(s, t) || t < s.downUntil || t < s.stuckUntil || Combat.elimOf(room, uid)) return '지금은 상점을 이용할 수 없어요';
     if (!insideHQ(room, uid)) return '전투 중에는 우리 본부 안에서만 상점을 열 수 있어요';
     return null;
@@ -492,6 +497,7 @@ function action(room, uid, name, payload) {
   if (name === 'hireKeeper' && !insideHQ(room, uid)) return { ok: false, error: '본부 안에서 고용해 주세요' };
   if (name === 'sell' && !insideHQ(room, uid)) return { ok: false, error: '물건은 본부 안에 들어가야 팔 수 있어요' };
   const fromVault = payload?.fromVault === true && ['upgrade', 'ammo', 'buyTrap'].includes(name);
+  if (fromVault && g.phase === 'battle' && g.pos.get(uid)?.dead) return { ok: false, error: '금고는 부활한 뒤 우리 본부에서 이용해 주세요' };
   if (fromVault && payload?.all === true) return { ok: false, error: '최대 구매에는 내 지갑의 골드만 써요' };
   if (fromVault && !insideHQ(room, uid)) return { ok: false, error: '본부 안에서 금고 골드를 쓸 수 있어요' };
   const inv = Eco.invOf(room, uid), free = !fromVault && payload?.all !== true && g.unlimited?.has(uid) && ['upgrade', 'ammo', 'buyTrap'].includes(name), gold = inv.gold;
@@ -699,14 +705,15 @@ function snapshotFor(room, viewerId, spectator) {
   const snap = { t, p: list, sm: g.snowmen };
   if (!g.scoreFrame || t - g.scoreFrame.at >= 350 || g.scoreFrame.phase !== g.phase) {
     const frozen = ['result', 'final'].includes(g.phase) && g.results?.at(-1)?.ranking;
-    g.scoreFrame = { at: t, phase: g.phase, rows: (frozen || Scoring.sides(room)).map(r => [r.id, r.score, room.cfg.vault.showBalance ? r.balance : null, g.points?.[r.id] ?? 0]) };
+    g.scoreFrame = { at: t, phase: g.phase, rows: (frozen || Scoring.sides(room)).map(r => [r.id, r.score, room.cfg.vault.showBalance ? r.balance : null, g.points?.[r.id] ?? 0, Math.max(0, Scoring.totalOf({ ...r.breakdown, vault: 0 }))]) };
   }
-  snap.scores = g.scoreFrame.rows.map(row => row[0] === mySide ? row : [row[0], row[1], null, row[3]]);
+  snap.scores = g.scoreFrame.rows.map(([id, score, balance, points, visibleScore]) => [id, id === mySide ? score : visibleScore, id === mySide ? balance : null, points]);
   const me = g.pos.get(viewerId);
   if (g.drops?.length) snap.dr = g.drops.filter(d => spectator || !me || Math.hypot(d.x - me.x, d.y - me.y) < 420).map(d => [d.id, d.x, d.y, d.items.length, !!d.gold,
     d.icons ||= [...new Map(d.items.map(e => [`${e.id}:${e.grade || ''}`, [e.id, e.grade]])).values()].slice(0, 4), d.recovery?.side || null]);
   snap.keepers = (g.keepers || []).map(({ x, y, dir, side, tier, hp, throwUntil }) => ({ x, y, dir, side, tier, hp, throwing: t < throwUntil, max: 45 + 30 * tier }));
-  snap.vaultLooks = Object.fromEntries(Object.entries(g.vaults).map(([side, v]) => [side, [Eco.level(v, 'interest'), Eco.level(v, 'security')]]));
+  const ownVault = g.vaults[mySide];
+  snap.vaultLooks = ownVault ? { [mySide]: [Eco.level(ownVault, 'interest'), Eco.level(ownVault, 'security')] } : {};
   if (me) { const max = Combat.maxHp(room, viewerId); snap.my = { st: Math.round(me.st), hp: Math.round(me.hp ?? max), max, mul: +(me.mul || 1).toFixed(3), cd: Math.max(0, (me.tackleCd || 0) - t), run: !!me.running, wet: WorldGen.inWater(w, me.x, me.y), waterIceMs: Math.max(0, (me.waterFreezeUntil || 0) - t) }; }
   // 덫: 우리 팀 것은 또렷하게, 상대 팀 것은 아주 희미하게 보이도록 표시만 다르게 보냄
   if ((g.phase === 'gather' || g.phase === 'battle') && g.traps.length && (mySide != null || spectator)) snap.tr = g.traps.map(x => [x.id, x.x, x.y, x.type, (x.side === mySide || spectator) ? 1 : 0]);

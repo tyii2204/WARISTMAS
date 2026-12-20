@@ -56,9 +56,10 @@
       $('#confirm-no').onclick = () => { closeModal('modal-confirm'); res(false); };
     });
   }
-  const emit = (ev, data) => new Promise(res => {
+  const emit = (ev, data, timeout) => new Promise(res => {
     if (!state.socket || !state.socket.connected) return res({ ok: false, error: '서버에 연결되지 않았습니다' });
-    state.socket.emit(ev, data || {}, res);
+    if (timeout) state.socket.timeout(timeout).emit(ev, data || {}, (err, result) => res(err ? { ok: false, error: '응답을 받지 못했어요. 표시된 잔액을 확인해 주세요.' } : result));
+    else state.socket.emit(ev, data || {}, res);
   });
   const hatColor = (id) => (state.hats.find(h => h.id === id) || state.teams.find(t => t.id === id) || { color: '#ccc' }).color;
   const teamInfo = (id) => state.room?.teams?.find(t => t.id === id) || state.teams.find(t => t.id === id) || { name: '-', color: '#ccc' };
@@ -1084,8 +1085,12 @@
 
   let shopTab = 'sell';
   const trainingTab = { sell: 'sell', buy: 'ammo', upgrade: 'upgrade', deposit: 'vault', interest: 'vault' };
-  let shopOpener;
+  let shopOpener, bodyShopDead = false;
   const battleShop = () => state.room?.game?.phase === 'battle';
+  const canOpenBattleShop = () => {
+    const { bm, meStun, meDown } = WGame.G;
+    return state.role === 'player' && !state.room?.game?.tutorial && bm && !bm.elim && (bm.dead || WGame.insideHQ() && !meStun && !meDown);
+  };
   function closeShop() {
     clearVaultDrag?.();
     clearVaultSelection();
@@ -1123,7 +1128,7 @@
   }
   $$('#shop-tabs .tab').forEach(t => t.addEventListener('click', () => { clearVaultDrag?.(); shopTab = t.dataset.stab; renderShop({ resetScroll: true }); }));
   async function act(name, payload) {
-    const r = await emit('game:act', { name, ...(payload || {}) });
+    const r = await emit('game:act', { name, ...(payload || {}) }, ['deposit', 'withdraw'].includes(name) ? 5000 : undefined);
     if (!r.ok) { toast(r.error, true); Sfx.play('cancel'); } else if (r.msg) toast(r.msg);
     if (r.ok && !['sell', 'deposit', 'withdraw', 'flipCash'].includes(name)) Sfx.play(({ upgrade: 'upgrade', ammo: 'buy', shovel: 'upgrade', buyTrap: 'buy' })[name] || 'click');
     return r;
@@ -1133,32 +1138,37 @@
   const wallet = me => me.unlimited ? 1e9 : me.gold;
   const moneyButtons = (amount, id, label) => `<div class="money-picker"><div class="money-buttons">${[10, 100, 500, 0].map(n => `<button type="button" class="btn btn-glass" aria-pressed="false" data-add-money="${n}">${n ? `+${n.toLocaleString()}G` : '초기화'}</button>`).join('')}</div><div class="money-selected">${label} <output id="${id}" aria-live="polite">${amount.toLocaleString()}G</output></div></div>`;
   const vaultFunds = me => Math.max(0, me.vault.gold - me.vault.pending);
-  const vaultBuy = (attrs, cost, me) => `<button type="button" class="btn btn-glass" ${attrs} data-from-vault ${vaultFunds(me) < cost || !WGame.insideHQ() ? 'disabled' : ''}>금고에서 꺼내 사기 · ${Number(cost).toLocaleString()}G</button>`;
+  const vaultBuy = (attrs, cost, me) => `<button type="button" class="btn btn-glass" ${attrs} data-from-vault ${vaultFunds(me) < cost || !WGame.insideHQ() || WGame.G.bm?.dead ? 'disabled' : ''}>금고에서 꺼내 사기 · ${Number(cost).toLocaleString()}G</button>`;
   const vaultKinds = [
-    { value: 100, name: '돈', icon: '<path fill="#203a32" d="M0 7h15v7H0z"/><path fill="#77977a" d="M0 7h16v5H0z"/><path fill="#bbc9a0" d="M2 4h14v6H2z"/><path fill="#576f59" d="M3 5h11v4H3zM1 11h14v1H1z"/><path fill="#a9c298" d="M4 6h8v2H4z"/><path fill="#eee0b3" d="M6 4h4v9H6z"/><path fill="#af976a" d="M6 10h4v1H6zm0 2h4v1H6z"/>' },
-    { value: 500, name: '금괴', icon: '<path fill="#66391f" d="M3 4h10l3 9H0z"/><path fill="#e78f24" d="M3 4h10l2 7H1z"/><path fill="#ffdf68" d="M4 4h8l1 4H3z"/><path fill="#fff6ae" d="M5 4h5v1H5z"/>' },
-    { value: 1000, name: '다이아', icon: '<path fill="#19527b" d="M4 2h8l4 4-8 9-8-9z"/><path fill="#71d9fa" d="M4 3h8l3 3-7 8-7-8z"/><path fill="#d3faff" d="m1 6 3-3h8l3 3H1z"/><path fill="#38accf" d="m4 6 4 8-7-8zm8 0h3l-7 8z"/><path fill="#fff" d="M6 3h2v2H6z"/>' }
+    { value: 100, name: '돈', icon: '<path fill="#14352e" d="m1 12 9-8 13 5v7l-9 7-13-5z"/><path fill="#729878" d="m1 12 13 5v5L1 17z"/><path fill="#4e775e" d="m14 17 9-8v6l-9 7z"/><path fill="#b7d3a1" d="m1 12 9-8 13 5-9 8z"/><path fill="#57816b" d="m5 12 6-5 8 3-6 5z"/><path fill="#f2dca5" d="m5 8 4-3 13 5-4 3zM8 15l4 1.5v5L8 20z"/><path fill="#dae9b5" d="m2 14 5 2v1l-5-2zm13 4 7-6v1l-7 6z"/>' },
+    { value: 500, name: '금괴', icon: '<path fill="#53311f" d="m1 14 4-7 9-4 6 3 3 8-11 7z"/><path fill="#bb6d27" d="m2 14 10 4v2L2 16z"/><path fill="#df921f" d="m12 14 8-7 2 7-10 6z"/><path fill="#ffd460" d="m6 8 8-4 6 3-8 7-9-3z"/><path fill="#ffed9f" d="m6 8 8-4 2 1-8 5z"/><path fill="#f4b641" d="m3 11 9 3v4L2 14z"/>' },
+    { value: 1000, name: '다이아', icon: '<path fill="#184761" d="m1 8 5-5 10-1 7 5-10 15z"/><path fill="#7addfa" d="m2 8 5-4 9-1 6 4-10 4z"/><path fill="#c5f6ff" d="m7 4 9-1 1 6-5 2-5-1z"/><path fill="#43a5d0" d="m2 8 10 3 1 10z"/><path fill="#21749e" d="m12 11 10-4-9 14 4-12z"/><path fill="#fff" d="m8 5 5-1v2L8 7z"/>' }
   ];
   const pickedVault = { wd: [0, 0, 0, 0], dep: [0, 0, 0, 0] };
   const pickedChange = {};
   let vaultBusy = false, vaultNotice = '', clearVaultDrag = null, activeVaultBody = null, vaultShopDirty = false;
   const goldText = n => `${n.toLocaleString('ko-KR')}G`;
-  const vaultSpecs = (available, raid = false) => available % 100 && (raid || available < 100) ? [...vaultKinds, { ...vaultKinds[0], name: '잔돈', value: available % 100 }] : vaultKinds;
+  const vaultSpecs = amount => [
+    { ...vaultKinds[0], count: Math.floor(amount % 500 / 100) },
+    { ...vaultKinds[1], count: Math.floor(amount % 1000 / 500) },
+    { ...vaultKinds[2], count: Math.floor(amount / 1000) },
+    { ...vaultKinds[0], name: '잔돈', value: amount % 100, count: Number(amount % 100 > 0) }
+  ];
   const selectionTotal = (key, specs) => specs.reduce((n, spec, i) => n + pickedVault[key][i] * spec.value, 0);
   function clearVaultSelection(key) {
     for (const k of key ? [key] : ['wd', 'dep']) pickedVault[k].fill(0);
     vaultNotice = '';
   }
-  const vaultOffsets = [[17,9,-14,.7],[56,4,13,.64],[40,8,-5,.79],[5,22,6,.83],[63,20,8,.77],[36,27,-11,.93],[19,37,-8,1]];
-  const vaultIcon = spec => `<svg viewBox="0 0 16 16" aria-hidden="true">${spec.icon}</svg>`;
-  function vaultArt(key, balance, available, specs = vaultSpecs(available)) {
+  const vaultIcon = spec => `<svg viewBox="0 0 24 24" aria-hidden="true">${spec.icon}</svg>`;
+  function vaultArt(key, available, { interest = 1, security = 1 } = {}) {
+    const specs = vaultSpecs(available), steel = Math.min(10, security), trim = Math.min(10, interest);
     const piles = specs.map((spec, i) => {
-      if (available < spec.value) return '';
-      const n = Math.min(vaultOffsets.length, 1 + Math.floor(Math.log2(balance / spec.value)));
-      const art = vaultOffsets.slice(-n).map(([x,y,r,scale]) => `<span style="--x:${x}%;--y:${y}%;--r:${r}deg;--size:${scale};--shade:${.72 + y / 130}">${vaultIcon(spec)}</span>`).join('');
-      return `<button type="button" title="${spec.name} ${goldText(spec.value)}" class="vault-pile vault-object-${i}" data-pile="${key}" data-value="${i}" aria-label="${spec.name} ${goldText(spec.value)} 선택"><span class="vault-sprites">${art}</span><span class="vault-picked" hidden></span><span class="vault-caption">${spec.name} <b>${goldText(spec.value)}</b></span></button>`;
+      if (!spec.count) return '';
+      const art = Array.from({ length: Math.min(5, spec.count) }, (_, layer) => `<span style="--layer:${layer}">${vaultIcon(spec)}</span>`).join('');
+      return `<button type="button" class="vault-pile vault-object-${i}" data-pile="${key}" data-value="${i}" data-count="${spec.count}" aria-label="${spec.name} ${goldText(spec.value)}, ${spec.count}묶음"><span class="vault-sprites">${art}</span><span class="vault-stock" aria-hidden="true">×${spec.count.toLocaleString('ko-KR')}</span><span class="vault-picked" hidden></span><span class="vault-caption">${spec.name} <b>${goldText(spec.value)}</b></span></button>`;
     }).join('');
-    return `<div class="vault-shelf${specs.length > 3 ? ' with-change' : ''}">${piles || '<span class="vault-empty">옮길 돈이 없어요</span>'}</div>`;
+    const fittings = key === 'dep' ? '' : `<span class="vault-fittings" aria-hidden="true" style="--trim:${trim};--steel:${steel}"><i>${Array.from({ length: Math.max(0, steel - 1) }, () => '<b></b>').join('')}</i></span>`;
+    return `<div class="vault-shelf${specs[3].count ? ' with-change' : ''}" data-steel="${steel === 10 ? 'elite' : steel >= 7 ? 'plated' : steel >= 4 ? 'reinforced' : 'basic'}">${fittings}${piles || '<span class="vault-empty">옮길 돈이 없어요</span>'}</div>`;
   }
   function wireVaultDrag(body, target, drop, onIdle) {
     const scroller = body.closest('dialog') || body;
@@ -1228,10 +1238,10 @@
       pile.addEventListener('click', e => { if (e.detail && suppress) { suppress = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
     }
   }
-  function vaultScene(key, balance, available, title) {
+  function vaultScene(key, available, title, levels) {
     const withdraw = key === 'wd', amountTitle = withdraw ? '선택한 출금액' : '선택한 입금액';
-    return `<section class="vault-scene vault-${withdraw ? 'safe' : 'pocket'}" data-vault-zone="${key}"><header><div><span>${withdraw ? '' : `<img src="${Art.bagIcon().toDataURL()}" width="18" height="18" alt="">`}${title}</span><strong>${goldText(balance)}</strong></div><div><span>${amountTitle}</span><output data-vault-total="${key}" aria-live="polite">0G</output></div></header>
-      ${vaultArt(key, balance, available)}
+    return `<section class="vault-scene vault-${withdraw ? 'safe' : 'pocket'}" data-vault-zone="${key}"><header><div><span>${withdraw ? '' : `<img src="${Art.bagIcon().toDataURL()}" width="18" height="18" alt="">`}${title}</span><strong>${goldText(available)}</strong></div><div><span>${amountTitle}</span><output data-vault-total="${key}" aria-live="polite">0G</output></div></header>
+      ${vaultArt(key, available, levels)}
       <div class="vault-actions"><button type="button" class="btn ${withdraw ? 'vault-withdraw' : 'btn-primary'}" data-transfer="${key}">${withdraw ? '출금' : '입금'}</button><button type="button" class="btn btn-glass" data-transfer="${key}" data-all>전체 ${withdraw ? '출금' : '입금'}</button>${withdraw ? '<button type="button" class="btn btn-glass vault-reset" data-vault-reset>선택 취소</button>' : ''}</div></section>`;
   }
   function bindVault(body, me) {
@@ -1248,11 +1258,11 @@
       } finally { vaultBusy = false; if (!$('#modal-shop').classList.contains('hidden')) renderShop(); }
     }, () => { if (!vaultBusy && vaultShopDirty && !$('#modal-shop').classList.contains('hidden')) renderShop(); });
     for (const key of ['wd', 'dep']) {
-      if (pickedChange[key] !== specs[key][3]?.value) {
+      if (pickedChange[key] !== specs[key][3].value) {
         if (pickedVault[key][3]) vaultNotice = '잔액이 달라졌어요. 금액을 다시 골라 주세요.';
-        pickedVault[key][3] = 0; pickedChange[key] = specs[key][3]?.value;
+        pickedVault[key][3] = 0; pickedChange[key] = specs[key][3].value;
       }
-      if (selected(key) > available[key]) {
+      if (specs[key].some((spec, i) => pickedVault[key][i] > spec.count)) {
         pickedVault[key].fill(0); vaultNotice = '잔액이 달라졌어요. 금액을 다시 골라 주세요.';
       }
     }
@@ -1263,10 +1273,10 @@
         body.querySelectorAll(`[data-pile="${key}"]`).forEach(b => {
           const i = Number(b.dataset.value), spec = specs[key][i], n = pickedVault[key][i], badge = b.querySelector('.vault-picked');
           b.classList.toggle('is-picked', n > 0); badge.hidden = !n; badge.textContent = `×${n}`;
-          const canAdd = total + spec.value <= available[key];
+          const canAdd = n < spec.count;
           b.setAttribute('aria-disabled', String(!canAdd || vaultBusy));
           b.dataset.dragDisabled = String(vaultBusy || available[key] < spec.value);
-          b.setAttribute('aria-label', `${spec.name} ${goldText(spec.value)} 더하기${n ? `, ${n}번 선택` : ''}`);
+          b.setAttribute('aria-label', `${spec.name} ${goldText(spec.value)} 더하기, ${spec.count}묶음${n ? `, ${n}묶음 선택` : ''}`);
         });
         body.querySelectorAll(`[data-transfer="${key}"]`).forEach(b => { b.disabled = vaultBusy || !(b.hasAttribute('data-all') ? available[key] : total); });
       }
@@ -1276,7 +1286,7 @@
     body.querySelectorAll('[data-pile]').forEach(b => b.addEventListener('click', () => {
       const key = b.dataset.pile, i = Number(b.dataset.value);
       if (vaultBusy) return;
-      if (selected(key) + specs[key][i].value > available[key]) vaultNotice = '선택할 수 있는 잔액이 부족해요.';
+      if (pickedVault[key][i] >= specs[key][i].count) vaultNotice = '선택할 수 있는 묶음이 없어요.';
       else { pickedVault[key][i]++; vaultNotice = ''; Sfx.play('click'); }
       refresh();
     }));
@@ -1294,57 +1304,52 @@
     refresh();
   }
   const raid = $('#raid-vault');
-  let raidSession = '', raidView = '', raidDismissed = false;
+  let raidSession = '', raidView = '', raidDismissed = false, raidBusy = false;
   function cancelRaid() {
     clearVaultDrag?.();
     raidDismissed = true; raid.close(); emit('game:act', { name: 'lootCancel' });
   }
   $('#raid-cancel').addEventListener('click', cancelRaid);
   raid.addEventListener('cancel', e => { e.preventDefault(); cancelRaid(); });
-  function updateRaid(loot) {
+  function updateRaid(loot, notice = '') {
     if (!loot?.ready) { if (raid.open) { clearVaultDrag?.(); raid.close(); } raidSession = raidView = ''; raidDismissed = false; return; }
     if (raidDismissed) return;
-    const session = `${loot.side}:${loot.endsAt}`, view = `${session}:${loot.limit}`;
-    if (raidView === view) return;
-    if (raidSession === session && activeVaultBody?.id === 'raid-vault-body') return;
+    const session = `${loot.side}:${loot.endsAt}`, view = `${session}:${loot.limit}:${loot.taken}:${loot.security}:${loot.interest}`;
+    if (raidView === view && !notice) return;
+    if (raidSession === session && (raidBusy || activeVaultBody?.id === 'raid-vault-body')) return;
+    const focusIndex = raid.contains(document.activeElement) ? document.activeElement.dataset.value : null;
     clearVaultDrag?.();
-    const specs = vaultSpecs(loot.limit, true);
-    let busy = false, notice = raidView ? '잔액이 달라졌어요. 다시 골라 주세요.' : '';
+    const specs = vaultSpecs(loot.limit);
     raidSession = session; raidView = view;
-    const picked = specs.map(() => 0), total = () => picked.reduce((sum,n,i) => sum + n * specs[i].value, 0);
     const base = WGame.G.world?.bases.find(b => b.id === loot.side);
     $('#raid-vault-title').textContent = `${base?.name || '적'}${state.room.mode === 'team' ? ' 팀' : ''} 금고`;
     const body = $('#raid-vault-body');
-    body.innerHTML = `<section class="vault-scene raid-safe"><header><div><span>약탈 한도</span><strong>${goldText(loot.limit)}</strong></div></header>${vaultArt('raid', loot.limit, loot.limit, specs)}</section><section class="vault-bag" data-raid-bag><img src="${Art.bagIcon().toDataURL()}" width="34" height="34" alt=""><div class="raid-bag-heading"><b>내 가방</b><output aria-label="가방에 담은 금액" aria-live="polite">0G</output></div><div class="raid-bag-items"></div></section><p class="vault-notice" role="status"></p><div class="vault-actions"><button type="button" class="btn btn-glass" data-raid-reset>비우기</button><button type="button" class="btn vault-withdraw" data-raid-take>가져가기</button></div>`;
-    const refresh = () => {
-      const amount = total(); body.querySelector('output').value = goldText(amount);
-      body.querySelector('.raid-bag-items').innerHTML = picked.map((n, i) => n ? `<span class="raid-bag-item" title="${specs[i].name} ${goldText(specs[i].value * n)}"><span class="raid-bag-icon" aria-hidden="true">${vaultIcon(specs[i])}</span><span class="sr-only">${specs[i].name} </span><b>×${n}</b><small>${goldText(specs[i].value * n)}</small></span>` : '').join('') || '<span>돈을 여기에 놓으세요</span>';
-      body.querySelector('.vault-notice').textContent = notice;
-      body.querySelector('[data-raid-take]').disabled = busy || !amount;
-      body.querySelector('[data-raid-reset]').disabled = busy || !amount;
-      body.querySelectorAll('[data-pile]').forEach(b => {
-        const i = +b.dataset.value, badge = b.querySelector('.vault-picked');
-        b.classList.toggle('is-picked', !!picked[i]); badge.hidden = !picked[i]; badge.textContent = `×${picked[i]}`;
-        b.setAttribute('aria-disabled', String(busy || amount + specs[i].value > loot.limit || (i === 3 && !!picked[i])));
-      });
-    };
-    const pack = b => {
-      if (b.getAttribute('aria-disabled') === 'true') return;
-      picked[+b.dataset.value]++; notice = ''; Sfx.play('click'); refresh();
+    const packed = specs.map((spec, i) => {
+      const item = loot.packed?.[i === 3 ? 'change' : spec.value];
+      return !item ? '' : `<span class="raid-bag-item"><span class="raid-bag-icon" aria-hidden="true">${vaultIcon(spec)}</span><span class="sr-only">${spec.name} </span><b>×${item.n}</b><small>${goldText(item.amount)}</small></span>`;
+    }).join('');
+    const bag = `<section class="vault-bag" data-raid-bag><img src="${Art.bagIcon().toDataURL()}" width="34" height="34" alt=""><div class="raid-bag-heading"><b>내 가방</b><output aria-label="가방에 담은 금액">${goldText(loot.taken)}</output></div><div class="raid-bag-items">${packed || '<span>돈을 여기에 놓으세요</span>'}</div></section>`;
+    body.innerHTML = `<section class="vault-scene raid-safe"><header><div><span>더 담을 수 있는 금액</span><strong>${goldText(loot.limit)}</strong></div></header>${vaultArt('raid', loot.limit, loot)}</section>${bag}<div class="vault-actions"><button type="button" class="btn vault-withdraw" data-raid-take ${loot.taken ? '' : 'disabled'}>운반하러 나가기</button></div>`;
+    const pack = async b => {
+      if (raidBusy || !raid.open) return;
+      raidBusy = true;
+      body.querySelectorAll('[data-pile]').forEach(p => p.setAttribute('aria-disabled', 'true'));
+      const r = await emit('game:act', { name: 'lootTake', amount: specs[+b.dataset.value].value }, 5000);
+      raidBusy = false;
+      if (raidSession !== session || !raid.open) return;
+      if (r.ok) Sfx.play('coin');
+      const latest = WGame.G.bm?.loot;
+      const current = latest?.ready && `${latest.side}:${latest.endsAt}` === session ? latest : loot;
+      updateRaid(r.loot || current, r.ok ? '' : r.error || '다시 시도해 주세요.');
+      if (r.ok) $('#raid-status').textContent = `가방에 ${goldText(r.loot.taken)}를 담았어요.`;
     };
     body.querySelectorAll('[data-pile]').forEach(b => b.onclick = () => pack(b));
     wireVaultDrag(body, () => body.querySelector('[data-raid-bag]'), pack);
-    body.querySelector('[data-raid-reset]').onclick = () => { picked.fill(0); notice = ''; refresh(); };
-    body.querySelector('[data-raid-take]').onclick = async () => {
-      if (busy) return;
-      const amount = total(); busy = true; refresh();
-      const r = await emit('game:act', { name: 'lootTake', amount }); busy = false;
-      if (raidSession !== session) return;
-      if (r.ok) { raidDismissed = true; if (raid.open) raid.close(); }
-      else { notice = r.error; if (raidView === view) refresh(); }
-    };
+    body.querySelector('[data-raid-take]').onclick = cancelRaid;
     if (!raid.open) { WGame.G.keys.clear(); WGame.G.shift = false; WGame.G.stopTouch?.(); raid.showModal(); }
-    refresh();
+    if (focusIndex != null) (body.querySelector(`[data-pile="raid"][data-value="${focusIndex}"]`) || body.querySelector('[data-raid-take]:enabled') || $('#raid-cancel')).focus({ preventScroll: true });
+    $('#raid-status').classList.toggle('raid-status-visible', !!notice);
+    $('#raid-status').textContent = notice;
   }
   function growthRows(ids, rows, me, w, allowMax = false) {
     return ids.map(id => {
@@ -1374,7 +1379,9 @@
     vaultShopDirty = false;
     me.tier = me.tier || { id: 'light', name: '가벼움', speed: 1 }; me.traps = me.traps || {};
     const training = state.room?.game?.tutorial?.step;
-    const battle = battleShop(), allowed = key => training ? trainingTab[training] === key : !battle || ['ammo', 'vault'].includes(key);
+    const battle = battleShop(), dead = battle && !!WGame.G.bm?.dead;
+    bodyShopDead = dead;
+    const allowed = key => training ? trainingTab[training] === key : !battle || key === 'ammo' || (key === 'vault' && !dead);
     if (trainingTab[training]) shopTab = trainingTab[training];
     if (!allowed(shopTab)) shopTab = 'ammo';
     if (flipBusy && shopTab === 'flip') return;
@@ -1401,6 +1408,7 @@
       html += growthRows(training ? ['move'] : ['move', 'hp', 'carry', 'throw', 'bag'], T.upgrades, me, w, !training);
       html += '<p class="muted-note">분야마다 독립적으로 10단계까지 강화해요. 한 분야가 엔젤이 되어도 나머지는 계속 올릴 수 있어요.</p>';
     } else if (shopTab === 'ammo') {
+      if (dead) html += '<p class="shop-guide">부활을 기다리는 동안 보유 골드로 눈덩이를 살 수 있어요.</p>';
       const balls = (w.snowballs || []).filter(r => !training || r.id === 'basic');
       html += balls.map(r => {
         const have = `${me.ammo?.[r.id] || 0}개 있음`;
@@ -1433,10 +1441,10 @@
       }
     } else if (shopTab === 'vault') {
       const v = me.vault;
-      html += `<p class="vault-instruction">금고와 가방 사이로 끌어 옮겨요. 눌러 담고 입출금할 수도 있어요.</p>
+      html += `<p class="vault-instruction">가방이나 금고에 놓으면 한 묶음씩 바로 옮겨요.</p>
         <p class="vault-notice" data-vault-notice role="status"></p>
-        ${vaultScene('wd', v.gold, vaultFunds(me), v.team ? '팀 금고 총액' : '내 금고 총액')}
-        ${vaultScene('dep', me.gold, me.gold, '내 가방 · 보유 골드')}
+        ${vaultScene('wd', vaultFunds(me), v.team ? '팀 금고 잔액' : '내 금고 잔액', me.growth)}
+        ${vaultScene('dep', me.gold, '내 가방 · 보유 골드')}
         <div class="vault-meta">다음 라운드 예상 이자 <b>+${goldText(v.nextInterest)}</b>${v.pending ? ` · 출금 대기 ${goldText(v.pending)}` : ''}</div>`;
       if (!battle && !training) html += growthRows(['interest', 'security'], T.upgrades, me, w);
       if (v.keeper && !training) {
@@ -1608,7 +1616,9 @@
       const tally = scores.get(b.id);
       const value = pointsOn ? tally?.points : tally?.score;
       const status = out ? '탈락' : r.game?.tiebreak ? (r.game.duelSides?.includes(b.id) ? '생존' : '관전') : `HP ${Math.ceil(pct)}%`;
-      return `<div data-side="${esc(b.id)}" class="sn-team ${b.id === myBase ? 'mine' : ''} ${out ? 'out' : ''} ${hit ? 'hit' : ''}"><div class="sn-name"><i style="background:${b.color}"></i>${esc(b.name || '')}<b>${status}</b></div>${r.game?.tiebreak ? '' : `<div class="sn-bar"><i style="width:${pct}%;background:${pct > 50 ? '#7ad8ff' : pct > 25 ? '#ffd166' : '#ff6b6b'}"></i></div>`}<div class="sn-tally"><b>${pointsOn ? '승점 ' : ''}${(value ?? 0).toLocaleString('ko-KR')}${pointsOn ? '' : '점'}</b>${b.id === myBase && tally?.vault != null ? `<span>금고 ${tally.vault.toLocaleString('ko-KR')}G</span>` : ''}</div></div>`;
+      const mine = b.id === myBase;
+      const balance = mine && tally?.vault != null ? (state.me?.vault ? vaultFunds(state.me) : tally.vault) : null;
+      return `<div data-side="${esc(b.id)}" class="sn-team ${mine ? 'mine' : ''} ${out ? 'out' : ''} ${hit ? 'hit' : ''}"><div class="sn-name"><i style="background:${b.color}"></i>${esc(b.name || '')}<b>${status}</b></div>${r.game?.tiebreak ? '' : `<div class="sn-bar"><i style="width:${pct}%;background:${pct > 50 ? '#7ad8ff' : pct > 25 ? '#ffd166' : '#ff6b6b'}"></i></div>`}<div class="sn-tally"><b${!mine && !pointsOn ? ' title="상대 금고 점수 제외"' : ''}>${pointsOn ? '승점 ' : ''}${(value ?? 0).toLocaleString('ko-KR')}${pointsOn ? '' : '점'}</b>${balance != null ? `<span>금고 ${goldText(balance)}</span>` : ''}</div></div>`;
     }).join('');
     for (const b of w.bases) if (snowPrev[b.id] == null || Math.abs(snowPrev[b.id] - (sm[b.id] ?? max)) > 1) snowPrev[b.id] = sm[b.id] ?? max;
   }
@@ -1776,7 +1786,7 @@
   // 행동 버튼(파기/상점)은 서 있는 곳에 따라 바뀜
   setInterval(() => {
     if (state.screen !== 'game') return;
-    const n = WGame.nearInfo(), b = $('#btn-act'), battleSupply = !state.room.game.tutorial && battleShop() && WGame.insideHQ() && state.role === 'player' && WGame.G.bm && !WGame.G.bm.dead && !WGame.G.bm.elim && !WGame.G.meStun && !WGame.G.meDown;
+    const n = WGame.nearInfo(), b = $('#btn-act'), battleSupply = battleShop() && !!canOpenBattleShop();
     const shop = $('#btn-battle-shop');
     if (shop.classList.contains('hidden') === battleSupply) {
       shop.classList.toggle('hidden', !battleSupply);
@@ -1786,7 +1796,10 @@
     b.classList.toggle('hidden', !n || n.kind === 'shop');
     $('#btn-gather-shop').classList.toggle('hidden', state.room.game.phase !== 'gather' || n?.kind !== 'shop');
     if (n) { $('#act-label').textContent = n.label; b.classList.toggle('shop', n.kind === 'shop'); b.classList.toggle('busy', n.kind === 'digging'); }
-    if (!$('#modal-shop').classList.contains('hidden') && !(battleShop() ? WGame.insideHQ() && !WGame.G.bm?.dead && !WGame.G.bm?.elim && !WGame.G.meStun && !WGame.G.meDown : WGame.inShopZone())) { closeShop(); toast('상점을 닫았어요'); }
+    if (!$('#modal-shop').classList.contains('hidden')) {
+      if (!(battleShop() ? canOpenBattleShop() : WGame.inShopZone())) { closeShop(); toast('상점을 닫았어요'); }
+      else if (battleShop() && bodyShopDead !== !!WGame.G.bm?.dead) { clearVaultDrag?.(); renderShop(); }
+    }
   }, 150);
   $('#btn-act').addEventListener('click', () => WGame.interact());
   $('#btn-battle-shop').addEventListener('click', openShop);

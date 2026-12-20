@@ -826,6 +826,13 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
 .vault-scene header span { font-size:.76rem; color:#d7e1ef; }
 .vault-scene header :is(strong,output) { color:#fff2c5; font-size:clamp(1rem,4vw,1.45rem); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .vault-shelf { position:relative; isolation:isolate; aspect-ratio:500/216; min-height:134px; background:#152332 url('/assets/vault-steel.svg') center/100% 100% no-repeat; container-type:inline-size; }
+.vault-fittings { --rail:#849aa7; --lamp:#ffca62; position:absolute; pointer-events:none; inset:5% 4% 7%; border-inline:calc(var(--steel) * .27cqi) solid var(--rail); background:radial-gradient(ellipse at 50% 47%,rgb(255 199 68 / calc(var(--trim) * .027)),transparent 64%); }
+.vault-fittings::before { content:""; position:absolute; inset:11% 33% auto; height:3%; background:var(--lamp); opacity:calc(var(--trim) * .085); box-shadow:0 0 13px var(--lamp); }
+.vault-fittings > i { position:absolute; top:27%; right:25%; display:flex; gap:2px; flex-wrap:wrap; max-width:12%; justify-content:end; }
+.vault-fittings b { width:clamp(2px,.75cqi,5px); height:clamp(2px,.75cqi,5px); background:var(--rail); box-shadow:1px 1px #152332; }
+[data-steel="reinforced"] .vault-fittings { --rail:#9ea9cf; border-style:double; box-shadow:inset 0 -2px #92a5bd; }
+[data-steel="plated"] .vault-fittings { --rail:#8fd8ee; border-style:double; box-shadow:inset 0 -4px #47677d, inset 0 0 20px #83daf238; }
+[data-steel="elite"] .vault-fittings { --rail:#a4eeff; --lamp:#fff1a6; border-style:double; box-shadow:0 0 14px #83daf26b,inset 0 0 28px #83daf258; }
 .vault-pocket .vault-shelf { max-width:440px; margin-inline:auto; }
 .shop-card .vault-shelf { max-width:min(390px,100%); margin-inline:auto; }
 .modal-card.shop-card:has(.vault-safe) { max-height:94dvh; }
@@ -834,7 +841,7 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
 .shop-card .vault-safe,.shop-card .vault-pocket { flex:none; margin-bottom:0; }
 .vault-pile { --sprite:70%; position:absolute; display:block; bottom:6%; width:30%; height:60%; min-height:44px; padding:0; border:0; border-radius:8px; background:none; color:#fff4d6; font:inherit; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
 .vault-object-0 { left:5%; --sprite:80%; }
-.vault-object-1 { left:35%; bottom:15%; height:56%; --sprite:64%; }
+.vault-object-1 { left:35%; bottom:18%; height:54%; --sprite:71%; }
 .vault-object-2 { left:65%; bottom:9%; --sprite:68%; }
 .vault-object-3 { left:73%; bottom:7%; --sprite:58%; }
 .vault-shelf.with-change .vault-pile { width:22%; }
@@ -847,9 +854,11 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
 .vault-caption { position:absolute; inset:auto 0 0; margin-inline:auto; width:max-content; max-width:100%; pointer-events:none; padding:2px 4px; border-radius:4px; background:#091420ed; font-size:clamp(.63rem,2.8cqi,.85rem); line-height:1.2; color:#fff; word-break:keep-all; }
 .vault-caption b { white-space:nowrap; color:#ffe594; }
 .vault-sprites { position:absolute; inset:0 0 17px; pointer-events:none; overflow:hidden; filter:drop-shadow(2px 4px 2px #060d17d0); }
-.vault-sprites > span { position:absolute; display:block; left:var(--x); top:var(--y); width:min(calc(var(--sprite) * var(--size)), 94px); height:64%; transform:translateX(-24%) rotate(var(--r)); filter:brightness(var(--shade)); }
+.vault-sprites > span { position:absolute; display:block; left:50%; bottom:calc(1% + var(--layer) * 9%); width:min(var(--sprite),102px); height:67%; transform:translateX(calc(-50% + var(--layer) * .5px)); filter:brightness(calc(.76 + var(--layer) * .065)); }
 .vault-sprites svg { width:100%; height:100%; shape-rendering:crispEdges; }
-.vault-picked { position:absolute; pointer-events:none; z-index:1; top:2px; right:3px; padding:1px 4px; border:1px solid #fff4c6; background:#ffe178; color:#262013; font-weight:800; }
+.vault-picked,.vault-stock { position:absolute; pointer-events:none; z-index:1; top:2px; right:3px; padding:1px 4px; border-radius:3px; border:1px solid #fff4c6; background:#ffe178; color:#262013; font-size:clamp(.62rem,2.8cqi,.8rem); font-weight:800; }
+.vault-stock { top:auto; bottom:19%; background:#102033; color:#fff4cf; border-color:#9b9380; font-variant-numeric:tabular-nums; }
+.vault-picked { right:auto; left:2px; }
 .vault-empty { position:absolute; top:56%; width:100%; text-align:center; color:#eaf2f5; font-size:.85rem; }
 .raid-vault { width:min(660px,96vw); max-height:94dvh; margin:auto; padding:clamp(9px,2vw,20px); color:var(--text,#f3f8ff); background:#172338; border:1px solid #889fb4; overscroll-behavior:contain; }
 .raid-vault.glass { backdrop-filter:none; -webkit-backdrop-filter:none; }
@@ -879,7 +888,10 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
 .vault-pocket header img { float:left; image-rendering:pixelated; margin-right:5px; }
 .vault-pile:focus-visible { outline:2px solid #ffe7a0; outline-offset:3px; border-radius:5px; }
 .vault-pocket .vault-pile { bottom:7%; height:85%; }
-.vault-pocket .vault-sprites > span { width:min(calc(var(--sprite) * var(--size)), 54px); }
+.vault-pocket .vault-sprites > span { width:min(var(--sprite),54px); bottom:calc(var(--layer) * 7%); }
+.vault-pocket .vault-stock { top:0; }
+#raid-status:not(.raid-status-visible) { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+#raid-status.raid-status-visible { margin-top:4px; }
 .vault-pocket .vault-empty { top:35%; }
 @media (max-height:480px) {
   .raid-vault { padding:9px; }
