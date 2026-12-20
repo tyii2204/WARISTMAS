@@ -500,6 +500,19 @@ test('raid transfers one bundle at a time and hides the balance and upgrades fro
   assert.equal(v.gold, 2430); assert.equal(l.outstanding, 0);
 });
 
+test('raid allows splitting a diamond into a single gold bar without exceeding the live allowance', () => {
+  const r = setup('battle'), g = r.game, s = g.pos.get(1), target = g.lootable.p2;
+  const v = Eco.vaultOf(r, 'p2'); v.gold = 2400;
+  Object.assign(s, { x: target.x, y: target.y + 11 });
+  assert.ok(Combat.lootStart(r, 1).ok);
+  s.loot.endsAt = 0; Combat.tick(r, 0);
+  assert.equal(Combat.snapExtra(r, 1).me.loot.limit, 1200);
+  assert.equal(Combat.lootTake(r, 1, { amount: 500 }).loot.limit, 700);
+  assert.equal(Combat.lootTake(r, 1, { amount: 500 }).loot.limit, 200);
+  assert.equal(Combat.lootTake(r, 1, { amount: 500 }).ok, false);
+  assert.equal(v.gold, 1400);
+});
+
 test('maximum character upgrade rejects stale quotes and never applies to shovels or vaults', () => {
   const r = setup(), inv = Eco.invOf(r, 1), rows = r.cfg.tables.upgrades;
   const cost = rows.filter(row => [2, 3].includes(Number(row.level))).reduce((sum, row) => sum + Number(row.price), 0);

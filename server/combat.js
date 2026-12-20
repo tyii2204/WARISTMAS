@@ -503,7 +503,7 @@ function lootTake(room, uid, payload) {
   const cargo = s.cargo;
   if (!s.loot?.ready || now() >= s.loot.expires || l?.by !== uid || l.looted || (cargo ? cargo.side !== side || cargo.recovering : l.outstanding) || !lootAtVault(room, uid, s, l)) return { ok: false, error: '금고를 다시 열어 주세요' };
   const { limit } = lootView(room, s), take = payload.amount;
-  const bundle = take === 1000 ? limit >= 1000 : take === 500 ? limit % 1000 >= 500 : take === 100 ? limit % 500 >= 100 : Number.isSafeInteger(take) && take > 0 && take === limit % 100;
+  const bundle = take === 1000 ? limit >= 1000 : take === 500 ? limit >= 500 : take === 100 ? limit % 500 >= 100 : Number.isSafeInteger(take) && take > 0 && take === limit % 100;
   if (!bundle) return { ok: false, error: '남은 묶음이 달라졌어요. 다시 골라 주세요.', loot: lootView(room, s) };
   const vc = room.cfg.vault, v = Eco.vaultOf(room, side);
   l.openUntil = now() + 3600;

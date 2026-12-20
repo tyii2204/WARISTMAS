@@ -113,6 +113,10 @@ async function walk(page, player, points, stop = () => false) {
     await p.locator('[data-upgrade=move]:not([data-from-vault])').click(); await step(7);
     await p.locator('[data-pile="dep"][data-value="0"]').click(); await p.locator('[data-transfer="dep"]:not([data-all])').click(); await step(8);
     assert.equal(Eco.vaultOf(room, 'p' + uid).gold, 130);
+    await p.waitForFunction(() => document.querySelector('.vault-safe strong')?.textContent === '130G');
+    await p.locator('[data-pile="wd"][data-value="0"] .vault-icon').waitFor({ state: 'visible' });
+    await p.locator('[data-pile="wd"][data-value="3"] .vault-icon').waitFor({ state: 'visible' });
+    assert.equal(await p.locator('[data-pile="wd"][data-value="0"]').isDisabled(), true);
     assert.equal((await emit(p, 'game:act', { name: 'withdraw', all: true })).ok, false);
     await p.keyboard.press('e'); await p.locator('#btn-prepare-ready').click(); await step(9);
     const s = g.pos.get(uid), bot = [...g.dummies.values()].find(d => d.tutorial);
