@@ -80,10 +80,10 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       assert.equal(await main.locator('#shop-body input').count(), 0);
       await main.getByRole('button', { name: '금고', exact: true }).click(); await main.locator('.vault-meta').waitFor();
       if (process.env.QA_SEEDED) {
-        await main.locator('[data-add-money="100"]').click(); await main.locator('[data-dep]').click();
-        await main.waitForFunction(() => document.querySelector('.vault-big').textContent === '100G');
-        await main.locator('[data-depall]').click();
-        await main.waitForFunction(() => document.querySelector('.vault-big').textContent === '800G');
+        await main.locator('[data-pile=dep][data-value="0"]').click(); await main.locator('[data-transfer=dep]:not([data-all])').click();
+        await main.waitForFunction(() => document.querySelector('.vault-safe strong').textContent === '100G');
+        await main.locator('[data-transfer=dep][data-all]').click();
+        await main.waitForFunction(() => document.querySelector('.vault-safe strong').textContent === '800G');
       }
       await main.screenshot({ path: '/tmp/opencode/winter11-shop.png' }); await main.keyboard.press('e');
       if (process.env.QA_SEEDED) {
@@ -97,12 +97,13 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
       assert.deepEqual(await main.locator('#shop-tabs button:visible').allTextContents(), ['눈덩이', '금고']);
       if (process.env.QA_SEEDED) assert.ok(await main.locator('[data-buy="basic"][data-ten]').isDisabled());
       await main.getByRole('button', { name: '금고', exact: true }).click();
-      assert.equal(await main.locator('[data-dep], [data-upgrade]').count(), 0);
+      assert.equal(await main.locator('[data-upgrade]').count(), 0);
+      assert.equal(await main.locator('[data-transfer=dep]').count(), 2);
       assert.equal((await emit(main, 'game:act', { name: 'deposit', amount: 10 })).ok, false);
       if (process.env.QA_SEEDED) {
-        await main.locator('[data-add-money="0"]').click(); await main.locator('[data-add-money="100"]').click();
-        await main.locator('[data-wd]').click();
-        await main.waitForFunction(() => document.querySelector('.vault-big').textContent === '700G' && document.querySelector('#shop-gold').textContent === '100');
+        await main.locator('[data-pile=wd][data-value="0"]').click();
+        await main.locator('[data-transfer=wd]:not([data-all])').click();
+        await main.waitForFunction(() => document.querySelector('.vault-safe strong').textContent === '700G' && document.querySelector('#shop-gold').textContent === '100');
       }
       await main.getByRole('button', { name: '눈덩이', exact: true }).click();
       await main.locator('[data-buy="basic"][data-ten]').click();
@@ -158,7 +159,7 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
         canvas.fillRect = function (x, y, w, h) {
           const { aimTouch, me, cam, zoom } = WGame.G;
           if (aimTouch && this.fillStyle === '#14141a' && w === 2 && h === 2) {
-            window.qaAimOrigin ??= { body: [Math.round(me.x - Math.round(cam.x) + 6), Math.round(me.y - Math.round(cam.y) - 9)], finger: [aimTouch.x / zoom, aimTouch.y / zoom] };
+            window.qaAimOrigin ??= { body: [Math.round(me.x - Math.floor(cam.x)), Math.round(me.y - Math.floor(cam.y) - 9)], finger: [aimTouch.x / zoom, aimTouch.y / zoom] };
             window.qaAimDots.push([x, y]);
           }
           return fillRect.call(this, x, y, w, h);

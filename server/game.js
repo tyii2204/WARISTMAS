@@ -185,11 +185,11 @@ function pilePx(p) { return { x: p.x * 16 + 8, y: p.y * 16 + 10 }; }
 
 function startDig(room, uid, payload) {
   const g = room.game;
+  const drop = nearbyDrop(room, uid);
+  if (drop) return pickup(room, uid, { id: drop.id });
   if (g.phase === 'battle') {
     const s = g.pos.get(uid), t = Date.now(), inv = Eco.invOf(room, uid);
     if (!s || Combat.frozen(s, t) || Combat.elimOf(room, uid) || t < s.downUntil || t < s.stuckUntil || s.dig || s.slide || s.loot || WorldGen.inWater(g.world, s.x, s.y)) return { ok: false, error: '지금은 눈을 팔 수 없어요' };
-    if (inv.ammo.basic > 0 && !s.snowDig) return { ok: false, error: '기본 눈덩이를 다 쓰면 눈을 파서 보충할 수 있어요' };
-    s.snowDig = true;
     const sec = Math.max(.6, Eco.digSecOf(room.cfg, inv));
     s.dig = { ammo: true, endsAt: t + sec * 1000, sec }; s.ix = s.iy = 0;
     return { ok: true, sec };
@@ -256,9 +256,7 @@ function finishDig(room, uid) {
   g.fx = g.fx || []; g.fx.push({ k: 'dig', x: pile.x * 16 + 8, y: pile.y * 16 + 10, v: uid });
   broadcastPiles(room);
   const sk = socketOf(room, uid);
-  const row = (drop.kind === 'item' ? room.cfg.tables.items : room.cfg.tables.junk).find(r => r.id === drop.id);
-  if (sk) sk.emit('game:dug', { pileId: pile.id, drop: { ...drop, name: row?.name || drop.name,
-    price: row ? Eco.unitPrice(room.cfg, drop) : null, coupon: row?.effect === 'coupon' }, count: got.length });
+  if (sk) sk.emit('game:dug', { pileId: pile.id, drop: describeDrop(room, drop), count: got.length });
   sendMe(room, uid);
 }
 
@@ -277,7 +275,7 @@ function insideHQ(room, uid) {
 function shopOpen(room, uid, action = 'shopCheck') {
   const ph = room.game.phase;
   if (ph === 'battle') {
-    if (!['shopCheck', 'ammo', 'withdraw', 'hireKeeper'].includes(action)) return '전투 중에는 눈덩이 구매, 금고 출금, 경호원 고용만 할 수 있어요';
+    if (!['shopCheck', 'ammo', 'deposit', 'withdraw', 'hireKeeper'].includes(action)) return '전투 중에는 눈덩이 구매, 금고 입출금, 경호원 고용만 할 수 있어요';
     const s = room.game.pos.get(uid);
     const t = Date.now();
     if (!s || Combat.frozen(s, t) || t < s.downUntil || t < s.stuckUntil || Combat.elimOf(room, uid)) return '지금은 상점을 이용할 수 없어요';
@@ -336,22 +334,51 @@ function spill(room, uid, s) {
   room.game.drops.push({ id: room.game.dropSeq++, x: Math.round(s.x), y: Math.round(s.y), items });
   sendMe(room, uid);
 }
+function describeDrop(room, drop) {
+  const row = (drop.kind === 'item' ? room.cfg.tables.items : room.cfg.tables.junk).find(r => r.id === drop.id);
+  return { ...drop, name: row?.name || drop.name, price: row ? Eco.unitPrice(room.cfg, drop) : null, coupon: row?.effect === 'coupon' };
+}
+function nearbyDrop(room, uid, id) {
+  const g = room.game, s = g.pos.get(uid); if (!s) return null;
+  const mine = baseOf(room, uid)?.id;
+  let best = null, closest = 29;
+  for (const drop of g.drops || []) {
+    if (id != null && drop.id !== id || drop.recovery && (drop.recovery.side !== mine || s.cargo)) continue;
+    const d = Math.hypot(drop.x - s.x, drop.y - s.y);
+    if (d < closest && Motion.sweptHit(s.x, s.y, s.x, s.y, drop.x, drop.y, 28, (x, y) => isSolidPx(g.world, x, y - 2))) { closest = d; best = drop; }
+  }
+  return best;
+}
 function pickup(room, uid, p) {
   const g = room.game, s = g.pos.get(uid), t = Date.now();
   if (!s || s.dead || !['gather', 'battle'].includes(g.phase) || Combat.frozen(s, t) || t < s.downUntil || t < s.stuckUntil || t < (s.waterFreezeUntil || 0) || s.slide || Combat.elimOf(room, uid)) return { ok: false, error: '지금은 주울 수 없어요' };
-  const drop = g.drops.find(d => d.id === Number(p.id));
-  if (!drop || !Motion.sweptHit(s.x, s.y, s.x, s.y, drop.x, drop.y, 28, (x, y) => isSolidPx(g.world, x, y - 2))) return { ok: false, error: '물건 가까이 가야 해요' };
+  const drop = nearbyDrop(room, uid, p.id == null ? null : Number(p.id));
+  if (!drop) return { ok: false, error: '주울 수 있는 물건 가까이 가야 해요' };
+  if (s.dig) cancelDig(room, uid);
+  if (drop.recovery) {
+    const { side, taken } = drop.recovery;
+    g.drops = g.drops.filter(d => d !== drop);
+    s.cargo = { side, taken, amount: taken, recovering: true };
+    return { ok: true, recovered: taken, picked: true };
+  }
   if (drop.gold) {
     g.drops = g.drops.filter(d => d !== drop);
     Eco.credit(Eco.invOf(room, uid), drop.gold, true); Eco.addStat(room, uid, 'reward', drop.gold);
-    return { ok: true, gold: drop.gold };
+    return { ok: true, gold: drop.gold, picked: true };
   }
   const inv = Eco.invOf(room, uid), n = Math.min(drop.items.length, Eco.bagCap(room.cfg, inv) - Eco.bagCount(inv));
   if (n <= 0) return { ok: false, error: '가방이 가득 찼어요' };
-  for (const entry of drop.items.splice(0, n)) Eco.addToBag(inv, entry);
+  const found = new Map();
+  for (const entry of drop.items.splice(0, n)) {
+    Eco.addToBag(inv, entry);
+    const key = `${entry.kind}:${entry.id}:${entry.grade || ''}`;
+    if (!found.has(key)) found.set(key, { drop: describeDrop(room, entry), count: 0 });
+    found.get(key).count++;
+  }
+  delete drop.icons;
   if (!drop.items.length) g.drops = g.drops.filter(d => d !== drop);
   s.bagValue = Eco.bagValue(room.cfg, inv);
-  return { ok: true, count: n };
+  return { ok: true, count: n, items: [...found.values()], picked: true };
 }
 function placeTrap(room, uid, p) {
   const g = room.game, s = g.pos.get(uid), inv = Eco.invOf(room, uid), ga = room.cfg.gather;
@@ -417,6 +444,7 @@ function board(room, uid) {
 const ACTIONS = {
   tackle, pickup, trap: placeTrap, board: (room, uid) => board(room, uid), buyTrap: Eco.buyTrap,
   throw: (room, uid, p) => Combat.throwBall(room, uid, p),
+  chargeStart: Combat.chargeStart,
   ult: (room, uid, p) => Combat.ultimate(room, uid, p),
   loot: (room, uid) => Combat.lootStart(room, uid),
   lootCancel: (room, uid) => Combat.lootCancel(room, uid, ''),
@@ -429,7 +457,7 @@ const ACTIONS = {
 };
 const SHOP_ACTIONS = new Set(['sell', 'upgrade', 'ammo', 'buyTrap', 'flipStart', 'flipGuess', 'flipCash', 'deposit', 'withdraw', 'hireKeeper']);
 
-const NO_ME = new Set(['dig', 'digCancel', 'shopCheck', 'throw', 'ult', 'loot', 'lootCancel', 'tackle', 'board']);
+const NO_ME = new Set(['dig', 'digCancel', 'shopCheck', 'throw', 'chargeStart', 'ult', 'loot', 'lootCancel', 'tackle', 'board']);
 function adminAction(room, uid, p) {
   if (p.action === 'chargeUlt') {
     const s = room.game.pos.get(uid);
@@ -458,12 +486,13 @@ function action(room, uid, name, payload) {
   if (name === 'hireKeeper' && !insideHQ(room, uid)) return { ok: false, error: '본부 안에서 고용해 주세요' };
   if (name === 'sell' && !insideHQ(room, uid)) return { ok: false, error: '물건은 본부 안에 들어가야 팔 수 있어요' };
   const fromVault = payload?.fromVault === true && ['upgrade', 'ammo', 'buyTrap'].includes(name);
+  if (fromVault && payload?.all === true) return { ok: false, error: '최대 구매에는 내 지갑의 골드만 써요' };
   if (fromVault && !insideHQ(room, uid)) return { ok: false, error: '본부 안에서 금고 골드를 쓸 수 있어요' };
-  const inv = Eco.invOf(room, uid), free = !fromVault && g.unlimited?.has(uid) && ['upgrade', 'ammo', 'buyTrap'].includes(name), gold = inv.gold;
+  const inv = Eco.invOf(room, uid), free = !fromVault && payload?.all !== true && g.unlimited?.has(uid) && ['upgrade', 'ammo', 'buyTrap'].includes(name), gold = inv.gold;
   if (free) inv.gold = Math.max(1e9, gold);
   let r;
   try { r = fromVault ? Eco.buyFromVault(room, uid, payload, fn) : fn(room, uid, payload || {}); } finally { if (free) inv.gold = gold; }
-  if (r && r.ok && !NO_ME.has(name)) {
+  if (r && r.ok && (!NO_ME.has(name) || r.picked)) {
     if (fromVault || ['deposit', 'withdraw', 'hireKeeper'].includes(name) || (name === 'upgrade' && ['interest', 'security'].includes(payload.stat))) sendMeTeam(room, uid); else sendMe(room, uid);
   }
   return r;
@@ -656,7 +685,8 @@ function snapshotFor(room, viewerId, spectator) {
   }
   snap.scores = g.scoreFrame.rows;
   const me = g.pos.get(viewerId);
-  if (g.drops?.length) snap.dr = g.drops.filter(d => spectator || !me || Math.hypot(d.x - me.x, d.y - me.y) < 420).map(d => [d.id, d.x, d.y, d.items.length, d.gold || 0]);
+  if (g.drops?.length) snap.dr = g.drops.filter(d => spectator || !me || Math.hypot(d.x - me.x, d.y - me.y) < 420).map(d => [d.id, d.x, d.y, d.items.length, !!d.gold,
+    d.icons ||= [...new Map(d.items.map(e => [`${e.id}:${e.grade || ''}`, [e.id, e.grade]])).values()].slice(0, 4), d.recovery?.side || null]);
   snap.keepers = (g.keepers || []).map(({ x, y, dir, side, tier, hp, throwUntil }) => ({ x, y, dir, side, tier, hp, throwing: t < throwUntil, max: 45 + 30 * tier }));
   snap.vaultLooks = Object.fromEntries(Object.entries(g.vaults).map(([side, v]) => [side, [Eco.level(v, 'interest'), Eco.level(v, 'security')]]));
   if (me) { const max = Combat.maxHp(room, viewerId); snap.my = { st: Math.round(me.st), hp: Math.round(me.hp ?? max), max, mul: +(me.mul || 1).toFixed(3), cd: Math.max(0, (me.tackleCd || 0) - t), run: !!me.running, wet: WorldGen.inWater(w, me.x, me.y), waterIceMs: Math.max(0, (me.waterFreezeUntil || 0) - t) }; }

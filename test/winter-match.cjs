@@ -118,7 +118,11 @@ test('tackle spills 10% by quantity, pickup is range checked and excess stays pu
   const drop = g.drops[0]; assert.equal(drop.items.length, 2);
   assert.equal(Game.action(r, 2, 'pickup', { id: drop.id }).ok, false, 'knocked-down victim cannot immediately collect');
   a.slide = null;
-  assert.equal(Game.action(r, 1, 'pickup', { id: drop.id }).count, 1);
+  assert.deepEqual(Game.snapshotFor(r, 1).dr[0][5], [[loot.id, loot.grade]]);
+  const picked = Game.action(r, 1, 'dig', {});
+  assert.equal(picked.count, 1); assert.equal(picked.picked, true); assert.equal(a.dig, null);
+  assert.equal(picked.items[0].drop.name, item.name);
+  assert.equal(picked.items[0].drop.price, Eco.unitPrice(r.cfg, loot));
   assert.equal(Game.action(r, 1, 'pickup', { id: drop.id }).ok, false);
   assert.equal(drop.items.length, 1);
   a.x += 50; taker.bag[0].n--;
@@ -146,7 +150,10 @@ test('frost needs two uninterrupted hits, ultimate freezes rather than stunning'
 test('battle shovel restores five basic snowballs only after digging', () => {
   const r = setup('battle'), s = r.game.pos.get(1), inv = Eco.invOf(r, 1);
   Object.assign(s, floor(r, (x, y) => !World.inWater(r.game.world, x, y)));
-  assert.equal(Game.action(r, 1, 'dig', {}).ok, false); inv.ammo.basic = 0;
+  assert.ok(Game.action(r, 1, 'dig', {}).ok);
+  const before = inv.ammo.basic;
+  s.dig.endsAt = Date.now() - 1; Game.tick(r); assert.equal(inv.ammo.basic, before + 5);
+  inv.ammo.basic = 0;
   assert.equal(Game.action(r, 1, 'throw', { dx: 1 }).empty, 'basic');
   assert.ok(Game.action(r, 1, 'dig', {}).ok); Game.tick(r); assert.equal(inv.ammo.basic, 0);
   s.dig.endsAt = Date.now() - 1; Game.tick(r); assert.equal(inv.ammo.basic, 5);
@@ -251,8 +258,24 @@ test('effective cooldown is per shot and an early release has a shorter range', 
   assert.equal(Combat.throwBall(r, 1, { dx: 1, strength: .1 }).cd, 1.3);
   assert.equal(Combat.throwBall(r, 1, { dx: 1, ball: 'stone', strength: 1 }).cd, true);
   s.cdUntil = 0;
-  assert.equal(Combat.throwBall(r, 1, { dx: 1, strength: 1 }).cd, 1.3);
+  assert.ok(Combat.chargeStart(r, 1, { id: 1 }).ok);
+  s.throwCharge.at -= r.cfg.combat.chargeSec * 1000;
+  assert.equal(Combat.throwBall(r, 1, { dx: 1, strength: 1, chargeId: 1 }).cd, 1.3);
   assert.ok(g.balls[0].range < g.balls[1].range && g.balls[0].sp < g.balls[1].sp);
+  assert.ok(g.balls[0].power < g.balls[1].power);
+  assert.deepEqual(g.balls.map(b => [b.x, b.y]), [[s.x, s.y - 9], [s.x, s.y - 9]]);
+});
+
+test('natural recovery waits after a hit, caps at full health and does not revive', () => {
+  const r = setup('battle'), s = r.game.pos.get(1), max = Combat.maxHp(r, 1);
+  Object.assign(s, floor(r, (x, y) => !World.inWater(r.game.world, x, y)));
+  r.cfg.player.healPerSec = 3; r.cfg.player.healDelaySec = 4;
+  Combat.damage(r, 1, 4, 2, 'basic'); assert.equal(s.hp, max - 4);
+  Combat.tick(r, 1); assert.equal(s.hp, max - 4);
+  s.lastDamageAt -= 4500;
+  Combat.tick(r, 1); assert.equal(s.hp, max - 1);
+  Combat.tick(r, 1); assert.equal(s.hp, max);
+  Combat.kill(r, 1, 2, 'basic'); Combat.tick(r, 1); assert.equal(s.hp, 0);
 });
 
 test('security stuns, notifies only the owner, and loot needs delivery', () => {
@@ -398,6 +421,7 @@ test('special ammo is only sold in packs of six, from wallet and vault', () => {
 
 for (const type of ['grinch', 'santa']) test(`${type}: only the winning side receives the boss reward`, () => {
   const r = setup('battle'), g = r.game;
+  r.cfg.combat.chargeSec = 0;
   r.cfg.boss.hp = 4; g.snowmen.p1 = 30;
   assert.ok(Combat.spawnBoss(r, type).ok); assert.equal(Combat.spawnBoss(r, type).ok, false);
   const b = g.boss;
@@ -462,6 +486,7 @@ for (const type of ['santa', 'grinch']) test(`${type}: telegraphed snowball can 
 
 test('practice dummy uses the admin position, allows an in-game HP change, and grants no reward', () => {
   const r = setup('battle'), g = r.game, a = g.pos.get(1);
+  r.cfg.combat.chargeSec = 0;
   assert.equal(Game.adminAction(r, 1, { action: 'dummySpawn', hp: 10001 }).ok, false);
   const q = floor(r, (x, y) => [0, 8, 16, 24].every(dx => !g.combatH.isSolidPx(g.world, x + dx, y)));
   Object.assign(a, { x: q.x + 24, y: q.y });

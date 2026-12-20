@@ -512,12 +512,18 @@ function setPhase(room, phase, sec) {
 }
 
 const GUIDE = ['dig', 'bag', 'board', 'sell', 'buy', 'upgrade', 'deposit', 'interest', 'attack', 'loot', 'carry', 'done'];
+const TUTORIAL_ACTIONS = {
+  dig: ['dig', 'digCancel'], bag: ['tutorialBag'], board: ['board', 'tutorialBoardDone'],
+  sell: ['shopCheck', 'sell'], buy: ['shopCheck', 'ammo'], upgrade: ['shopCheck', 'upgrade'],
+  deposit: ['shopCheck', 'deposit'], interest: [], attack: ['throw', 'chargeStart', 'dig', 'digCancel'],
+  loot: ['loot', 'lootCancel'], carry: [], done: []
+};
 function tutorialStep(room, step) { room.tutorial.step = step; broadcastRoom(room); }
 function startTutorial(user, outfit) {
   const r = createRoom(user, { name: '눈싸움 훈련소', outfit }, true);
   if (!r.ok) return r;
   const room = rooms.get(r.roomId), cfg = room.cfg;
-  cfg.boss.chance = 0; cfg.snowman.meltTotalPct = 0; cfg.gather.lossMaxPct = 0; cfg.vault.lootSec = 1; cfg.vault.lootMinGold = 25; cfg.vault.interestPct = 30;
+  cfg.boss.chance = 0; cfg.snowman.meltTotalPct = 0; cfg.gather.lossMaxPct = 0; cfg.vault.lootSec = 1; cfg.vault.lootMinGold = 25; cfg.vault.interestPct = 30; cfg.vault.lootOnHit = 1;
   cfg.shop.prepareInHQ = 1; cfg.reward.startGold = Math.max(500, (Number(cfg.tables.upgrades.find(r => r.level === 2)?.price) || 0) + (Number(cfg.tables.snowballs.find(r => r.id === 'basic')?.price) || 0) + 150);
   room.status = 'playing'; room.game = { round: 1, phase: null, prepareReady: new Set(), results: [] };
   Game.create(room, io, roomTeams(room), SOLO_HATS);
@@ -529,6 +535,7 @@ function startTutorial(user, outfit) {
     if (step === 'attack' && g.tutorialBotDown) tutorialStep(room, 'loot');
     if (step === 'loot' && s?.cargo) tutorialStep(room, 'carry');
     if (step === 'carry' && Eco.statOf(room, user.id).loot > 0) tutorialStep(room, 'done');
+    else if (step === 'carry' && !s?.cargo) tutorialStep(room, 'loot');
   };
   return r;
 }
@@ -563,7 +570,7 @@ function onPhaseEnd(room) {
     const r = Game.battleResult(room); g.results.push(r);
     const name = (id) => (r.ranking.find(x => x.id === id) || {}).name;
     systemChat(room, r.draw ? `${r.round}라운드 공동 승리: ${r.winners.map(name).join(', ')}` : r.winner ? `${r.round}라운드 승리: ${name(r.winner)}` : `${r.round}라운드 종료`);
-    return setPhase(room, 'result', g.round >= room.settings.rounds ? room.cfg.phase.resultAutoSec : 0);
+    return setPhase(room, 'result', g.round >= room.settings.rounds ? room.cfg.phase.resultAutoSec : 10);
   }
   if (g.phase === 'result') {
     if (g.round >= room.settings.rounds) {
@@ -683,6 +690,12 @@ function gameInput(user, payload) {
 function gameAction(user, name, payload) {
   const room = roomOfPlayer(user);
   if (!room || room.status !== 'playing' || !room.game) return { ok: false, error: '게임 중이 아니에요' };
+  const step = room.tutorial?.step;
+  if (step && (!TUTORIAL_ACTIONS[step].includes(name) || payload?.fromVault === true ||
+    name === 'ammo' && payload?.id !== 'basic' || name === 'upgrade' && payload?.stat !== 'move' ||
+    step === 'attack' && name === 'dig' && Eco.invOf(room, user.id).ammo.basic)) {
+    return { ok: false, error: '지금은 위에 표시된 훈련만 할 수 있어요' };
+  }
   if (name === 'emote') {
     const s = room.game.pos.get(user.id), emoji = payload?.emoji;
     if (!s || !['gather', 'prepare', 'battle'].includes(room.game.phase) || !['❤️', '😠', '👍', '😛', '🏆'].includes(emoji)) return { ok: false };
@@ -695,7 +708,6 @@ function gameAction(user, name, payload) {
   if (room.tutorial && room.tutorial.step === 'board' && name === 'tutorialBoardDone' && room.tutorial.boardOpened) { tutorialStep(room, 'sell'); setPhase(room, 'prepare', 0); return { ok: true }; }
   const result = Game.action(room, user.id, name, payload);
   if (room.tutorial && result.ok) {
-    const step = room.tutorial.step;
     if (step === 'board' && name === 'board') room.tutorial.boardOpened = true;
     if (step === 'sell' && name === 'sell') tutorialStep(room, 'buy');
     if (step === 'buy' && name === 'ammo') tutorialStep(room, 'upgrade');

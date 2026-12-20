@@ -55,3 +55,26 @@ test('Fly startup refuses to create a database in an unmounted directory', { ski
   assert.match(res.stderr, /영구 디스크가 DATA_DIR에 연결되지 않아/);
   assert.deepEqual(fs.readdirSync(dir), []);
 });
+
+test('the new experience thresholds preserve existing levels, progress and ranking points across restart', (t) => {
+  const dir = fixture(t);
+  const seed = start(dir, `
+    const auth = require('./server/auth'), cfg = require('./server/config').getConfig(), { db } = require('./server/db');
+    const { user } = auth.register('LevelQA', 'test-player-pass');
+    cfg.version = 13; cfg.tables.levels.rows.forEach((row, i) => { row.xp = i * 100; });
+    db.prepare('UPDATE config SET data = ? WHERE id = 1').run(JSON.stringify(cfg));
+    db.prepare('INSERT INTO profiles (user_id, xp, contribution) VALUES (?, 1950, 777)').run(user.id);
+  `);
+  assert.equal(seed.status, 0, seed.stderr);
+  for (let i = 0; i < 2; i++) {
+    const check = start(dir, `
+      const assert = require('node:assert/strict'), profile = require('./server/profile');
+      const p = profile.get(1), cfg = require('./server/config').getValues();
+      assert.equal(p.level, 20);
+      assert.equal(p.xp - p.levelXP, Math.floor((p.nextXP - p.levelXP) / 2));
+      assert.ok(p.nextXP - p.levelXP > p.levelXP - cfg.tables.levels.at(-2).xp);
+      assert.equal(profile.leaderboard(0, 1).rows[0].score, 777);
+    `);
+    assert.equal(check.status, 0, check.stderr);
+  }
+});

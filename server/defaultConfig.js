@@ -18,8 +18,8 @@ const text = (label, value) => ({ label, value, type: 'text' });
 const guide = [
   ['dig', '우리 본부 문을 나가 눈더미를 찾아요. 옆에서 E 키 또는 파기 버튼으로 선물을 캐요.'], ['bag', '도구 막대 오른쪽의 가방을 열어 선물 가격을 확인해요.'],
   ['board', '왼쪽 위 팀원 상태바를 눌러 상황판을 읽고 닫아요.'], ['sell', '노란 상점 버튼을 눌러 방금 캔 선물을 팔아요.'],
-  ['buy', '상점의 눈덩이 탭에서 눈덩이를 구매해요.'], ['upgrade', '상점의 강화 탭에서 원하는 능력치를 한 번 강화해요.'],
-  ['deposit', '금고 탭에서 골드를 넣어 봐요. 다음 라운드에 받을 이자도 확인할 수 있어요.'], ['interest', '금고에 이자가 붙었어요! 상점을 닫고 준비완료를 눌러요.'],
+  ['buy', '기본 눈덩이 10개를 구매해요.'], ['upgrade', '이동 속도를 한 번 강화해요.'],
+  ['deposit', '아래 지갑에서 돈 그림을 누르고 입금해요.'], ['interest', '금고에 이자가 붙었어요! 상점을 닫고 준비완료를 눌러요.'],
   ['attack', '우리 본부 문을 나가 눈사람 봇을 쓰러뜨려요. 터치는 오른쪽 조준 막대를 밀었다 떼요.'],
   ['loot', '연습 본부의 금고에서 금액을 보고 금고 털기를 눌러요.'], ['carry', '오른쪽 미니맵으로 내 본부를 찾아요. 본부 문을 지나 안으로 들어가면 골드를 받아요.'],
   ['done', '연습을 마쳤어요! 실제 경기에서 친구들과 만나 보세요.']
@@ -39,7 +39,10 @@ for (const [i, [name, color, level]] of Avatar.titles.entries()) if (i) {
 module.exports = {
   settings: {
     cosmetics: { label: '치장품 · 칭호', items: looks },
-    progression: { label: '경험치와 레벨', items: { step: S('마지막 설정 레벨 이후 1레벨에 필요한 경험치', 100, 1, 10000000, 1, 'XP') } },
+    progression: { label: '경험치와 레벨', items: {
+      step: S('레벨 표 이후 기준 경험치', 100, 1, 10000000, 1, 'XP'),
+      rise: S('레벨 표 이후 레벨마다 늘어나는 경험치', 15, 1, 1000, 1, 'XP')
+    } },
     tutorial: { label: '튜토리얼 안내', items: Object.fromEntries(guide.map(([key, value], i) => [key, text(`${i + 1}. ${value.split(' ').slice(0, 3).join(' ')}`, value)])) },
     layout: { label: '경기 화면 배치', items: layout },
     room: {
@@ -86,6 +89,8 @@ module.exports = {
       label: '플레이어',
       items: {
         hp: S('플레이어 체력', 100, 1, 1000, 1, 'HP'),
+        healPerSec: S('전투 중 초당 자연 회복', 2, 0, 30, .5, 'HP'),
+        healDelaySec: S('피격 후 자연 회복 대기', 4, 0, 30, .5, '초'),
         moveSpeed: S('기본 이동 속도', 80, 10, 400, 1, 'px/초'),
         respawnSec: S('부활 시간', 5, 0, 60, 1, '초'),
         spawnInvulnSec: S('부활 후 무적', 2, 0, 10, 0.5, '초'),
@@ -316,7 +321,7 @@ module.exports = {
     levels: {
       label: '레벨별 누적 경험치',
       columns: [{ key: 'level', label: '레벨', type: 'number', min: 1, max: 1000, step: 1 }, { key: 'xp', label: '필요한 누적 경험치', type: 'number', min: 0, max: 1000000000, step: 1 }],
-      rows: Array.from({ length: 20 }, (_, i) => ({ level: i + 1, xp: i * 100 }))
+      rows: Array.from({ length: 20 }, (_, i) => ({ level: i + 1, xp: i * 100 + 15 * (i * (i - 1) / 2) }))
     },
     grades: {
       label: '등급',

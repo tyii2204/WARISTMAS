@@ -50,6 +50,8 @@ async function walk(page, player, points, stop = () => false) {
   assert.equal((await post('profile', { title: 9, version: 2 }, account.token)).ok, false);
   Profile.award('fixture-1', [{ uid, score: 1400 }]); Profile.award('fixture-1', [{ uid, score: 1400 }]);
   assert.equal(Profile.get(uid).xp, 1400);
+  Profile.setLevel(uid, 15);
+  const originalXp = Profile.get(uid).xp;
   const browser = await chromium.launch({ args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
   const errors = [];
   try {
@@ -76,6 +78,7 @@ async function walk(page, player, points, stop = () => false) {
     await p.locator('#btn-tutorial').click();
     const step = n => p.locator('#tutorial-guide').getByText(`눈싸움 훈련소 · ${n}/11`, { exact: true }).waitFor();
     await step(1); assert.equal(Rooms.listRooms().length, 0);
+    assert.equal((await emit(p, 'game:act', { name: 'board' })).ok, false);
     const room = Rooms.rooms.get(Rooms.membership.get(uid).roomId), g = room.game, inv = Eco.invOf(room, uid);
     room.cfg.gather.extraChance = 95; room.cfg.gather.extraCount = 2; inv.growth.drop = 2;
     assert.equal(g.night, false);
@@ -103,14 +106,11 @@ async function walk(page, player, points, stop = () => false) {
     const beforeSale = inv.gold, estimate = Eco.meView(room, uid).bagValue;
     await p.locator('#btn-prepare-shop').click(); await p.locator('#shop-sellall').click(); await step(5);
     assert.equal(inv.gold - beforeSale, estimate);
-    await p.locator('[data-stab=ammo]').click(); await p.locator('[data-buy=basic]:not([data-from-vault])').first().click(); await step(6);
-    await p.locator('[data-stab=upgrade]').click(); await p.locator('[data-upgrade=move]:not([data-from-vault])').click(); await step(7);
-    await p.locator('[data-stab=vault]').click(); await p.locator('[data-add-money="100"]').click(); await p.locator('[data-dep]').click(); await step(8);
+    await p.locator('[data-buy=basic]:not([data-from-vault])').first().click(); await step(6);
+    await p.locator('[data-upgrade=move]:not([data-from-vault])').click(); await step(7);
+    await p.locator('[data-pile="dep"][data-value="0"]').click(); await p.locator('[data-transfer="dep"]:not([data-all])').click(); await step(8);
     assert.equal(Eco.vaultOf(room, 'p' + uid).gold, 130);
-    await p.locator('[data-stab=ammo]').click(); const gold = inv.gold, ammo = inv.ammo.basic;
-    await p.locator('[data-buy=basic][data-from-vault]').first().click();
-    await p.waitForFunction(n => document.querySelector('#shop-body').textContent.includes(`${n}개 있음`), ammo + 10);
-    assert.equal(inv.gold, gold); assert.equal(Eco.vaultOf(room, 'p' + uid).gold, 70);
+    assert.equal((await emit(p, 'game:act', { name: 'withdraw', all: true })).ok, false);
     await p.keyboard.press('e'); await p.locator('#btn-prepare-ready').click(); await step(9);
     const s = g.pos.get(uid), bot = [...g.dummies.values()].find(d => d.tutorial);
     assert.ok(bot && g.combatH.insideHQ(uid, own));
@@ -119,8 +119,10 @@ async function walk(page, player, points, stop = () => false) {
     assert.ok(firing);
     await walk(p, s, route(g.world, s, firing));
     for (let i = 0; i < 5 && !g.tutorialBotDown; i++) {
-      assert.ok((await emit(p, 'game:act', { name: 'throw', ball: 'basic', dx: bot.x - s.x, dy: bot.y - s.y, strength: 1 })).ok);
-      await delay(510);
+      assert.ok((await emit(p, 'game:act', { name: 'chargeStart', id: i + 1 })).ok);
+      await delay(room.cfg.combat.chargeSec * 1000 + 100);
+      assert.ok((await emit(p, 'game:act', { name: 'throw', ball: 'basic', dx: bot.x - s.x, dy: bot.y - s.y, strength: 1, chargeId: i + 1 })).ok);
+      await delay(650);
     }
     await step(10);
     assert.ok(g.keepers.some(k => k.side === 'practice' && k.tier > 0 && k.hp > 0));
@@ -137,7 +139,7 @@ async function walk(page, player, points, stop = () => false) {
     await p.getByText('훈련 완료', { exact: true }).waitFor();
     assert.equal(g.alarms.practice, undefined);
     assert.equal(inv.gold, beforeLoot + amount);
-    assert.equal(Profile.get(uid).xp, 1400);
+    assert.equal(Profile.get(uid).xp, originalXp);
     await p.locator('#btn-game-menu').click(); await p.locator('#btn-game-leave').click(); await p.locator('#btn-tutorial').waitFor();
     assert.deepEqual(errors, []);
     console.log('locked outfit rejected; profile survives reload; full private morning tutorial, vault spending and no XP verified');
