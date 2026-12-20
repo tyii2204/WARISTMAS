@@ -139,10 +139,16 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     assert.equal(v.gold, 850); assert.equal(second.gold, 0);
     await mate.screenshot({ path: '/tmp/opencode/waristmas-vault-touch.png' });
     await host.screenshot({ path: '/tmp/opencode/waristmas-vault-desktop.png' });
+    const standardArt = await host.locator('.vault-safe .vault-room-pixel').getAttribute('src');
+    v.growth.security = 10;
     const wd = { name: 'withdraw', amount: 800 };
     const race = await Promise.all([emit(host, 'game:act', wd), emit(mate, 'game:act', wd)]);
     assert.equal(race.filter(r => r.ok).length, 1); assert.equal(v.gold, 50);
     assert.match(race.find(r => !r.ok).error, /잔액이 줄었어요/);
+    await host.locator('.vault-safe [data-steel=elite]').waitFor();
+    assert.notEqual(await host.locator('.vault-safe .vault-room-pixel').getAttribute('src'), standardArt);
+    await host.screenshot({ path: '/tmp/opencode/waristmas-vault-elite.png' });
+    v.growth.security = 4;
     await transfer(mate, 'wd', true).tap();
     await mate.waitForFunction(() => document.querySelector('.vault-safe strong')?.textContent === '0G');
     assert.equal(v.gold, 0);
@@ -202,6 +208,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await mate.screenshot({ path: '/tmp/opencode/waristmas-battle-touch.png' });
 
     // Real loot action as the enemy, then simulate a fatal hit at a clear floor tile.
+    room.cfg.vault.lootOnHit = 1; // Keep incidental keeper throws from cancelling this transfer check.
     const l = g.lootable[own], carrier = g.pos.get(c), picker = g.pos.get(b);
     const gold = 4430;
     v.gold = gold;
@@ -211,15 +218,18 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await enemy.keyboard.press('e');
     await enemy.waitForFunction(() => WGame.G.bm?.loot);
     carrier.loot.endsAt = 0; Combat.tick(room, 0);
+    assert.ok(carrier.loot?.ready, 'enemy stayed within reach while opening the vault');
     await enemy.locator('#raid-vault[open]').waitFor();
     assert.equal(await host.locator('#raid-vault[open]').count(), 0);
     assert.equal(await enemy.locator('.raid-safe .vault-shelf').getAttribute('data-steel'), 'reinforced');
     assert.equal(await pile(enemy, 'raid', 2).getAttribute('data-count'), '2');
+    assert.equal(await pile(enemy, 'raid', 1).getAttribute('data-split'), '');
+    await pile(enemy, 'raid', 1).locator('.vault-icon').waitFor();
     await mouseDrag(enemy, pile(enemy, 'raid', 2), enemy.locator('[data-raid-bag]'));
     await enemy.getByLabel('가방에 담은 금액').filter({ hasText: '1,000G' }).waitFor();
     assert.equal(await pile(enemy, 'raid', 2).getAttribute('data-count'), '1');
     assert.equal(v.gold, 3430);
-    assert.equal(await enemy.locator('.raid-bag-item svg').count(), 1);
+    assert.equal(await enemy.locator('.raid-bag-item .vault-icon').count(), 1);
     assert.equal(await enemy.locator('.raid-bag-item small').textContent(), '1,000G');
     await enemy.screenshot({ path: '/tmp/opencode/waristmas-raid-desktop.png' });
     await mouseDrag(enemy, pile(enemy, 'raid', 2), enemy.locator('[data-raid-bag]'));
@@ -266,7 +276,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     assert.equal(await pile(mate, 'raid', 0).getAttribute('data-count'), '1');
     await touchDrag(pile(mate, 'raid', 3), mate.locator('[data-raid-bag]'));
     await mate.getByLabel('가방에 담은 금액').filter({ hasText: '128G' }).waitFor();
-    assert.equal(await mate.locator('.raid-bag-item svg').count(), 2);
+    assert.equal(await mate.locator('.raid-bag-item .vault-icon').count(), 2);
     assert.deepEqual(await mate.locator('.raid-bag-item small').allTextContents(), ['100G', '28G']);
     assert.ok(await mate.locator('[data-raid-take]').evaluate(b => b.getBoundingClientRect().bottom <= b.closest('dialog').getBoundingClientRect().bottom - 4));
     await mate.screenshot({ path: '/tmp/opencode/waristmas-raid-touch.png' });
