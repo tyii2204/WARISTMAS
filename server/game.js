@@ -447,6 +447,7 @@ const ACTIONS = {
   chargeStart: Combat.chargeStart,
   ult: (room, uid, p) => Combat.ultimate(room, uid, p),
   loot: (room, uid) => Combat.lootStart(room, uid),
+  lootTake: Combat.lootTake,
   lootCancel: (room, uid) => Combat.lootCancel(room, uid, ''),
   dig: (room, uid, p) => startDig(room, uid, p),
   digCancel: (room, uid) => cancelDig(room, uid),
@@ -585,6 +586,13 @@ function tick(room) {
           Eco.addStat(room, uid, 'tackles');
           g.fx = g.fx || []; g.fx.push({ k: 'tackle', v: vid, by: uid, x: Math.round(v.x), y: Math.round(v.y) });
           s.slide = null; break;
+        }
+        const boss = g.boss;
+        if (boss && g.phase === 'battle' && room.cfg.gather.tackleBattleDamage && s.slide
+            && (boss.x - startX) * vx + (boss.y - startY) * vy >= -4 * travel
+            && Motion.sweptHit(startX, startY, s.x, s.y, boss.x, boss.y, 23, (x, y) => isSolidPx(w, x, y - 1))
+            && Combat.hitBoss(room, { owner: uid, type: 'tackle', power: 1, dx: s.slide.dx, dy: s.slide.dy })) {
+          Eco.addStat(room, uid, 'tackles'); s.slide = null;
         }
         continue;
       }

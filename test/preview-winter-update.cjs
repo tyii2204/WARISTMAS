@@ -193,6 +193,8 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     const seenScore = await tally(a);
     assert.ok((await emit(a, 'game:act', { name: 'loot' })).ok);
     sa().loot.endsAt = 0;
+    await a.locator('[data-pile=raid][data-value="0"]').click();
+    await a.locator('[data-raid-take]').click();
     await a.locator('#cargo-hud').waitFor();
     assert.equal(await tally(a), seenScore, 'picking up loot is not a scored delivery');
     await Promise.all([a, b].map(p => p.locator('#vault-alert').getByText('금고 털림!', { exact: true }).waitFor()));

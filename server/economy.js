@@ -144,6 +144,19 @@ function buyUpgrade(room, uid, p) {
   if (!Object.hasOwn(GROWTH, id)) return no('강화할 분야를 골라 주세요');
   const target = ['interest', 'security'].includes(id) ? vaultOf(room, vaultIdOf(room, uid)) : inv;
   const lv = level(target, id);
+  if (p.all === true) {
+    if (room.tutorial || !['move', 'hp', 'carry', 'throw', 'bag'].includes(id)) return no('캐릭터 강화에서만 최대로 올릴 수 있어요');
+    let to = lv, cost = 0;
+    while (to < MAX_LV) {
+      const row = lvRow(cfg.tables.upgrades, to + 1);
+      const price = Number(row?.price);
+      if (!Number.isFinite(price) || price < 0 || cost + price > inv.gold) break;
+      cost += price; to++;
+    }
+    if (to === lv || p.to !== to || p.cost !== cost) return no('골드나 단계가 달라졌어요. 강화 금액을 다시 확인해 주세요.');
+    inv.gold -= cost; (inv.growth ||= {})[id] = to;
+    return ok({ msg: `${GROWTH[id]} ${to}단계 · ${cost.toLocaleString('ko-KR')}G 사용` });
+  }
   if (lv >= MAX_LV) return no('이미 엔젤(10단계)이에요');
   const next = lvRow(['luck', 'speed', 'drop'].includes(id) ? cfg.tables.shovels : cfg.tables.upgrades, lv + 1);
   if (!next) return no('다음 단계가 표에 없어요');
@@ -345,7 +358,12 @@ function loseUnsold(room) {
       if (junkEffect(cfg, e.id) === 'coupon') continue;
       let k = 0;
       for (let i = 0; i < e.n; i++) if (rand() * 100 < rand() * max) k++;
-      if (k) { e.n -= k; lost.push({ id: e.id, kind: e.kind, grade: e.grade, n: k }); addStat(room, uid, 'lost', k); }
+      if (k) {
+        const row = (e.kind === 'item' ? cfg.tables.items : cfg.tables.junk).find(r => r.id === e.id);
+        e.n -= k;
+        lost.push({ id: e.id, kind: e.kind, grade: e.grade, n: k, name: row?.name || e.id, value: unitPrice(cfg, e) * k, estimate: e.kind !== 'item' && Number(row?.priceMax) > Number(row?.price) });
+        addStat(room, uid, 'lost', k);
+      }
     }
     inv.bag = inv.bag.filter(b => b.n > 0);
     if (lost.length) out.set(uid, lost);

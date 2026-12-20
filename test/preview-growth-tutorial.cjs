@@ -130,8 +130,10 @@ async function walk(page, player, points, stop = () => false) {
     assert.equal(g.snowmen.practice, room.cfg.snowman.hp);
     const l = g.lootable.practice;
     await walk(p, s, route(g.world, s, (x, y) => Math.hypot(l.x - x, l.y - y) <= 25 && World.inHQ(l.base, Math.floor(x / 16), Math.floor((y - 2) / 16))));
-    const atVault = [s.x, s.y], beforeLoot = inv.gold;
-    await p.locator('#btn-act').getByText('금고 털기').click(); await step(11); await p.locator('#cargo-hud').waitFor();
+    const atVault = [s.x, s.y], beforeLoot = inv.gold, homeVault = Eco.vaultOf(room, own.id), beforeDelivery = homeVault.gold;
+    await p.locator('#btn-act').getByText('금고 털기').click();
+    await p.locator('[data-pile=raid][data-value="0"]').click(); await p.locator('[data-raid-take]').click();
+    await step(11); await p.locator('#cargo-hud').waitFor();
     await p.waitForFunction(() => WGame.G.alarms.some(a => a.side === 'practice' && a.siren && a.light));
     assert.deepEqual([s.x, s.y], atVault, 'picking up gold must not move the player');
     assert.equal(inv.gold, beforeLoot);
@@ -139,7 +141,7 @@ async function walk(page, player, points, stop = () => false) {
     await walk(p, s, route(g.world, s, { x: own.x * 16 + 8, y: own.y * 16 + 8 }), () => !s.cargo);
     await p.getByText('훈련 완료', { exact: true }).waitFor();
     assert.equal(g.alarms.practice, undefined);
-    assert.equal(inv.gold, beforeLoot + amount);
+    assert.equal(inv.gold, beforeLoot); assert.equal(homeVault.gold, beforeDelivery + amount);
     assert.equal(Profile.get(uid).xp, originalXp);
     await p.locator('#btn-game-menu').click(); await p.locator('#btn-game-leave').click(); await p.locator('#btn-tutorial').waitFor();
     assert.deepEqual(errors, []);

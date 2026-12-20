@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=waristmas17">
+<link rel="stylesheet" href="/css/style.css?v=waristmas18">
 </head>
 <body>
   <canvas id="bg" aria-hidden="true"></canvas>
@@ -57,7 +57,7 @@
       </div>
     </aside>
     <button id="btn-scene-motion" class="btn btn-glass scene-motion" type="button" aria-pressed="false">배경 움직임 멈추기</button>
-    <div class="version">v0.17</div>
+    <div class="version">v0.18</div>
   </section>
 
   <dialog id="ranking-dialog" class="avatar-dialog" aria-labelledby="ranking-title">
@@ -269,6 +269,11 @@
       <div id="game-chat-log" class="chat-log"></div>
       <form id="game-chat-form" class="chat-form"><input id="game-chat-input" name="message" aria-label="게임 채팅" maxlength="120" placeholder="채팅…" autocomplete="off"><button type="submit" class="btn btn-glass">보내기</button></form>
     </div>
+    <dialog id="raid-vault" class="raid-vault glass" aria-labelledby="raid-vault-title" aria-describedby="raid-instructions">
+      <div class="raid-heading"><h2 id="raid-vault-title">적 금고</h2><button type="button" class="btn btn-glass" id="raid-cancel">닫기</button></div>
+      <p class="vault-instruction" id="raid-instructions">가져갈 물건을 눌러 골라요. 본부에 도착하면 우리 금고에 들어가요.</p>
+      <div id="raid-vault-body"></div>
+    </dialog>
   </section>
 </div>
 
@@ -400,15 +405,15 @@
 <script src="/js/motion.js?v=winter9"></script>
 <script src="/js/art-core.js"></script>
 <script src="/js/avatar.js?v=training1"></script>
-<script src="/js/art.js?v=waristmas141"></script>
+<script src="/js/art.js?v=waristmas18"></script>
 <script src="/js/boss-art.js?v=waristmas14"></script>
 <script src="/js/art-world.js?v=winter9"></script>
 <script src="/js/winter-light.js?v=winter22"></script>
 <script src="/js/impact.js?v=waristmas13"></script>
 <script src="/js/scene.js?v=waristmas16"></script>
-<script src="/js/audio.js?v=waristmas14"></script>
-<script src="/js/game.js?v=waristmas17"></script>
+<script src="/js/audio.js?v=waristmas18"></script>
+<script src="/js/game.js?v=waristmas18"></script>
 <script src="/js/hud-layout.js?v=waristmas11"></script>
-<script src="/js/app.js?v=waristmas17"></script>
+<script src="/js/app.js?v=waristmas18"></script>
 </body>
 </html>

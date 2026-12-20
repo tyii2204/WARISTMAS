@@ -817,23 +817,37 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
 .vault-scene header div + div { text-align:right; }
 .vault-scene header span { font-size:.76rem; color:#d7e1ef; }
 .vault-scene header :is(strong,output) { color:#fff2c5; font-size:clamp(1rem,4vw,1.45rem); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
-.vault-shelf { --wall:#293d52; --side:#162333; --floor:#435c6d; --seam:#1c3044; position:relative; isolation:isolate; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:end; gap:3px; min-height:110px; padding:16px 10% 9px; border:5px solid #6b8294; outline:2px solid #0c1420; box-shadow:inset 0 0 0 2px #0b1426; background:var(--side); }
-.vault-shelf::before,.vault-shelf::after { content:''; position:absolute; inset:0; z-index:-1; }
-.vault-shelf::before { clip-path:polygon(17% 20%,83% 20%,83% 65%,17% 65%); background:repeating-linear-gradient(0deg,var(--wall) 0 15px,var(--seam) 15px 17px); }
-.vault-shelf::after { clip-path:polygon(0 100%,17% 65%,83% 65%,100% 100%); background:repeating-linear-gradient(0deg,var(--floor) 0 12px,var(--seam) 12px 14px); }
-.vault-pocket .vault-shelf { --wall:#533829; --side:#37251f; --floor:#6a503b; --seam:#493025; border-color:#876447; }
-.vault-object { display:grid; justify-items:center; min-width:0; text-align:center; }
-.vault-object:nth-child(2) { transform:translateY(-9px); }
-.vault-pile { position:relative; display:grid; place-items:center; min-width:44px; min-height:48px; padding:0; border:0; background:none; color:#262013; font:inherit; font-size:.76rem; cursor:pointer; touch-action:manipulation; }
+.vault-shelf { position:relative; isolation:isolate; aspect-ratio:500/216; min-height:134px; background:#152332 url('/assets/vault-steel.svg') center/100% 100% no-repeat; container-type:inline-size; }
+.vault-pocket .vault-shelf { max-width:440px; margin-inline:auto; }
+.shop-card .vault-shelf { max-width:min(500px,100%); margin-inline:auto; }
+.vault-object { position:absolute; width:27%; height:33%; text-align:center; }
+.vault-object-0 { left:14%; top:43%; z-index:3; }
+.vault-object-1 { left:37%; top:56%; width:29%; z-index:4; }
+.vault-object-2 { left:65%; top:47%; width:23%; z-index:2; }
+.vault-object-3 { left:19%; top:66%; width:16%; height:23%; z-index:5; }
+.vault-pile { position:relative; display:block; width:100%; height:84%; min-height:30px; padding:0; border:0; background:none; color:#262013; font:inherit; font-size:.76rem; cursor:pointer; touch-action:manipulation; }
 .vault-pile[aria-disabled="true"] { cursor:default; }
-.vault-object.pile-empty .vault-sprites { opacity:.45; }
-.vault-pile.is-picked .vault-sprites { filter:drop-shadow(1px 0 #fff0a3) drop-shadow(-1px 0 #fff0a3) drop-shadow(0 1px #fff0a3) drop-shadow(0 -1px #fff0a3); }
-.vault-caption { font-size:.74rem; line-height:1.25; color:#fff; text-shadow:0 1px 2px #000,0 0 5px #000; }
+.vault-pile:disabled .vault-sprites { opacity:.64; }
+.vault-pile.is-picked .vault-sprites { filter:drop-shadow(1px 0 #fff7bd) drop-shadow(-1px 0 #fff7bd) drop-shadow(0 1px #fff7bd) drop-shadow(0 -1px #fff7bd) drop-shadow(0 0 5px #ffb438); }
+.vault-caption { display:block; position:relative; pointer-events:none; margin-top:1px; font-size:clamp(.59rem,2.8cqi,.85rem); line-height:1.2; color:#fff; text-shadow:0 1px 2px #000,0 0 5px #000,0 0 4px #000; }
 .vault-caption b { white-space:nowrap; color:#ffe594; }
-.vault-sprites { display:grid; place-items:center; align-items:end; min-height:45px; padding-top:12px; }
-.vault-sprites svg { width:30px; height:30px; grid-area:1/1; transform:translate(var(--x),var(--y)); shape-rendering:crispEdges; }
-.vault-picked { position:absolute; top:2px; right:3px; padding:1px 3px; border-radius:4px; background:#ffe178; color:#262013; font-weight:800; }
-.vault-empty { grid-column:1/-1; text-align:center; color:#d2d9df; font-size:.75rem; }
+.vault-sprites { position:absolute; inset:0; filter:drop-shadow(2px 3px 1px #060d17); }
+.vault-sprites svg { position:absolute; width:52%; max-width:87px; left:var(--x); top:var(--y); z-index:var(--z); transform:rotate(var(--r)); shape-rendering:crispEdges; }
+.vault-object-3 svg { width:62%; }
+.vault-picked { position:absolute; z-index:1; top:2px; right:3px; padding:1px 4px; border:1px solid #fff4c6; background:#ffe178; color:#262013; font-weight:800; }
+.vault-empty { position:absolute; top:56%; width:100%; text-align:center; color:#eaf2f5; font-size:.85rem; }
+.raid-vault { width:min(660px,96vw); max-height:94dvh; margin:auto; padding:clamp(9px,2vw,20px); color:var(--text,#f3f8ff); background:#172338; border:1px solid #889fb4; overscroll-behavior:contain; }
+.raid-vault::backdrop { background:#09131bbd; }
+.raid-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px; }
+.raid-heading h2 { margin:0; font-size:clamp(16px,4vw,22px); text-wrap:balance; overflow-wrap:anywhere; }
+.raid-heading .btn { min-height:44px; }
+.raid-vault .vault-instruction { word-break:keep-all; }
+@media (max-height:480px) {
+  .raid-vault { padding:9px; }
+  .raid-vault .vault-scene { margin-bottom:0; }
+  .raid-vault .vault-shelf { max-width:clamp(290px,calc((94dvh - 227px) * 2.315),500px); margin-inline:auto; }
+  .shop-card .vault-shelf { max-width:clamp(290px,calc((94dvh - 180px) * 2.315),500px); }
+}
 .team-lead-note { margin:4px 0; font-size:.82rem; overflow-wrap:anywhere; }
 .tb-head > span:nth-child(2) { overflow-wrap:anywhere; }
 .team-form,.team-form label { display:grid; gap:4px; min-width:0; font-size:.82rem; }
@@ -890,6 +904,10 @@ body[data-phase=battle] #screen-game:has(#tutorial-guide:not(.hidden)) .game-cen
 .trap-shop-row .si { word-break:keep-all; overflow-wrap:anywhere; }
 .trap-shop-row .pack-buttons { grid-column:2; justify-content:flex-start; }
 .trap-shop-row .pack-buttons .btn { white-space:normal; max-width:100%; overflow-wrap:anywhere; }
+.ammo-shop-row { display:grid; grid-template-columns:40px minmax(0,1fr); align-items:start; }
+.ammo-shop-row .si { word-break:keep-all; overflow-wrap:anywhere; }
+.ammo-shop-row .pack-buttons { grid-column:2; justify-content:flex-start; }
+.ammo-shop-row .pack-buttons .btn { max-width:100%; white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
 #vault-alert { position:absolute; inset:34% 0 auto; z-index:8; text-align:center; font:clamp(26px,5vw,60px) var(--font-bold); color:#ffe1e5; text-shadow:0 2px 8px #3c111c; pointer-events:none; opacity:.84; }
 #result-panel:not(.award-stage) .result-body { grid-template-columns:minmax(0,1fr); }
 #result-panel.team-stage .result-card { width:min(1100px,100%); min-height:min(620px,100%); }
