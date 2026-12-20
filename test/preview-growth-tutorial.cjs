@@ -85,6 +85,11 @@ async function walk(page, player, points, stop = () => false) {
     const pile = [...g.piles].sort((a, b) => Math.hypot(a.x * 16 + 8 - start.x, a.y * 16 + 10 - start.y) - Math.hypot(b.x * 16 + 8 - start.x, b.y * 16 + 10 - start.y))[0];
     await walk(p, start, route(g.world, start, { x: pile.x * 16 + 8, y: pile.y * 16 + 24 }));
     await p.locator('#btn-act').getByText('파기', { exact: true }).click(); await step(2);
+    const collected = inv.bag[0];
+    const price = p.locator('#toast.show .toast-price');
+    assert.equal(await price.textContent(), `판매가 ${(Eco.unitPrice(room.cfg, collected) * collected.n).toLocaleString('ko-KR')}G`);
+    assert.ok(await price.evaluate(el => el.offsetTop > 12 && parseFloat(getComputedStyle(el).fontSize) < parseFloat(getComputedStyle(el.parentNode).fontSize)));
+    await p.screenshot({ path: '/tmp/opencode/waristmas-gather-price.png' });
     const itemName = room.cfg.tables.items[0].name;
     await p.getByText(`${room.cfg.tables.grades[0].name} ${itemName} ×3`, { exact: true }).waitFor();
     assert.equal(Eco.bagCount(inv), 3);
