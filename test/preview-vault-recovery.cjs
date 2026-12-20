@@ -55,6 +55,9 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     first.gold = 1427; second.gold = 0; v.gold = 1350;
     assert.ok(Rooms.adminSkipPhase(qa).ok);
     await host.waitForFunction(() => document.body.dataset.phase === 'prepare' && WGame.G.me);
+    const clock = mate.locator('#prepare-clock');
+    await clock.waitFor(); assert.match(await clock.textContent(), /^\d\d:\d\d$/);
+    assert.ok(await clock.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }));
     const door = g.world.bases.find(base => base.id === own).door;
     const threshold = door.y * 16, hostPos = g.pos.get(a);
     await host.bringToFront();
@@ -74,6 +77,27 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     const pile = (p, key, i) => p.locator(`[data-pile=${key}][data-value="${i}"]`);
     const transfer = (p, key, all = false) => p.locator(`[data-transfer=${key}]${all ? '[data-all]' : ':not([data-all])'}`);
     const total = (p, key) => p.locator(`[data-vault-total=${key}]`);
+    const center = async el => el.evaluate(node => {
+      const r = node.getBoundingClientRect(), bounds = node.closest('#shop-body, dialog').getBoundingClientRect();
+      const x = Math.round(r.x + r.width / 2), top = Math.max(r.top, bounds.top), bottom = Math.min(r.bottom, bounds.bottom, innerHeight);
+      if (top >= bottom) throw new Error(`Drag point clipped: ${node.outerHTML.slice(0, 80)} at ${r.top} within ${bounds.top}–${bounds.bottom}`);
+      const y = Math.round((top + bottom) / 2);
+      if (!node.contains(document.elementFromPoint(x, y))) throw new Error(`Drag point covered by ${document.elementFromPoint(x, y)?.className}`);
+      return { x, y };
+    });
+    const mouseDrag = async (p, from, to) => {
+      const a = await center(from), b = await center(to);
+      await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(b.x, b.y, { steps: 8 }); await p.mouse.up();
+    };
+    const zone = (p, key) => p.locator(`[data-vault-zone=${key}] header`);
+    const cdp = await mate.context().newCDPSession(mate);
+    const touchDrag = async (from, to) => {
+      const a = await center(from), b = await center(to);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [a] });
+      for (let i = 1; i <= 4; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: Math.round(a.x + (b.x - a.x) * i / 4), y: Math.round(a.y + (b.y - a.y) * i / 4) }] });
+      await delay(150);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
     await pile(host, 'wd', 2).click(); await pile(host, 'wd', 0).click(); await pile(host, 'wd', 0).click();
     await pile(host, 'dep', 1).click();
     assert.equal(await total(host, 'wd').textContent(), '1,200G');
@@ -82,9 +106,15 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await host.locator('[data-vault-reset]').click();
     assert.equal(await total(host, 'wd').textContent(), '0G'); assert.equal(await total(host, 'dep').textContent(), '0G');
     assert.equal(first.gold, 1427); assert.equal(v.gold, 1350);
-    await pile(host, 'dep', 1).click(); await transfer(host, 'dep').click();
+    await host.locator('#shop-body').evaluate(el => { el.scrollTop = 0; });
+    await host.screenshot({ path:'/tmp/opencode/v019-vault-before-drag.png' });
+    await mouseDrag(host, pile(host, 'dep', 1), zone(host, 'wd'));
     await mate.waitForFunction(() => document.querySelector('.vault-safe strong')?.textContent === '1,850G');
     assert.equal(first.gold, 927); assert.equal(v.gold, 1850);
+    await touchDrag(pile(mate, 'wd', 0), zone(mate, 'dep'));
+    await mate.waitForFunction(() => document.querySelector('.vault-pocket strong')?.textContent === '100G');
+    await touchDrag(pile(mate, 'dep', 0), zone(mate, 'wd'));
+    await mate.waitForFunction(() => document.querySelector('.vault-pocket strong')?.textContent === '0G');
     await pile(mate, 'wd', 2).tap();
     await pile(host, 'wd', 2).click(); await transfer(host, 'wd').click();
     await mate.getByRole('status').filter({ hasText: '잔액이 달라졌어요' }).waitFor();
@@ -115,9 +145,10 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     const item = room.cfg.tables.items[0], grade = room.cfg.tables.grades[0];
     for (let i = 0; i < 2; i++) Eco.addToBag(first, { kind: 'item', id: item.id, grade: grade.id });
     await emit(host, 'game:act', { name: 'deposit', all: true });
-    await host.locator('[data-stab=sell]').click();
     await host.waitForFunction(() => !document.querySelector('#shop-sellall').disabled);
-    await host.keyboard.press('Space'); await host.locator('#shop-body').getByText('팔 물건이 없어요.', { exact: false }).waitFor();
+    assert.match(await host.locator('#shop-sellall').textContent(), /스페이스바/);
+    await host.keyboard.press('Space');
+    await host.waitForFunction(() => document.querySelector('#shop-sellall').disabled);
     assert.equal(first.bag.length, 0);
     assert.ok(Rooms.adminSkipPhase(qa).ok);
     assert.equal(g.bossAt, Infinity);
@@ -134,7 +165,6 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await mate.locator('#big-banner').waitFor({ state: 'hidden' });
     const aimBox = await mate.locator('#aimstick').boundingBox(), moveBox = await mate.locator('#joystick').boundingBox(), chatBox = await mate.locator('.game-chat').boundingBox();
     assert.ok(aimBox && moveBox && chatBox && moveBox.y + moveBox.height < chatBox.y);
-    const cdp = await mate.context().newCDPSession(mate);
     const drag = async (box, dx, dy) => {
       const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -146,7 +176,10 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await drag(moveBox, 45, 0);
     assert.ok(matePos.x > beforeMove + 5);
     const touchAmmo = second.ammo.basic;
-    await drag(aimBox, -44, 0); await drag(aimBox, -44, 0);
+    await drag(aimBox, -44, 0);
+    await mate.waitForFunction(n => WGame.G.bm?.ammo.basic === n, touchAmmo - 1);
+    await drag(aimBox, -44, 0);
+    await mate.waitForFunction(n => WGame.G.bm?.ammo.basic === n, touchAmmo - 2);
     assert.equal(second.ammo.basic, touchAmmo - 2);
     assert.deepEqual(await mate.locator('#aimstick').boundingBox(), aimBox);
     await mate.screenshot({ path: '/tmp/opencode/waristmas-battle-touch.png' });
@@ -155,11 +188,13 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     const l = g.lootable[own], carrier = g.pos.get(c), picker = g.pos.get(b);
     v.gold = 2430;
     Object.assign(carrier, { x: l.x, y: l.y + 11 });
-    assert.ok((await emit(enemy, 'game:act', { name: 'loot' })).ok);
+    await enemy.waitForFunction(() => WGame.nearInfo()?.kind === 'loot');
+    await enemy.keyboard.press('e');
+    await enemy.waitForFunction(() => WGame.G.bm?.loot);
     carrier.loot.endsAt = 0; Combat.tick(room, 0);
     await enemy.locator('#raid-vault[open]').waitFor();
     assert.equal(await host.locator('#raid-vault[open]').count(), 0);
-    await pile(enemy, 'raid', 2).click();
+    await mouseDrag(enemy, pile(enemy, 'raid', 2), enemy.locator('[data-raid-bag]'));
     assert.equal(await enemy.locator('#raid-vault .is-picked').count(), 1);
     await enemy.screenshot({ path: '/tmp/opencode/waristmas-raid-desktop.png' });
     v.gold = 156;
@@ -196,8 +231,9 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     Object.assign(picker, { x: rival.x, y: rival.y + 11 });
     assert.ok((await emit(mate, 'game:act', { name: 'loot' })).ok);
     picker.loot.endsAt = 0;
-    await pile(mate, 'raid', 3).tap();
-    assert.equal(await mate.locator('#raid-vault output').textContent(), '57G');
+    await mate.locator('[data-pile=raid][data-value="3"]').waitFor();
+    await touchDrag(pile(mate, 'raid', 3), mate.locator('[data-raid-bag]'));
+    await mate.waitForFunction(() => document.querySelector('#raid-vault output')?.textContent === '57G');
     assert.ok(await mate.locator('[data-raid-take]').evaluate(b => b.getBoundingClientRect().bottom <= b.closest('dialog').getBoundingClientRect().bottom - 4));
     await mate.screenshot({ path: '/tmp/opencode/waristmas-raid-touch.png' });
     await mate.locator('[data-raid-take]').tap(); await mate.locator('#cargo-hud').waitFor();
@@ -223,7 +259,17 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await delay(300); assert.equal(g.round, 1);
     await host.waitForFunction(() => document.body.dataset.phase === 'gather', null, { timeout: 12000 });
     assert.equal(g.round, 2);
+    room.cfg.phase.tiebreakSec = 30; room.cfg.snowman.meltTotalPct = 0;
+    assert.ok(Rooms.adminSkipPhase(qa).ok);
+    assert.ok(Rooms.adminSkipPhase(qa).ok);
+    assert.equal(g.snowmen[other], g.snowmen[own]);
+    assert.ok(Rooms.adminSkipPhase(qa).ok);
+    await host.locator('#big-banner').getByText('단판 생존전!').waitFor();
+    Combat.kill(room, b, c, 'basic');
+    await enemy.waitForFunction(() => !!WGame.G.finisher);
+    assert.equal(g.roundResult.winner, other);
+    assert.equal(g.elim[own] > 0, true);
     assert.deepEqual(errors, []);
-    console.log('team leadership, prepare gate, touch controls, vault transfers and recovery, named alarm, boss reward and timed next round verified');
+    console.log('verified prepare clock and gate, mouse and touch vault transfers, sale hotkey, raid delivery and recovery, and survival tiebreak with final kill');
   } finally { await browser.close(); }
 })().then(() => process.exit(0), e => { console.error(e); process.exit(1); });

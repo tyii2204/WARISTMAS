@@ -148,6 +148,30 @@ test('tackle spills 10% by quantity, pickup is range checked and excess stays pu
   assert.equal(g.drops.length, 0);
 });
 
+test('mutual tackles leave both players down at 1 HP and spill bags proportionally', () => {
+  const r = setup(), g = r.game, a = g.pos.get(1), b = g.pos.get(2);
+  const q = floor(r, (x, y) => [0, 8, 16, 24].every(d => !World.feetBlocked(g.world, x + d, y) && !World.inWater(g.world, x + d, y)));
+  Object.assign(a, q); Object.assign(b, { x: q.x + 16, y: q.y });
+  const item = { kind: 'item', grade: r.cfg.tables.grades[0].id, id: r.cfg.tables.items[0].id };
+  for (const [uid, count] of [[1, 10], [2, 30]]) for (let i = 0; i < count; i++) Eco.addToBag(Eco.invOf(r, uid), item);
+  assert.ok(Game.action(r, 1, 'tackle', { dx: 1 }).ok);
+  assert.ok(Game.action(r, 2, 'tackle', { dx: -1 }).ok);
+  Game.tick(r);
+  assert.deepEqual([a.hp, b.hp], [1, 1]);
+  assert.ok(a.downUntil > Date.now() && b.downUntil > Date.now());
+  assert.deepEqual(g.drops.map(d => d.items.length).sort(), [1, 3]);
+});
+
+test('digging is refused in either headquarters during gathering and battle', () => {
+  for (const phase of ['gather', 'battle']) {
+    const r = setup(phase), g = r.game;
+    for (const base of g.world.bases) {
+      Object.assign(g.pos.get(1), { x: base.x * 16 + 8, y: base.y * 16 + 10 });
+      assert.match(Game.action(r, 1, 'dig', {}).error, /본부 안/);
+    }
+  }
+});
+
 test('frost needs two uninterrupted hits, ultimate freezes rather than stunning', () => {
   const r = setup('battle'), g = r.game, s = g.pos.get(2);
   Object.assign(s, floor(r, (x, y) => !World.solidAt(g.world, x, y)));
@@ -297,6 +321,26 @@ test('tiebreak emits a final kill for its deciding attack and ranks that side fi
   assert.equal(result.winner, 'p1'); assert.equal(result.ranking[0].place, 1);
 });
 
+test('survival tiebreak eliminates a whole team on its first death and gives survivors a timeout tie', () => {
+  const r = setup('battle', [1, 2, 3, 4]), g = r.game;
+  r.players.get(4).team = 'p2';
+  const original = g.combatH.baseIdOf;
+  g.combatH.baseIdOf = uid => uid === 4 ? 'p2' : original(uid);
+  Combat.startDuel(r, ['p1', 'p2', 'p3']);
+  const statueHP = g.snowmen.p2;
+  Combat.kill(r, 2, 1, 'basic'); Combat.tick(r, 1);
+  assert.equal(g.snowmen.p2, statueHP);
+  assert.equal(g.pos.get(2).respawnAt, Infinity);
+  assert.equal(g.pos.get(2).dead, true);
+  assert.equal(g.pos.get(4).dead, false);
+  assert.ok(Combat.elimOf(r, 4));
+  assert.ok(!g.fx.some(f => f.k === 'finalkill'));
+  Eco.addStat(r, 1, 'kills', 100);
+  const result = Combat.result(r);
+  assert.deepEqual([...result.winners].sort(), ['p1', 'p3']);
+  assert.deepEqual(result.ranking.slice(0, 2).map(t => t.place), [1, 1]);
+});
+
 test('throwing has no cooldown; server charge alone sets range, speed and power', () => {
   const r = setup('battle'), g = r.game, s = g.pos.get(1), inv = Eco.invOf(r, 1);
   inv.ammo.basic = 10;
@@ -309,6 +353,8 @@ test('throwing has no cooldown; server charge alone sets range, speed and power'
   assert.ok(Combat.throwBall(r, 1, { dx: 10, strength: 1, dist: 600, chargeId: 2 }).ok);
   assert.ok(g.balls[0].range < g.balls[1].range && g.balls[0].sp < g.balls[1].sp);
   assert.ok(g.balls[0].power < g.balls[1].power);
+  assert.equal(g.balls[0].power * r.cfg.tables.snowballs.find(b => b.id === 'basic').damage, 1);
+  assert.equal(g.balls[1].power, Eco.meView(r, 1).power);
   assert.equal(inv.ammo.basic, 7);
   assert.deepEqual(g.balls.slice(1).map(b => [b.range, b.sp, b.power, b.dx]), Array(2).fill([g.balls[1].range, g.balls[1].sp, g.balls[1].power, 1]));
   assert.ok(g.balls.every(b => b.x === s.x && b.y === s.y - 9));
@@ -352,14 +398,15 @@ test('security stuns, notifies only the owner, and loot needs delivery', () => {
 });
 
 test('vault alarm is shared without money, and the siren still honors security level', () => {
-  for (const [level, balance, expectedCoins] of [[1, 100, 1], [2, 750, 8], [4, 2900, 20]]) {
+  for (const [level, balance] of [[1, 100], [2, 750], [4, 2900]]) {
     const r = setup('battle'), g = r.game, s = g.pos.get(1), v = Eco.vaultOf(r, 'p2'), l = g.lootable.p2;
     v.growth = { security: level }; v.gold = balance;
     Object.assign(s, { x: l.x, y: l.y + 11 });
     assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
+    assert.equal(Combat.snapExtra(r, 1).me.loot.balance, undefined);
     assert.ok(Combat.lootTake(r, 1, { amount: 100 }).ok);
     const coins = id => Combat.snapExtra(r, id).lt.find(([side]) => side === 'p2')[5];
-    assert.equal(coins(1), expectedCoins, 'open gold reflects the balance before the raid');
+    assert.equal(coins(1), 1, 'open gold shows the taken amount, not the balance');
     assert.deepEqual(Combat.snapExtra(r, 2).alarms, [{ side: 'p2', notice: true, light: false, siren: false }], 'notice is immediate, siren and lights are delayed');
     g.alarms.p2.at = Date.now() - 1;
     Object.assign(g.pos.get(2), { x: 20, y: 20 });
@@ -467,13 +514,16 @@ test('keeper fires at enemy intruders only, drops gold once, and can be replaced
 });
 
 test('settlement counts team earnings, not support or duplicate loot conversion', () => {
-  const r = setup('battle'), g = r.game;
+  const r = setup('battle', [1, 2, 3]), g = r.game;
   const v = Eco.vaultOf(r, 'p1'); v.gold = 420;
   r.settings.mode = 'team'; r.players.get(1).team = r.players.get(2).team = 'p1';
+  r.players.get(3).team = 'p3';
   for (const [id, k, n] of [[1, 'sold', 300], [2, 'killGold', 50], [2, 'loot', 200], [2, 'lootN', 1], [1, 'support', 900]]) Eco.addStat(r, id, k, n);
   const team = Scoring.sides(r).find(t => t.id === 'p1');
   assert.equal(team.earned, 550); assert.equal(team.breakdown.earned, 35);
   assert.equal(Game.snapshotFor(r, 1, false).scores.find(([id]) => id === 'p1')[2], 420);
+  assert.equal(Game.snapshotFor(r, 2, false).scores.find(([id]) => id === 'p1')[2], 420);
+  assert.equal(Game.snapshotFor(r, 3, false).scores.find(([id]) => id === 'p1')[2], null);
   r.cfg.vault.showBalance = 0; g.scoreFrame = null;
   assert.equal(Game.snapshotFor(r, 1, false).scores.find(([id]) => id === 'p1')[2], null);
 });
