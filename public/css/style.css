@@ -655,6 +655,12 @@ body:is([data-phase=gather], [data-phase=battle]) #screen-game .me-sta { bottom:
 @keyframes streakPop { 0% { opacity: 0; transform: translate(-50%, 0) scale(1.8); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1); } 80% { opacity: 1; transform: translate(-50%, -6px) scale(1); } 100% { opacity: 0; transform: translate(-50%, -16px) scale(.95); } }
 @media (prefers-reduced-motion: reduce) { #streak-banner.show { animation-duration: .01s; opacity: 1; } }
 
+#screen-game > #final-kill-banner { position:absolute; z-index:41; top:25%; left:50%; translate:-50% 0; pointer-events:none; white-space:nowrap; color:#fff3be; text-shadow:2px 3px #34222b; }
+#final-kill-banner span { display:block; padding:.22em .7em .26em; background:#141c32e8; border-block:2px solid #e9bd61; box-shadow:0 0 24px #ffdb7250; font-size:clamp(19px,5vw,38px); text-align:center; }
+#screen-game:has(#final-kill-banner:not(.hidden)) :is(#elim-banner, #big-banner) { visibility:hidden; }
+@media (prefers-reduced-motion: no-preference) { #final-kill-banner:not(.hidden) span { animation:final-kill-in .22s ease-out both; } }
+@keyframes final-kill-in { from { opacity:0; transform:scale(.82); } to { opacity:1; transform:scale(1); } }
+
 /* Field HUD: team on the left, compact map and snowmen on the right. */
 #screen-game { touch-action: none; }
 #screen-game button, #screen-game a { touch-action: manipulation; }

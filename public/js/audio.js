@@ -106,6 +106,14 @@
     heartbeat: (t) => { tone('sine', 62, t, 0.12, 0.45, null, 40); tone('sine', 58, t + 0.16, 0.14, 0.35, null, 38); },
     flipWin: (t) => { arp(['C6', 'E6', 'G6', 'C7'], t, 0.06, 0.5, 0.16); tone('square', 1319, t + 0.2, 0.2, 0.06); jingle(t, 0.12); },
     hit: (t) => { tone('sine', 180, t, 0.16, 0.3, null, 60); noise(t, 0.12, 0.3, 'lowpass', 1500); },
+    crunch: (t) => { noise(t, .027, .22, 'bandpass', 2050, null, 720); tone('triangle', 185, t + .006, .047, .14, null, 72); noise(t + .016, .038, .11, 'bandpass', 1080, null, 480); },
+    coinBurst: (t) => {
+      for (let i = 0; i < 8; i++) { const at = t + i * .034; bell([1568, 2093, 2637, 1976, 3136, 2349, 2794, 3520][i], at, .17 + i * .018, .13 - i * .009); noise(at + .007, .016, .04, 'highpass', 4400); }
+      tone('triangle', 310, t, .1, .13, null, 110);
+    },
+    deathBurst: (t) => { tone('sine', 120, t, .29, .29, null, 42); noise(t, .23, .29, 'bandpass', 1600, null, 350); bell(1098, t + .07, .23, .08); },
+    stagger: (t) => { tone('triangle', 280, t, .19, .22, null, 77); noise(t + .026, .12, .24, 'bandpass', 840, null, 320); },
+    finalKill: (t) => { tone('sine', 90, t, .56, .46, null, 33); noise(t + .035, .32, .24, 'lowpass', 900, null, 150); arp(['D4', 'A4', 'D5', 'F#5', 'A5'], t + .14, .081, .62, .17); bell(2349, t + .46, .48, .13); },
     hurt: (t) => { tone('sine', 140, t, 0.22, 0.4, null, 50); noise(t, 0.16, 0.35, 'lowpass', 900); },
     ult: (t) => { tone('sine', 78, t, .54, .44, null, 34); noise(t, .38, .27, 'bandpass', 730, null, 4900); arp(['D5', 'A5', 'D6', 'F6', 'A6'], t + .055, .044, .74, .15); },
     boom: (t) => { noise(t, 0.4, 0.45, 'lowpass', 700, null, 80); tone('sine', 90, t, 0.35, 0.35, null, 40); },

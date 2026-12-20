@@ -79,6 +79,7 @@ function worldPayload(room) {
     tables: { grades: room.cfg.tables.grades, items: room.cfg.tables.items, junk: room.cfg.tables.junk, shovels: room.cfg.tables.shovels, upgrades: room.cfg.tables.upgrades, enchants: room.cfg.tables.enchants, traps: Eco.trapRows(room.cfg) },
     snowballs: (room.cfg.tables.snowballs || []).map(r => ({ ...r, ammo: r.id === 'basic' ? 10 : 6, speed: Math.round((Number(r.speed) || 260) * ballSpeedPct(room)) })), snowmanMax: Math.max(1, Number(room.cfg.snowman.hp) || 100),
     combat: { range: room.cfg.combat.throwRangePx, minRange: room.cfg.combat.throwMinRangePx, chargeSec: room.cfg.combat.chargeSec, ultRange: room.cfg.combat.ultRangePx, ultHit: room.cfg.combat.ultHitRadiusPx, hp: Math.max(1, Number(room.cfg.player.hp) || 100) },
+    impact: room.cfg.impact,
     stamina: { max: staMax(room), runMult: room.cfg.stamina.runMult, runCost: room.cfg.stamina.runCost, tackleCost: room.cfg.stamina.tackleCost, tackleCooldownSec: room.cfg.gather.tackleCooldownSec, slideSec: room.cfg.gather.tackleSlideSec, slideDist: room.cfg.gather.tackleDistPx }, trapMax: room.cfg.gather.trapMaxPerPlayer, bag: room.cfg.bag,
     coinflip: room.cfg.coinflip, growth: room.cfg.growth, growthLabels: Eco.GROWTH, warning: room.cfg.phase.warning, battleIntro: room.cfg.phase.battleIntro, depth: room.cfg.visuals?.depth ?? 10, visuals: room.cfg.visuals, notices: room.cfg.notices, autoDeposit: room.cfg.vault.autoDeposit, openInGather: room.cfg.shop.openInGather
   };
@@ -498,12 +499,17 @@ function tick(room) {
       s.st = Math.max(0, s.st - (room.cfg.river?.stamina || 0) * dt);
       if (!s.st && g.phase !== 'gather') {
         const hurt = (room.cfg.river?.hp || 0) * dt;
-        if (g.phase === 'battle') Combat.damage(room, uid, hurt, null, 'river');
+        if (g.phase === 'battle') Combat.damage(room, uid, hurt, null, 'river', null, true);
         else if (hurt) {
           s.hp = (s.hp ?? Combat.maxHp(room, uid)) - hurt;
           if (s.hp <= 0) { if (s.dig) cancelDig(room, uid); Object.assign(s, spawnPoint(room, p, 0, false), { hp: Combat.maxHp(room, uid), st: SMAX, ix: 0, iy: 0 }); }
         }
       }
+    }
+    if (Combat.advanceKnock(s, dt, (x, y) => blockedFor(room, uid, s, x, y))) {
+      s.moving = s.running = false;
+      s.vx = (s.x - startX) / dt; s.vy = (s.y - startY) / dt;
+      continue;
     }
     // 태클 미끄러지기: 입력 무시, 바라보는 쪽으로
     if (s.slide && move && !stopped) {
