@@ -56,7 +56,7 @@ test('Fly startup refuses to create a database in an unmounted directory', { ski
   assert.deepEqual(fs.readdirSync(dir), []);
 });
 
-test('the new experience thresholds preserve existing levels, progress and ranking points across restart', (t) => {
+test('new experience thresholds preserve levels and progress without importing old ranking points', (t) => {
   const dir = fixture(t);
   const seed = start(dir, `
     const auth = require('./server/auth'), cfg = require('./server/config').getConfig(), { db } = require('./server/db');
@@ -68,13 +68,43 @@ test('the new experience thresholds preserve existing levels, progress and ranki
   assert.equal(seed.status, 0, seed.stderr);
   for (let i = 0; i < 2; i++) {
     const check = start(dir, `
-      const assert = require('node:assert/strict'), profile = require('./server/profile');
+      const assert = require('node:assert/strict'), profile = require('./server/profile'), { db } = require('./server/db');
       const p = profile.get(1), cfg = require('./server/config').getValues();
       assert.equal(p.level, 20);
       assert.equal(p.xp - p.levelXP, Math.floor((p.nextXP - p.levelXP) / 2));
       assert.ok(p.nextXP - p.levelXP > p.levelXP - cfg.tables.levels.at(-2).xp);
-      assert.equal(profile.leaderboard(0, 1).rows[0].score, 777);
+      assert.equal(db.prepare('SELECT contribution FROM profiles WHERE user_id = 1').get().contribution, 777);
+      assert.deepEqual(profile.leaderboard(0, 1).rows, []);
     `);
     assert.equal(check.status, 0, check.stderr);
   }
+});
+
+test('the new leaderboard ranks by average, including zero scores and excluding duplicate matches', (t) => {
+  const dir = fixture(t);
+  const seed = start(dir, `
+    const assert = require('node:assert/strict'), auth = require('./server/auth'), profile = require('./server/profile'), { db } = require('./server/db');
+    const [a,b,c] = ['RankOne','RankTwo','RankThree'].map(name => auth.register(name, 'test-player-pass').user.id);
+    db.prepare('INSERT INTO profiles (user_id,xp,contribution,outfit) VALUES (?,?,?,?)').run(a, 1950, 10000, '{"style":6}');
+    db.prepare('INSERT INTO match_xp (match_id,user_id) VALUES (?,?)').run('old',a);
+    profile.award('old',[{uid:a,score:500}]);
+    assert.deepEqual(profile.leaderboard(0,30).rows, []);
+    assert.equal(profile.get(a).xp,1950);
+    assert.equal(profile.get(a).outfit.style,6);
+    profile.award('new-1',[{uid:a,score:151},{uid:b,score:80},{uid:c,score:0}]);
+    profile.award('new-2',[{uid:a,score:0}]);
+    profile.award('new-2',[{uid:a,score:500}]);
+    assert.equal(profile.get(a).xp,2101);
+    assert.equal(profile.get(a).outfit.style,6);
+  `);
+  assert.equal(seed.status, 0, seed.stderr);
+  const check = start(dir, `
+    const assert = require('node:assert/strict'), profile = require('./server/profile');
+    const rank = profile.leaderboard(0,30);
+    assert.equal(rank.total,3);
+    assert.deepEqual(rank.rows.map(r => [r.rank,r.name,r.score,r.matches]), [[1,'RankTwo',80,1],[2,'RankOne',75.5,2],[3,'RankThree',0,1]]);
+    assert.equal(profile.leaderboard(1,1).rows[0].rank,2);
+    assert.equal(profile.leaderboard(999,1).page,2);
+  `);
+  assert.equal(check.status, 0, check.stderr);
 });
