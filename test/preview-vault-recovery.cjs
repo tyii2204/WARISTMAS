@@ -125,6 +125,19 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await mate.waitForFunction(() => document.querySelector('.vault-safe strong')?.textContent === '1,850G');
     await host.waitForFunction(() => document.querySelector('.vault-safe strong')?.textContent === '1,850G' && document.querySelector('[data-pile=wd]')?.dataset.dragDisabled === 'false');
     assert.equal(first.gold, 1327); assert.equal(v.gold, 1850);
+    for (const [page, name] of [[host, 'desktop'], [mate, 'touch']]) {
+      const shelf = page.locator('.vault-safe .vault-shelf');
+      assert.equal(await shelf.locator('[data-pile]').count(), 4);
+      const [roomRatio, artRatio, bagRatio] = await page.evaluate(() => {
+        const ratio = selector => {
+          const {width,height} = document.querySelector(selector).getBoundingClientRect();
+          return width / height;
+        };
+        return [ratio('.vault-safe .vault-room-pixel'),ratio('.vault-safe .vault-sprites'),ratio('.vault-pocket header img')];
+      });
+      assert.ok(Math.abs(roomRatio - 192/86) < .02 && Math.abs(artRatio - 52/48) < .02 && Math.abs(bagRatio - 40/44) < .02);
+      await shelf.screenshot({ path: `/tmp/opencode/glacier-vault-${name}.png` });
+    }
     await mouseDrag(host, pile(host, 'wd', 0), zone(host, 'dep'), async () => {
       assert.ok((await emit(mate, 'game:act', { name: 'withdraw', amount: 100 })).ok);
       await mate.waitForFunction(() => document.querySelector('.vault-safe strong')?.textContent === '1,750G');
