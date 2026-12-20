@@ -57,7 +57,7 @@
       </div>
     </aside>
     <button id="btn-scene-motion" class="btn btn-glass scene-motion" type="button" aria-pressed="false">배경 움직임 멈추기</button>
-    <div class="version">v0.18</div>
+    <div class="version">v0.19</div>
   </section>
 
   <dialog id="ranking-dialog" class="avatar-dialog" aria-labelledby="ranking-title">
@@ -177,7 +177,7 @@
     <div id="vault-alert" role="status"></div>
     <div class="game-center glass" id="game-center">
       <div id="game-role" class="chip"></div>
-      <h3 id="game-title">채집 단계</h3>
+      <div class="phase-heading"><h3 id="game-title">채집 단계</h3><span class="prepare-clock hidden" id="prepare-clock" aria-label="준비 남은 시간"></span></div>
       <p id="game-desc" class="muted"></p>
       <div class="prepare-actions"><button id="btn-prepare-shop" class="btn btn-lg gold-shop hidden" type="button">상점</button><button id="btn-prepare-ready" class="btn btn-green btn-lg hidden">준비완료</button><button id="btn-remind" class="btn btn-glass hidden" type="button">재촉하기</button></div>
       <div id="prepare-status" class="muted small"></div>
@@ -271,7 +271,7 @@
     </div>
     <dialog id="raid-vault" class="raid-vault glass" aria-labelledby="raid-vault-title" aria-describedby="raid-instructions">
       <div class="raid-heading"><h2 id="raid-vault-title">적 금고</h2><button type="button" class="btn btn-glass" id="raid-cancel">닫기</button></div>
-      <p class="vault-instruction" id="raid-instructions">가져갈 물건을 눌러 골라요. 본부에 도착하면 우리 금고에 들어가요.</p>
+      <p class="vault-instruction" id="raid-instructions">물건을 아래 가방으로 끌어 놓으세요. 가져가기를 누르면 운반을 시작해요.</p>
       <div id="raid-vault-body"></div>
     </dialog>
   </section>
@@ -371,7 +371,7 @@
     <div class="shop-head">
       <h3 id="shop-title">본부 상점</h3>
       <div class="shop-gold"><i class="coin-ico"></i><b id="shop-gold">0</b>G</div>
-      <button id="shop-sellall" type="button" class="btn btn-primary">전부 팔기 <kbd>␣</kbd></button>
+      <button id="shop-sellall" type="button" class="btn btn-primary" aria-keyshortcuts="Space">전부 팔기 <kbd>스페이스바</kbd></button>
     </div>
     <p id="shop-auto-note" class="muted-note shop-auto-note">라운드가 끝나면 남은 골드는 금고에 자동 저금돼요.</p>
     <div class="tabs shop-tabs" id="shop-tabs">

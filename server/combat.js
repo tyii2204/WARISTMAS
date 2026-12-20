@@ -14,7 +14,7 @@
  * - 금고 털기: 전투 중 적 본부에서 열고 골드를 골라 가져감. 자기 본부에 배달하면 팀 금고로 입금.
  *   열거나 고르는 중 움직이거나 쓰러지면 취소. 운반 중 쓰러지면 떨어진 돈은 원래 팀이 회수 가능.
  * - 한 팀만 남아도 털 금고가 있으면 lootWindowSec 동안 전투를 이어 감.
- * - 시간 종료 때 1등 HP가 같으면 단판 승부전(rooms.js) — 그 동안은 자연히 녹지 않고, HP 차이가 생기면 바로 끝.
+ * - 시간 종료 때 1등 HP가 같으면 단판 생존전. 팀원 한 명이 쓰러지면 팀 탈락.
  */
 const Eco = require('./economy');
 const Scoring = require('./scoring');
@@ -32,6 +32,7 @@ function snowMax(room) { return Math.max(1, Number(room.cfg.snowman.hp) || 100);
 function sideOf(room, uid) { const p = room.players.get(uid); if (!p) return null; return room.settings.mode === 'team' ? p.team : 'p' + uid; }
 function enemies(room, a, b) {
   if (a === b) return false;
+  if (room.game.tiebreak) return !elimOf(room, a) && !elimOf(room, b) && sideOf(room, a) !== sideOf(room, b);
   if (room.cfg.combat.friendlyFire) return true;
   return sideOf(room, a) !== sideOf(room, b);
 }
@@ -75,7 +76,10 @@ function stop(room) {
   for (const l of Object.values(g.lootable || {})) l.by = null;
 }
 
-function elimOf(room, uid) { const g = room.game; const id = g.combatH && g.combatH.baseIdOf(uid); return !!(id && g.elim && g.elim[id]); }
+function elimOf(room, uid) {
+  const g = room.game, id = g.combatH?.baseIdOf(uid), duel = g.tiebreak;
+  return !!(id && (g.elim?.[id] || duel && (!duel.sides.includes(id) || duel.roster && !duel.roster.get(id)?.includes(uid))));
+}
 
 // ---------------------------------------------------------- 던지기
 function canAct(room, uid) {
@@ -124,7 +128,9 @@ function throwBall(room, uid, p) {
   const startedAt = s.throwCharge && s.throwCharge.id === p.chargeId ? s.throwCharge.at : t;
   const charged = chargeMs > 0 ? Math.max(0, Math.min(1, (t - startedAt) / chargeMs)) : 1;
   s.throwCharge = null;
-  const power = throwPower(room, uid, inv) * (.6 + charged * .4);
+  const fullPower = throwPower(room, uid, inv), baseDamage = Number(row.damage) || 0;
+  const weakPower = baseDamage > 0 ? Math.min(fullPower, 1 / baseDamage) : 0;
+  const power = weakPower + (fullPower - weakPower) * charged;
   const { range, v0 } = Motion.throwProfile(charged, minR, maxR, baseSpeed);
   g.balls.push({
     id: g.ballSeq++, x: s.x, y: s.y - 9, dx: d.dx, dy: d.dy, ox: s.x, oy: s.y,
@@ -193,7 +199,7 @@ function chargeDamage(room, uid, real, type) {
 }
 function damage(room, vid, amount, byUid, type, direction = null, gradual = false) {
   const g = room.game, v = g.pos.get(vid), t = now();
-  if (!v || v.dead || t < v.invulnUntil || amount <= 0) return false;
+  if (!v || v.dead || t < v.invulnUntil || amount <= 0 || g.tiebreak && (g.ending || elimOf(room, vid))) return false;
   if (type !== 'frost') v.iceHit = 0;
   const real = Math.min(v.hp, amount);
   v.lastDamageAt = t;
@@ -270,7 +276,7 @@ function landUlt(room, b, x, y, victim, wallX, wallY) {
     return;
   }
   const sm = wallX != null && snowmanAt(room, wallX, wallY);
-  if (sm && !g.elim[sm.team]) {
+  if (sm && !g.tiebreak && !g.elim[sm.team]) {
     const mine = sm.team === g.combatH.baseIdOf(b.owner), max = snowMax(room);
     const before = g.snowmen[sm.team] || 0;
     if (mine && before > 0) g.snowmen[sm.team] = Math.min(max, before + (Number(c.ultSnowmanHeal) || 0));
@@ -310,7 +316,7 @@ function kill(room, vid, byUid, type, direction) {
   const g = room.game, v = g.pos.get(vid), t = now();
   flushDamage(room, v);
   v.dead = true; v.hp = 0; v.burn = v.knock = v.dotDamage = null; v.dig = null; v.ix = 0; v.iy = 0; v.deaths++;
-  v.respawnAt = t + Math.max(0, Number(room.cfg.player.respawnSec) || 0) * 1000;
+  v.respawnAt = g.tiebreak ? Infinity : t + Math.max(0, Number(room.cfg.player.respawnSec) || 0) * 1000;
   const k = g.pos.get(byUid);
   let gold = 0;
   if (k && byUid !== vid) {
@@ -325,7 +331,7 @@ function kill(room, vid, byUid, type, direction) {
   const kside = k && byUid !== vid ? g.combatH.baseIdOf(byUid) : null;
   if (side != null && kside && kside !== side) g.lastHit[side] = kside;
   let melt = 0;
-  if (side != null && g.snowmen[side] != null && !g.elim[side]) {
+  if (!g.tiebreak && side != null && g.snowmen[side] != null && !g.elim[side]) {
     const before = g.snowmen[side];
     g.snowmen[side] = Math.max(0, +(before - snowMax(room) * (Number(room.cfg.snowman.deathMeltPct) || 0) / 100).toFixed(2));
     melt = before - g.snowmen[side];
@@ -356,13 +362,40 @@ function finalKill(room, finish) {
   fx(room, { ...finish, k: 'finalkill', color });
 }
 
-function duelLeader(g) {
-  const rows = g.tiebreak.sides.map(id => ({ id, hp: g.elim[id] ? -1 : (g.snowmen[id] || 0) })).sort((a, b) => b.hp - a.hp);
-  return rows[0].hp - rows[1].hp >= .05 ? rows[0].id : null;
+function startDuel(room, sides) {
+  const g = room.game;
+  const roster = new Map(sides.map(id => [id, sideUids(room, id).filter(uid => room.players.get(uid)?.connected && g.pos.has(uid))]));
+  settleGroundCargo(room);
+  for (const [uid, s] of g.pos) {
+    returnCargo(room, s);
+    if (s.loot) lootCancel(room, uid, '단판 생존전이 시작됐어요');
+    if (s.dead && roster.get(sideOf(room, uid))?.includes(uid)) revive(room, uid, s);
+    Object.assign(s, { slide: null, burn: null, knock: null, dig: null, throwCharge: null, dotDamage: null });
+  }
+  g.balls = []; g.traps = []; g.boss = null; g.alarms = {};
+  g.tiebreak = { sides, roster };
+}
+
+function checkDuel(room, finish) {
+  const g = room.game, duel = g.tiebreak;
+  if (g.ending) return;
+  for (const id of duel.sides) {
+    if (g.elim[id]) continue;
+    const members = duel.roster?.get(id) || sideUids(room, id);
+    if (members.length && members.every(uid => room.players.get(uid)?.connected && g.pos.get(uid) && !g.pos.get(uid).dead)) continue;
+    g.elim[id] = now();
+    const base = g.world.bases.find(b => b.id === id);
+    fx(room, { k: 'elim', side: id, name: base?.name, color: base?.color, by: finish?.side === id ? finish.attackSide : null, reward: 0 });
+  }
+  const alive = duel.sides.filter(id => !g.elim[id]);
+  if (alive.length > 1) return;
+  if (alive.length === 1 && alive[0] === finish?.attackSide && g.elim[finish.side]) finalKill(room, finish);
+  endSoon(room);
 }
 
 function checkElim(room, finish = null) {
   const g = room.game, H = g.combatH;
+  if (g.tiebreak) return checkDuel(room, finish);
   for (const b of g.world.bases) {
     if (g.elim[b.id] || g.snowmen[b.id] > 0) continue;
     const members = sideUids(room, b.id);
@@ -378,14 +411,6 @@ function checkElim(room, finish = null) {
   }
   const alive = g.world.bases.filter(b => !g.elim[b.id]);
   if (room.tutorial) return;
-  if (g.tiebreak) {
-    const winner = duelLeader(g);
-    if (winner && !g.ending) {
-      if (winner === finish?.attackSide && g.tiebreak.sides.includes(finish.side)) finalKill(room, finish);
-      endSoon(room);
-    }
-    return;
-  }
   if (g.initialSides >= 2 && alive.length <= 1 && !g.ending && !g.lootWindow) {
     const left = lootRemaining(room);
     const win = Number(room.cfg.vault.lootWindowSec) || 0;
@@ -415,6 +440,7 @@ function lootTarget(room, uid) {
 }
 function lootStart(room, uid) {
   const e = canAct(room, uid); if (e) return { ok: false, error: e };
+  if (room.game.tiebreak) return { ok: false, error: '단판 생존전에는 금고를 열 수 없어요' };
   if (room.tutorial && !room.game.tutorialBotDown) return { ok: false, error: '먼저 우리 본부 밖 눈사람 봇을 쓰러뜨려요' };
   const g = room.game, s = g.pos.get(uid);
   if (s.cargo) return { ok: false, error: '들고 있는 몫부터 본부에 가져가세요' };
@@ -469,7 +495,7 @@ function lootTake(room, uid, payload) {
   s.loot = null;
   const vc = room.cfg.vault, v = Eco.vaultOf(room, side);
   l.openUntil = now() + 3600;
-  l.openCoins = Math.min(20, Math.ceil(v.gold / 100));
+  l.openCoins = Math.min(20, Math.ceil(take / 100));
   v.gold -= take;
   const level = Eco.level(v, 'security'), siren = (room.tutorial && side === 'practice') || level >= (vc.sirenLevel ?? 4);
   const at = now() + (room.tutorial ? 0 : (vc.alarmDelay ?? 3) * 1000);
@@ -844,10 +870,11 @@ function tick(room, dt) {
   if (!g.bossUsed && t >= g.bossAt && !g.lootWindow && !g.tiebreak) { g.bossAt = Infinity; spawnBoss(room); }
   moveBoss(room, t, dt);
   bossAttack(room, t);
-  keeperTick(room, t);
+  if (!g.tiebreak) keeperTick(room, t);
   for (const dummy of g.dummies.values()) advanceKnock(dummy, dt, (x, y) => H.blocked(w, x, y));
   // 상태 효과, 부활, 궁극기 충전
   for (const [uid, s] of g.pos) {
+    if (g.tiebreak && elimOf(room, uid)) continue;
     if (s.cargo) {
       const mine = H.baseIdOf(uid), base = w.bases.find(b => b.id === mine);
       if (s.dead) dropCargo(room, s);
@@ -860,7 +887,7 @@ function tick(room, dt) {
       else if (!s.loot.ready && t >= s.loot.endsAt) { s.loot.ready = true; s.loot.expires = t + 20000; }
       else if (s.loot.ready && t >= s.loot.expires) lootCancel(room, uid, '선택 시간이 끝나 금고가 닫혔어요');
     }
-    if (s.dead) { if (g.snowmen[sideOf(room, uid)] > 0 && t >= s.respawnAt && room.players.get(uid)?.connected) revive(room, uid, s); continue; }
+    if (s.dead) { if (!g.tiebreak && g.snowmen[sideOf(room, uid)] > 0 && t >= s.respawnAt && room.players.get(uid)?.connected) revive(room, uid, s); continue; }
     if (s.burn) { if (t >= s.burn.until) s.burn = null; else damage(room, uid, s.burn.dps * dt, s.burn.by, 'magma', null, true); }
     if (s.dotDamage && t >= s.dotDamage.nextAt) flushDamage(room, s);
     if (!s.dead) {
@@ -872,6 +899,7 @@ function tick(room, dt) {
   // 눈덩이 이동 (4px 씩 나눠서 벽·사람 판정)
   const R = c.hitRadiusPx, keep = [];
   for (const b of g.balls) {
+    if (g.tiebreak && (g.ending || elimOf(room, b.owner))) continue;
     if (!b.ult) b.sp = Motion.ballSpeed(b.v0, b.range, b.left);
     let travel = Math.min(b.sp * dt, b.left), done = false;
     while (travel > 0 && !done) {
@@ -930,7 +958,7 @@ function snapExtra(room, viewerId) {
       const s = g.pos.get(viewerId), near = s && Math.hypot(l.x - s.x, l.y - s.y) <= (Number(room.cfg.vault.lootRangePx) || 30) && g.combatH?.insideHQ(viewerId, l.base);
       const offer = near ? lootOffer(room, id) : null;
       const visible = s && g.combatH?.insideHQ(viewerId, l.base);
-      return [id, l.x, l.y, l.looted || l.outstanding || (offer && !offer.limit) || (room.tutorial && !g.tutorialBotDown) ? 1 : 0, offer?.limit ?? null, t < l.openUntil ? (visible ? l.openCoins : -1) : null];
+      return [id, l.x, l.y, l.looted || l.outstanding || (offer && !offer.limit) || (room.tutorial && !g.tutorialBotDown) ? 1 : 0, null, t < l.openUntil ? (visible ? l.openCoins : -1) : null];
     }), boss: g.boss ? { ...g.boss, staggered: t < (g.bossMove?.staggerUntil || 0) } : null, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
   if (g.dummies?.size) out.dummies = [...g.dummies.values()].map(({ knock, ...dummy }) => dummy);
   out.alarms = Object.entries(g.alarms || {}).filter(([id]) => g.lootable[id]?.outstanding > 0).map(([side, a]) => ({ side, notice: t < a.until, siren: a.siren && t >= a.at, light: t >= a.at }));
@@ -938,7 +966,7 @@ function snapExtra(room, viewerId) {
   if (s && g.phase === 'battle') {
     const inv = g.inv.get(viewerId);
     out.me = { hp: Math.round(s.hp), hpRatio: s.hp / maxHp(room, viewerId), max: maxHp(room, viewerId), ult: Math.floor(s.ult), ultMax: room.cfg.combat.ultChargeNeeded, dead: !!s.dead, frozen: !s.dead && t < s.freezeUntil, respawnIn: s.dead && isFinite(s.respawnAt) ? Math.max(0, s.respawnAt - t) : null, elim: elimOf(room, viewerId), slow: speedMult(s, t), ammo: inv ? inv.ammo : {}, k: s.kills, d: s.deaths, cargo: s.cargo?.amount || 0,
-      loot: s.loot ? { endsAt: s.loot.endsAt, sec: s.loot.sec, side: s.loot.side, ...(s.loot.ready ? { ready: true, ...lootOffer(room, s.loot.side) } : {}) } : null };
+      loot: s.loot ? { endsAt: s.loot.endsAt, sec: s.loot.sec, side: s.loot.side, ...(s.loot.ready ? { ready: true, limit: lootOffer(room, s.loot.side).limit } : {}) } : null };
   }
   return out;
 }
@@ -962,12 +990,13 @@ function result(room) {
     return { ...score, nextInterest, name: b.name, color: b.color, hp: +(g.snowmen[b.id] || 0).toFixed(1), elim: !!g.elim?.[b.id],
       kills: us.reduce((a, u) => a + Eco.statOf(room, u).kills, 0), looted: g.lootable[b.id] ? !!g.lootable[b.id].looted : false };
   });
-  const duelWinner = g.tiebreak && duelLeader(g);
-  rows.sort((a, b) => Number(b.id === duelWinner) - Number(a.id === duelWinner) || b.score - a.score);
-  const winners = duelWinner ? [duelWinner] : rows.filter(r => r.score === rows[0]?.score).map(r => r.id);
+  const survivors = g.tiebreak && new Set(g.tiebreak.sides.filter(id => !g.elim[id]));
+  const rankGroup = r => !survivors ? 0 : survivors.has(r.id) ? 0 : g.tiebreak.sides.includes(r.id) ? 1 : 2;
+  rows.sort((a, b) => rankGroup(a) - rankGroup(b) || b.score - a.score);
+  const winners = rows.filter(r => survivors ? survivors.has(r.id) : r.score === rows[0]?.score).map(r => r.id);
   const draw = winners.length > 1;
   // 공동 순위
-  rows.forEach((r, i) => { const prev = rows[i - 1]; r.place = prev?.score === r.score && prev.id !== duelWinner ? prev.place : i + 1; });
+  rows.forEach((r, i) => { const prev = rows[i - 1]; r.place = survivors?.has(r.id) ? 1 : prev && rankGroup(prev) === rankGroup(r) && prev.score === r.score ? prev.place : i + 1; });
   // 보상과 승점
   const rk = cfg.ranking || {}, rw = cfg.reward;
   if (!g.points) g.points = {};
@@ -1043,5 +1072,5 @@ function finalStandings(room) {
   return { sides, players, rounds: g.round, mvp: mvp ? mvp.uid : null, roundMvps: g.mvps || [] };
 }
 
-module.exports = { maxHp, start, stop, tick, throwBall, chargeStart, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill, advanceKnock,
+module.exports = { maxHp, start, startDuel, stop, tick, throwBall, chargeStart, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill, advanceKnock,
   lootStart, lootCancel, lootTake, tiedTop, finalStandings, playerRows, spawnBoss, hitBoss, practiceDummy, returnCargo, syncKeepers, keeperView, hireKeeper };

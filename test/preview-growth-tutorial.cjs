@@ -76,7 +76,7 @@ async function walk(page, player, points, stop = () => false) {
     await p.screenshot({ path: '/tmp/opencode/waristmas12-wardrobe-mobile.png' });
     await p.locator('#avatar-close').click(); await p.setViewportSize({ width: 1280, height: 800 });
     await p.locator('#btn-tutorial').click();
-    const step = n => p.locator('#tutorial-guide').getByText(`눈싸움 훈련소 · ${n}/11`, { exact: true }).waitFor();
+    const step = n => p.locator('#tutorial-guide').getByText(`눈싸움 훈련소 · ${n <= 2 ? n : n + 1}/12`, { exact: true }).waitFor();
     await step(1); assert.equal(Rooms.listRooms().length, 0);
     assert.equal((await emit(p, 'game:act', { name: 'board' })).ok, false);
     const room = Rooms.rooms.get(Rooms.membership.get(uid).roomId), g = room.game, inv = Eco.invOf(room, uid);
@@ -96,6 +96,9 @@ async function walk(page, player, points, stop = () => false) {
     const itemName = room.cfg.tables.items[0].name;
     await p.getByText(`${room.cfg.tables.grades[0].name} ${itemName} ×3`, { exact: true }).waitFor();
     assert.equal(Eco.bagCount(inv), 3);
+    await p.locator('#btn-tackle').click();
+    await p.locator('#tutorial-guide').getByText('눈싸움 훈련소 · 3/12', { exact: true }).waitFor();
+    assert.ok(start.tackleCd > 0);
     await p.locator('#btn-bag').click(); await step(3); await p.locator('#bag-list .bp').first().waitFor();
     await p.locator('#panel-bag [data-closepanel]').click();
     await p.locator('#hud-minimap').click(); assert.equal(await p.locator('#panel-board').isVisible(), false);

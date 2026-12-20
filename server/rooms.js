@@ -84,7 +84,7 @@ function fullState(room) {
     game: room.game ? {
       round: room.game.round, totalRounds: room.settings.rounds, phase: room.game.phase, night: !!room.game.night,
       phaseEndsAt: room.game.phaseEndsAt, sunriseAt: room.game.sunriseAt, sunSpan: room.game.sunSpan, prepareReady: [...room.game.prepareReady],
-      results: room.game.results, nextReady: [...(room.game.nextReady || [])], final: room.game.final || null, tiebreak: room.game.phase === 'battle' && !!room.game.tiebreak,
+      results: room.game.results, nextReady: [...(room.game.nextReady || [])], final: room.game.final || null, tiebreak: room.game.phase === 'battle' && !!room.game.tiebreak, duelSides: room.game.phase === 'battle' ? room.game.tiebreak?.sides : undefined,
       tutorial: room.tutorial ? { step: room.tutorial.step, n: GUIDE.indexOf(room.tutorial.step) + 1, total: GUIDE.length - 1, text: room.cfg.tutorial[room.tutorial.step] } : null
     } : null,
     serverNow: now()
@@ -542,9 +542,9 @@ function setPhase(room, phase, sec) {
   broadcastRoom(room);
 }
 
-const GUIDE = ['dig', 'bag', 'board', 'sell', 'buy', 'upgrade', 'deposit', 'interest', 'attack', 'loot', 'carry', 'done'];
+const GUIDE = ['dig', 'tackle', 'bag', 'board', 'sell', 'buy', 'upgrade', 'deposit', 'interest', 'attack', 'loot', 'carry', 'done'];
 const TUTORIAL_ACTIONS = {
-  dig: ['dig', 'digCancel'], bag: ['tutorialBag'], board: ['board', 'tutorialBoardDone'],
+  dig: ['dig', 'digCancel'], tackle: ['tackle'], bag: ['tutorialBag'], board: ['board', 'tutorialBoardDone'],
   sell: ['shopCheck', 'sell'], buy: ['shopCheck', 'ammo'], upgrade: ['shopCheck', 'upgrade'],
   deposit: ['shopCheck', 'deposit'], interest: [], attack: ['throw', 'chargeStart', 'dig', 'digCancel'],
   loot: ['loot', 'lootCancel', 'lootTake'], carry: [], done: []
@@ -555,6 +555,7 @@ function startTutorial(user, outfit) {
   if (!r.ok) return r;
   const room = rooms.get(r.roomId), cfg = room.cfg;
   cfg.boss.chance = 0; cfg.snowman.meltTotalPct = 0; cfg.gather.lossMaxPct = 0; cfg.vault.lootSec = 1; cfg.vault.lootMinGold = 25; cfg.vault.interestPct = 30; cfg.vault.lootOnHit = 1;
+  cfg.stamina.tackleCost = Math.min(cfg.stamina.tackleCost, cfg.stamina.max);
   cfg.shop.prepareInHQ = 1; cfg.reward.startGold = Math.max(500, (Number(cfg.tables.upgrades.find(r => r.level === 2)?.price) || 0) + (Number(cfg.tables.snowballs.find(r => r.id === 'basic')?.price) || 0) + 150);
   room.status = 'playing'; room.game = { round: 1, phase: null, prepareReady: new Set(), results: [] };
   Game.create(room, io, roomTeams(room), SOLO_HATS);
@@ -562,7 +563,8 @@ function startTutorial(user, outfit) {
   const g = room.game;
   room.tutorialTick = () => {
     const step = room.tutorial.step, inv = Eco.invOf(room, user.id), s = g.pos.get(user.id);
-    if (step === 'dig' && Eco.bagCount(inv)) tutorialStep(room, 'bag');
+    if (step === 'dig' && Eco.bagCount(inv)) tutorialStep(room, 'tackle');
+    if (step === 'tackle' && room.tutorial.tackled && !s?.slide) tutorialStep(room, 'bag');
     if (step === 'attack' && g.tutorialBotDown) tutorialStep(room, 'loot');
     if (step === 'loot' && s?.cargo) tutorialStep(room, 'carry');
     if (step === 'carry' && Eco.statOf(room, user.id).loot > 0) tutorialStep(room, 'done');
@@ -585,15 +587,15 @@ function onPhaseEnd(room) {
   if (g.phase === 'gather') return setPhase(room, 'prepare', room.settings.prepareSec);
   if (g.phase === 'prepare') return setPhase(room, 'battle', room.settings.battleSec);
   if (g.phase === 'battle') {
-    // 1등 눈사람 HP가 같으면 단판 승부전: 먼저 HP 차이가 나는 팀이 이김
+    // 1등 눈사람 HP가 같았던 팀만 생존전에 참가
     const tied = !g.tiebreak && !g.lootWindow && Game.tiedTop(room);
     const tb = Number(room.cfg.phase.tiebreakSec) || 0;
     if (tied && tb > 0) {
-      g.tiebreak = { sides: tied };
+      Game.startDuel(room, tied);
       g.phaseEndsAt = now() + tb * 1000;
       room.timers.phase = setTimeout(() => onPhaseEnd(room), tb * 1000);
       const names = tied.map(id => (g.world.bases.find(b => b.id === id) || {}).name).join(', ');
-      systemChat(room, `눈사람 HP 동점! 단판 승부전 ${tb}초 (${names}) — 먼저 상대 눈사람을 녹이는 쪽이 이겨요`);
+      systemChat(room, `눈사람 HP 동점! 단판 생존전 ${tb}초 (${names}) — 한 명이 쓰러지면 팀 탈락, 부활은 없어요`);
       g.fx.push({ k: 'tiebreak', sides: tied, sec: tb });
       broadcastRoom(room);
       return;
@@ -739,6 +741,7 @@ function gameAction(user, name, payload) {
   if (room.tutorial && room.tutorial.step === 'board' && name === 'tutorialBoardDone' && room.tutorial.boardOpened) { tutorialStep(room, 'sell'); setPhase(room, 'prepare', 0); return { ok: true }; }
   const result = Game.action(room, user.id, name, payload);
   if (room.tutorial && result.ok) {
+    if (step === 'tackle' && name === 'tackle') room.tutorial.tackled = true;
     if (step === 'board' && name === 'board') room.tutorial.boardOpened = true;
     if (step === 'sell' && name === 'sell') tutorialStep(room, 'buy');
     if (step === 'buy' && name === 'ammo') tutorialStep(room, 'upgrade');

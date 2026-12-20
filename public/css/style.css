@@ -789,6 +789,12 @@ body[data-phase=battle] #screen-game:has(#big-banner:not(.hidden)) .game-center 
 #snow-damage progress, #main-xp progress { display:block; width:100%; height:9px; accent-color:#ffd15d; }
 #screen-game .game-chat { display:flex; z-index:8; width:clamp(164px, 23vw, 278px); height:clamp(65px, 18vh, 160px); background:#102035e8; }
 body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
+.phase-heading { display:flex; align-items:center; gap:10px; }
+#game-center:has(.prepare-clock:not(.hidden)) h3 { margin:0; }
+.prepare-clock { color:#ffe7a4; background:#17253d; border:1px solid #b28d53; border-radius:6px; padding:3px 8px; font-size:clamp(15px,2.3vw,21px); font-weight:800; font-variant-numeric:tabular-nums; }
+#screen-game.hud-touch .me-hp-bar { width:clamp(80px,11vw,114px); height:8px; }
+#screen-game.hud-touch .me-sta-bar { width:clamp(65px,9vw,90px); height:6px; }
+#screen-game.hud-touch :is(.me-hp,.me-sta) { gap:4px; padding:2px 6px; }
 #game-chat-form { display:flex; gap:5px; }
 #game-chat-form input { min-width:0; flex:1; }
 #game-chat-form button { padding:4px 6px; }
@@ -796,9 +802,11 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
 #screen-game #panel-board .bd-side { background:#193047; border-color:#647e9b; }
 #tutorial-guide { position:absolute; z-index:8; top:calc(max(10px, env(safe-area-inset-top)) + 54px); left:50%; transform:translateX(-50%); width:min(52vw, 460px); padding:7px 12px; font-size:13px; background:#14253ef5; border-color:#f0c86c; word-break:keep-all; pointer-events:none; }
 #tutorial-guide b { display:block; color:#ffda7c; }
-#screen-game[data-training]:not([data-training=""]) :is(#btn-ult,#btn-tackle,#btn-trap,#game-emotes) { display:none !important; }
+#screen-game[data-training]:not([data-training=""]) :is(#btn-ult,#btn-trap,#game-emotes),
+#screen-game[data-training]:not([data-training=""]):not([data-training="tackle"]) #btn-tackle { display:none !important; }
 #screen-game[data-training]:not([data-training=""]):not([data-training="dig"]):not([data-training="attack"]) .shovel-slot { display:none !important; }
 #screen-game[data-training="dig"] #btn-act:not(.hidden),
+#screen-game[data-training="tackle"] #btn-tackle:not(.hidden),
 #screen-game[data-training="bag"] #btn-bag,
 #screen-game[data-training="board"] #hud-team:not(:disabled),
 #screen-game[data-training="board"] #panel-board [data-closepanel],
@@ -819,20 +827,22 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
 .vault-scene header :is(strong,output) { color:#fff2c5; font-size:clamp(1rem,4vw,1.45rem); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .vault-shelf { position:relative; isolation:isolate; aspect-ratio:500/216; min-height:134px; background:#152332 url('/assets/vault-steel.svg') center/100% 100% no-repeat; container-type:inline-size; }
 .vault-pocket .vault-shelf { max-width:440px; margin-inline:auto; }
-.shop-card .vault-shelf { max-width:min(500px,100%); margin-inline:auto; }
+.shop-card .vault-shelf { max-width:min(390px,100%); margin-inline:auto; }
+.shop-card:has(.vault-safe) .vault-instruction { margin:0; }
+.shop-card .vault-safe,.shop-card .vault-pocket { flex:none; margin-bottom:0; }
 .vault-object { position:absolute; width:27%; height:33%; text-align:center; }
 .vault-object-0 { left:14%; top:43%; z-index:3; }
 .vault-object-1 { left:37%; top:56%; width:29%; z-index:4; }
 .vault-object-2 { left:65%; top:47%; width:23%; z-index:2; }
 .vault-object-3 { left:19%; top:66%; width:16%; height:23%; z-index:5; }
-.vault-pile { position:relative; display:block; width:100%; height:84%; min-height:30px; padding:0; border:0; background:none; color:#262013; font:inherit; font-size:.76rem; cursor:pointer; touch-action:manipulation; }
+.vault-pile { position:relative; display:block; width:100%; height:84%; min-height:30px; padding:0; border:0; background:none; color:#262013; font:inherit; font-size:.76rem; cursor:grab; touch-action:none; user-select:none; }
 .vault-pile[aria-disabled="true"] { cursor:default; }
 .vault-pile:disabled .vault-sprites { opacity:.64; }
 .vault-pile.is-picked .vault-sprites { filter:drop-shadow(1px 0 #fff7bd) drop-shadow(-1px 0 #fff7bd) drop-shadow(0 1px #fff7bd) drop-shadow(0 -1px #fff7bd) drop-shadow(0 0 5px #ffb438); }
 .vault-caption { display:block; position:relative; pointer-events:none; margin-top:1px; font-size:clamp(.59rem,2.8cqi,.85rem); line-height:1.2; color:#fff; text-shadow:0 1px 2px #000,0 0 5px #000,0 0 4px #000; }
 .vault-caption b { white-space:nowrap; color:#ffe594; }
-.vault-sprites { position:absolute; inset:0; filter:drop-shadow(2px 3px 1px #060d17); }
-.vault-sprites svg { position:absolute; width:52%; max-width:87px; left:var(--x); top:var(--y); z-index:var(--z); transform:rotate(var(--r)); shape-rendering:crispEdges; }
+.vault-sprites { position:absolute; inset:0; pointer-events:none; filter:drop-shadow(2px 3px 1px #060d17); }
+.vault-sprites svg { position:absolute; width:var(--scale,52%); max-width:87px; left:var(--x); top:var(--y); z-index:var(--z); transform:rotate(var(--r)); filter:brightness(var(--shade,1)); shape-rendering:crispEdges; }
 .vault-object-3 svg { width:62%; }
 .vault-picked { position:absolute; z-index:1; top:2px; right:3px; padding:1px 4px; border:1px solid #fff4c6; background:#ffe178; color:#262013; font-weight:800; }
 .vault-empty { position:absolute; top:56%; width:100%; text-align:center; color:#eaf2f5; font-size:.85rem; }
@@ -842,11 +852,42 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
 .raid-heading h2 { margin:0; font-size:clamp(16px,4vw,22px); text-wrap:balance; overflow-wrap:anywhere; }
 .raid-heading .btn { min-height:44px; }
 .raid-vault .vault-instruction { word-break:keep-all; }
+.vault-drag-ghost { position:fixed; pointer-events:none; z-index:1000; width:46px; height:46px; transform:translate(-50%,-60%); filter:drop-shadow(0 3px 4px #09121b) drop-shadow(0 0 3px #ffdb7e); }
+.vault-drag-ghost svg { display:block; width:100%; height:100%; }
+.vault-scene,.vault-bag { --drop-edge:#ffdc7e; }
+:is(.vault-scene,.vault-bag).drop-ready { outline:2px dashed var(--drop-edge); outline-offset:-4px; }
+:is(.vault-scene,.vault-bag).drop-over { outline-style:solid; box-shadow:inset 0 0 24px #ffcf4b30; }
+.vault-bag { display:flex; gap:10px; align-items:center; border:2px solid #917451; border-radius:9px; padding:6px 10px; background:repeating-linear-gradient(90deg,#382c29 0 2px,#332826 2px 5px); }
+.vault-bag img { image-rendering:pixelated; flex:none; }
+.vault-bag output { margin-left:auto; color:#ffe398; font-weight:bold; font-variant-numeric:tabular-nums; }
+.raid-bag-items { color:#e0cba8; font-size:.78rem; word-break:keep-all; }
+.raid-safe header { grid-template-columns:1fr; }
+.raid-safe .vault-shelf { touch-action:none; }
+.vault-pocket .vault-shelf { aspect-ratio:auto; height:66px; min-height:0; max-width:none; border-radius:5px 5px 15px 15px; background:radial-gradient(ellipse at 50% 12%,#76573b66,transparent 70%),repeating-linear-gradient(90deg,#362b24 0 2px,#403027 2px 5px); box-shadow:inset 0 4px 0 #8e6a43,inset 0 0 0 2px #6c553d,inset 0 0 14px #140e0b; }
+.vault-pocket header img { float:left; image-rendering:pixelated; margin-right:5px; }
+.vault-pile:focus-visible { outline:2px solid #ffe7a0; outline-offset:3px; border-radius:5px; }
+.vault-pocket .vault-object { width:27%; height:53%; top:4%; }
+.vault-pocket :is(.vault-object-0,.vault-object-1,.vault-object-2) { left:calc(6% + 31% * var(--slot)); }
+.vault-pocket .vault-object-0 { --slot:0; } .vault-pocket .vault-object-1 { --slot:1; } .vault-pocket .vault-object-2 { --slot:2; }
+.vault-pocket .vault-sprites svg { width:min(var(--scale),34px); }
+.vault-pocket .vault-caption { margin-top:6px; }
+.vault-pocket .vault-empty { top:35%; }
 @media (max-height:480px) {
   .raid-vault { padding:9px; }
   .raid-vault .vault-scene { margin-bottom:0; }
-  .raid-vault .vault-shelf { max-width:clamp(290px,calc((94dvh - 227px) * 2.315),500px); margin-inline:auto; }
+  .raid-vault .vault-shelf { max-width:clamp(260px,calc((94dvh - 250px) * 2.315),500px); min-height:110px; margin-inline:auto; }
+  .raid-vault .raid-safe { display:grid; grid-template-columns:minmax(70px,1fr) minmax(0,3fr); align-items:center; gap:6px; }
+  .raid-vault .raid-safe header { margin:0; }
+  .raid-vault .raid-safe .vault-shelf { width:100%; }
   .shop-card .vault-shelf { max-width:clamp(290px,calc((94dvh - 180px) * 2.315),500px); }
+  .shop-card .vault-safe .vault-shelf { min-height:102px; max-width:265px; }
+  .shop-card .vault-scene header { margin-bottom:4px; }
+  .shop-card .vault-pocket .vault-shelf { max-width:none; }
+  .shop-card .vault-scene { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); grid-template-rows:auto 1fr; gap:4px 8px; margin-bottom:0; }
+  .shop-card .vault-scene .vault-shelf { grid-column:1; grid-row:1 / 3; width:100%; }
+  .shop-card .vault-scene :is(header,.vault-actions) { grid-column:2; }
+  .shop-card .vault-scene .vault-actions { margin-top:0; align-self:end; }
+  .shop-card .vault-scene .vault-actions .btn { min-height:36px; padding:4px 6px; }
 }
 .team-lead-note { margin:4px 0; font-size:.82rem; overflow-wrap:anywhere; }
 .tb-head > span:nth-child(2) { overflow-wrap:anywhere; }
@@ -874,7 +915,7 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
 }
 #screen-game:has(#tutorial-guide:not(.hidden)) #hud-snow { top:calc(max(10px, env(safe-area-inset-top)) + 120px); }
 #screen-game:has(#tutorial-guide:not(.hidden)) .game-center { top:calc(max(10px, env(safe-area-inset-top)) + 125px); }
-body[data-phase=battle] #screen-game:has(#tutorial-guide:not(.hidden)) .game-center { top:calc(max(10px, env(safe-area-inset-top)) + 184px); }
+body:is([data-phase=gather],[data-phase=battle]) #screen-game:has(#tutorial-guide:not(.hidden)) .game-center { display:none; }
 #screen-game [style*="--layout-scale"] { scale:var(--layout-scale); transform-origin:var(--layout-origin-x,50%) var(--layout-origin-y,50%); }
 #screen-game .layout-x { left:var(--layout-x)!important; right:auto!important; translate:var(--layout-shift-x) 0; transform:none!important; --layout-origin-x:0%; }
 #screen-game .layout-y { top:var(--layout-y)!important; bottom:auto!important; translate:0 var(--layout-shift-y); --layout-origin-y:0%; }

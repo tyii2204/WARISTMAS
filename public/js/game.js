@@ -367,6 +367,7 @@
   /** 태클 (채집 시간, 바라보는 쪽) */
   function tackle() {
     const st = G.getState(); if (!active() || st.role !== 'player') return;
+    if (tutorialStep() && tutorialStep() !== 'tackle') return;
     const ph = st.room.game && st.room.game.phase;
     if (ph !== 'gather' && ph !== 'battle') { if (G.hooks.onMsg) G.hooks.onMsg('태클은 채집·전투 시간에만 할 수 있어요', true); return; }
     if ((ph === 'battle' && meBlocked()) || G.my?.cd > 0) return;
@@ -497,11 +498,11 @@
     const st = G.getState(); if (!active() || st.role !== 'player') return null;
     const phase = st.room.game && st.room.game.phase;
     const step = tutorialStep();
-    if (!step && ['gather', 'battle'].includes(phase) && nearDrop()) return { kind: 'pickup', label: '줍기' };
     if (G.dig) return { kind: 'digging', label: '파는 중…' };
     if (phase === 'battle' && G.bm && G.bm.loot) return { kind: 'looting', label: '터는 중…' };
-    if (phase === 'battle' && !meBlocked() && (!step || step === 'loot')) { const l = nearestLoot(); if (l) return { kind: 'loot', label: '금고 털기', loot: l }; }
-    if (phase === 'gather' && (!step || step === 'dig')) { const p = nearestPile(); if (p) return { kind: 'dig', label: '파기', pile: p }; }
+    if (phase === 'battle' && !st.room.game.tiebreak && (!step || step === 'loot')) { const l = nearestLoot(); if (l) return { kind: 'loot', label: '금고 털기', loot: l }; }
+    if (!step && ['gather', 'battle'].includes(phase) && nearDrop()) return { kind: 'pickup', label: '줍기' };
+    if (phase === 'gather' && !insideAnyHQ() && (!step || step === 'dig')) { const p = nearestPile(); if (p) return { kind: 'dig', label: '파기', pile: p }; }
     if (phase === 'battle' && !step && !meBlocked() && !G.meDown && insideHQ()) return { kind: 'shop', label: '보급 상점' };
     if (phase === 'battle' && (!step || step === 'attack' && !G.bm?.ammo?.basic) && canDigAmmo()) return { kind: 'ammoDig', label: '눈 파기' };
     const shopOk = phase === 'prepare' || (phase === 'gather' && G.world.openInGather);
@@ -531,8 +532,9 @@
   }
   function canDigAmmo() {
     const step = tutorialStep();
-    return !!((!step || step === 'attack' && !G.bm?.ammo?.basic) && G.me && G.world && G.bm && !meBlocked() && !G.meDown && !G.my?.waterIceMs && !G.bm.loot && !WorldGen.inWater(G.world, G.me.x, G.me.y));
+    return !!((!step || step === 'attack' && !G.bm?.ammo?.basic) && G.me && G.world && G.bm && !meBlocked() && !G.meDown && !G.my?.waterIceMs && !G.bm.loot && !insideAnyHQ() && !WorldGen.inWater(G.world, G.me.x, G.me.y));
   }
+  function insideAnyHQ() { return G.me && G.world?.bases.some(b => feetInHQ(b, G.me.x, G.me.y)); }
   /** 내 옆에 있는 (털 수 있는) 탈락 팀 금고 */
   function nearestLoot() {
     if (!G.me || !G.loots || !G.loots.length) return null;
@@ -540,7 +542,7 @@
     const mine = st.room.mode === 'team' ? p.team : 'p' + p.userId;
     const range = (G.world.lootRange || 30) + 2;
     let best = null, bd = 1e9;
-    for (const l of G.loots) { const base = G.world.bases.find(b => b.id === l.id); if (l.done || l.id === mine || G.bm?.cargo || !base || !feetInHQ(base, G.me.x, G.me.y)) continue; const d = Math.hypot(l.x - G.me.x, l.y - G.me.y); if (d < bd) { bd = d; best = l; } }
+    for (const l of G.loots) { const base = G.world.bases.find(b => b.id === l.id); if (l.id === mine || !base || !feetInHQ(base, G.me.x, G.me.y)) continue; const d = Math.hypot(l.x - G.me.x, l.y - G.me.y); if (d < bd) { bd = d; best = l; } }
     return best && bd <= range ? best : null;
   }
 
@@ -826,6 +828,12 @@
         reflect(x, y + 9, () => mirror.drawImage(Art.ball(b.type), x - n / 2, y - n / 2, n, n));
       }
     }, reduceMotion.matches);
+    if (phase === 'prepare') {
+      const h = WorldGen.HQ;
+      vctx.beginPath(); vctx.rect(0, 0, VW, VH);
+      for (const b of w.bases) vctx.rect((b.x + h.inL) * T - cx, (b.y + h.inT) * T - cy, (h.inR - h.inL + 1) * T, (h.inB - h.inT + 1) * T);
+      vctx.fillStyle = 'rgba(9,19,42,.25)'; vctx.fill('evenodd');
+    }
     drawBossWarning(cx, cy, t);
     drawMarks(cx, cy, now);
     drawBallTrails(cx, cy, now);
@@ -867,7 +875,7 @@
           vctx.globalAlpha = 1;
         }
         if (o.t === 'cabin') smoke(x + 54, y, t, o.x);
-        if (o.t === 'snowman') hpBar(x + (sp.bar ? sp.bar[0] : 10), y + (sp.bar ? sp.bar[1] : -4), (G.snowmen[o.team] ?? smMax()) / smMax(), o.color);
+        if (o.t === 'snowman' && !st.room.game.tiebreak) hpBar(x + (sp.bar ? sp.bar[0] : 10), y + (sp.bar ? sp.bar[1] : -4), (G.snowmen[o.team] ?? smMax()) / smMax(), o.color);
       } else {
         const p = d.p;
         if (p.fl & FL.dead) { const gimg = Art.grave(); vctx.drawImage(gimg, Math.round(p.x - cx - 8), Math.round(p.y - cy - 11), 16, 12); continue; }
@@ -947,7 +955,7 @@
     if (!cinema && phase === 'battle' && !isSpec && G.charge) drawCharge(people.find(q => q.me), cx, cy, now);
     // 파기 진행 막대 + 상호작용 표시
     const meD = people.find(q => q.me);
-    if (phase === 'battle' && (!st.room.game.tutorial || st.room.game.tutorial.step === 'loot')) drawLoots(cx, cy, t, meD, isSpec);
+    if (phase === 'battle' && !st.room.game.tiebreak && (!st.room.game.tutorial || st.room.game.tutorial.step === 'loot')) drawLoots(cx, cy, t, meD, isSpec);
     if (meD && phase === 'battle' && G.bm && G.bm.loot) {
       const L = G.bm.loot, f = L.sec > 0 ? 1 - Math.max(0, L.endsAt - (Date.now() + (st.clockSkew || 0))) / (L.sec * 1000) : 1;
       G.lootGauge = { x: meD.x - cx, y: meD.y - cy - 44, f: Math.max(0, Math.min(1, f)) };
@@ -1033,9 +1041,30 @@
     drawDmg(cx, cy, now, Z);
     if (G.lootGauge) lootRing(G.lootGauge, Z);
     ctx.restore();
-    if (!cinema && st.room.game.tutorial) drawTutorialDirection(st.room.game.tutorial.step);
+    if (!cinema && st.room.game.tutorial) {
+      drawTutorialSpotlight(st.room.game.tutorial.step);
+      drawTutorialDirection(st.room.game.tutorial.step);
+    }
     if (cinema) drawFinishIris(cinema, age, pushIn, G.projection);
     drawMini(people);
+  }
+
+  function drawTutorialSpotlight(step) {
+    if (step === 'done' || !G.me) return;
+    const home = myBase(), enemy = G.world.bases.find(b => b.id !== home?.id);
+    const base = step === 'loot' ? enemy : ['carry', 'sell', 'buy', 'upgrade', 'deposit', 'interest'].includes(step) ? home : null;
+    const vault = step === 'loot' && G.loots?.find(l => l.id === enemy?.id);
+    const baseCenter = base && { x: (base.x + .5) * T, y: (base.y + 2.5) * T };
+    const pile = step === 'dig' && (nearestPile() || G.piles.reduce((near, p) => p.full && (!near || Math.hypot(p.x * T + 8 - G.me.x, p.y * T + 10 - G.me.y) < Math.hypot(near.x * T + 8 - G.me.x, near.y * T + 10 - G.me.y)) ? p : near, null));
+    const goal = (pile && { x: pile.x * T + 8, y: pile.y * T + 10 }) || (step === 'attack' && G.dummies?.[0]) || (vault && insideAnyHQ() ? vault : baseCenter) || G.me;
+    const { cx, cy, z, ox, oy } = G.projection;
+    const x = Math.max(0, Math.min(cv.width, (goal.x - cx) * z + ox));
+    const y = Math.max(0, Math.min(cv.height, (goal.y - cy - 8) * z + oy));
+    const radius = Math.min((base ? 88 : 55) * z, Math.min(cv.width, cv.height) * .44);
+    const glow = ctx.createRadialGradient(x, y, radius * .48, x, y, radius);
+    glow.addColorStop(0, 'rgba(7,12,29,0)');
+    glow.addColorStop(1, 'rgba(7,12,29,.57)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, cv.width, cv.height);
   }
 
   function drawTutorialDirection(step) {
