@@ -105,6 +105,16 @@
     hole: (t) => { noise(t, 0.3, 0.35, 'lowpass', 600, null, 150); tone('sine', 260, t, 0.3, 0.12, null, 90); },
     heartbeat: (t) => { tone('sine', 62, t, 0.12, 0.45, null, 40); tone('sine', 58, t + 0.16, 0.14, 0.35, null, 38); },
     flipWin: (t) => { arp(['C6', 'E6', 'G6', 'C7'], t, 0.06, 0.5, 0.16); tone('square', 1319, t + 0.2, 0.2, 0.06); jingle(t, 0.12); },
+    specialThrow: (t, { ball }) => {
+      const [f, end, snap] = ({ stone: [260, 95, 920], ice: [940, 450, 3900], firework: [350, 1430, 5300], magma: [190, 120, 690], frost: [1568, 790, 6600] })[ball];
+      tone(ball === 'magma' ? 'sawtooth' : 'triangle', f, t, .13, .16, null, end);
+      noise(t, .1, .14, 'bandpass', snap);
+    },
+    specialHit: (t, { ball }) => {
+      if (ball === 'ice' || ball === 'frost') { arp(ball === 'ice' ? ['G6', 'E6'] : ['E6', 'B6', 'E7'], t, .035, .22, .13); noise(t, .1, .12, 'highpass', 4100); }
+      else if (ball === 'firework') { noise(t, .22, .34, 'bandpass', 2250, null, 570); bell(2093, t + .04, .21, .11); }
+      else { tone('triangle', ball === 'stone' ? 210 : 113, t, .21, .25, null, 44); noise(t, ball === 'magma' ? .23 : .08, .18, 'lowpass', ball === 'stone' ? 980 : 1550); }
+    },
     hit: (t) => { tone('sine', 180, t, 0.16, 0.3, null, 60); noise(t, 0.12, 0.3, 'lowpass', 1500); },
     crunch: (t) => { noise(t, .027, .22, 'bandpass', 2050, null, 720); tone('triangle', 185, t + .006, .047, .14, null, 72); noise(t + .016, .038, .11, 'bandpass', 1080, null, 480); },
     coinBurst: (t) => {
@@ -155,14 +165,14 @@
   function setSiren(on, volume = sirenVolume) {
     sirenWanted = on;
     sirenVolume = Math.min(150, Math.max(0, Number(volume) || 0));
-    const audible = on && sirenVolume > 0 && ['battle', 'duel', 'game'].includes(S.mode) && S.sfx && S.adminSfx && !S.muted && ac?.state === 'running';
+    const audible = on && sirenVolume > 0 && ['battle', 'boss', 'duel', 'game'].includes(S.mode) && S.sfx && S.adminSfx && !S.muted && ac?.state === 'running';
     if (!audible && siren) {
       const t = ac.currentTime;
       siren.g.gain.setTargetAtTime(0, t, .025);
       siren.osc.stop(t + .1); siren.lfo.stop(t + .1); siren = null;
     } else if (audible && !siren) {
       const osc = ac.createOscillator(), lfo = ac.createOscillator(), sweep = ac.createGain(), g = ac.createGain();
-      osc.type = 'triangle'; osc.frequency.value = 410; lfo.frequency.value = .52; sweep.gain.value = 115;
+      osc.type = 'triangle'; osc.frequency.value = 630; lfo.type = 'triangle'; lfo.frequency.value = 2.1; sweep.gain.value = 270;
       lfo.connect(sweep).connect(osc.frequency); osc.connect(g).connect(sfxBus);
       g.gain.value = 0; g.gain.setTargetAtTime(.11 * sirenVolume / 100, ac.currentTime, .04); lfo.start(); osc.start();
       siren = { osc, lfo, g, volume: sirenVolume };
@@ -188,6 +198,7 @@
   let mTimer = null, mStart = 0, mIdx = 0, mBeat = 0, mNextT = 0, bassBeat = 0;
   const BATTLE_RIFF = ['D5', 'A4', 'D5', 'F5', 'E5', 'A4', 'C5', 'A4', 'G4', 'D5', 'G5', 'D5', 'F5', 'E5', 'C5', 'A4'];
   const DUEL_RIFF = ['D5', 'D6', 'A5', 'F5', 'D5', 'C#6', 'A5', 'G5', 'C5', 'C6', 'A5', 'G5', 'A4', 'A5', 'G5', 'C#6'];
+  const BOSS_RIFF = ['D5', 'G#4', 'D5', 'F5', 'C#5', 'G#4', 'G4', 'C#5', 'F5', 'D5', 'G#5', 'G5', 'F5', 'C#5', 'G#4', 'A4'];
   function musicOn() { return S.music && S.adminBgm && !S.muted && S.mode !== 'off'; }
   function startMusic() {
     if (!ensure() || ac.state !== 'running' || mTimer || !musicOn()) return;
@@ -198,8 +209,8 @@
   function schedule() {
     if (!musicOn()) return stopMusic();
     if (mNextT < ac.currentTime - .3) mNextT = ac.currentTime + .03;
-    if (S.mode === 'battle' || S.mode === 'duel') {
-      const duel = S.mode === 'duel', pattern = duel ? DUEL_RIFF : BATTLE_RIFF, step = 30 / (duel ? 205 : 166);
+    if (['battle', 'boss', 'duel'].includes(S.mode)) {
+      const duel = S.mode === 'duel', boss = S.mode === 'boss', pattern = boss ? BOSS_RIFF : duel ? DUEL_RIFF : BATTLE_RIFF, step = 30 / (duel ? 205 : boss ? 182 : 166);
       while (mNextT < ac.currentTime + .23) {
         const i = mIdx++ % pattern.length, t = mNextT, root = freq(['D3', 'C3', 'G2', 'A2'][Math.floor(i / 4)]);
         bell(freq(pattern[i]), t, step * 1.4, duel ? .125 : .15, musicBus);
@@ -235,7 +246,7 @@
   function setMode(m) {
     if (S.mode === m) return;
     S.mode = m;
-    setSiren(m === 'battle' && sirenWanted);
+    setSiren(sirenWanted);
     if (!musicOn()) return stopMusic();
     if (mTimer) stopMusic();
     startMusic();

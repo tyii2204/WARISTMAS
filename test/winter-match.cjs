@@ -258,29 +258,29 @@ test('security stuns, notifies only the owner, and loot needs delivery', () => {
   assert.equal(Scoring.sides(r).find(t => t.id === 'p1').breakdown.loot, 190);
 });
 
-test('vault alarm thresholds, delay, privacy, and the HQ-only siren', () => {
+test('vault alarm is shared without money, and the siren still honors security level', () => {
   for (const level of [1, 2, 4]) {
     const r = setup('battle'), g = r.game, s = g.pos.get(1), v = Eco.vaultOf(r, 'p2'), l = g.lootable.p2;
     v.growth = { security: level }; v.gold = 750;
     Object.assign(s, { x: l.x, y: l.y + 11 });
     assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
     assert.deepEqual(Combat.snapExtra(r, 2).alarms, [], 'no alarm before the delay');
-    if (level === 1) { assert.deepEqual(g.alarms, {}); continue; }
     g.alarms.p2.at = Date.now() - 1;
     Object.assign(g.pos.get(2), { x: 20, y: 20 });
-    assert.deepEqual(Combat.snapExtra(r, 2).alarms, [{ side: 'p2', notice: true, siren: false }]);
-    assert.deepEqual(Combat.snapExtra(r, 1).alarms, level < 4 ? [] : [{ side: 'p2', notice: false, siren: true }]);
+    const publicAlarm = [{ side: 'p2', notice: true, siren: level >= 4 }];
+    assert.deepEqual(Combat.snapExtra(r, 2).alarms, publicAlarm);
+    assert.deepEqual(Combat.snapExtra(r, 1).alarms, publicAlarm);
     Object.assign(s, { x: 24, y: 24 });
-    assert.deepEqual(Combat.snapExtra(r, 1).alarms, []);
+    assert.deepEqual(Combat.snapExtra(r, 1).alarms, publicAlarm);
     g.alarms.p2.until = Date.now() - 1; assert.deepEqual(Combat.snapExtra(r, 2).alarms, []);
   }
 });
 
-test('Angel keeper fires at enemy intruders only, ignores its own players, and cannot be damaged', () => {
+test('keeper fires at enemy intruders only, drops gold once, and can be replaced or rehired', () => {
   const r = setup('battle'), g = r.game, a = g.pos.get(1), b = g.pos.get(2), base = g.lootable.p2.base;
   Eco.vaultOf(r, 'p2').growth = { security: 10 };
   Combat.tick(r, 0);
-  const [keeper] = g.keepers;
+  const keeper = g.keepers.find(k => k.side === 'p2'), v = Eco.vaultOf(r, 'p2');
   assert.equal(keeper.side, 'p2'); assert.equal(g.balls.length, 0);
   const hp = a.hp, friendlyHp = b.hp;
   Object.assign(b, { x: keeper.x, y: keeper.y + 18 });
@@ -289,7 +289,28 @@ test('Angel keeper fires at enemy intruders only, ignores its own players, and c
   assert.equal(g.balls[0].guard, 'p2');
   for (let i = 0; i < 8; i++) Combat.tick(r, .03);
   assert.ok(a.hp < hp); assert.equal(b.hp, friendlyHp);
-  assert.equal(g.keepers.length, 1); assert.equal(keeper.hp, undefined);
+  const offer = Combat.keeperView(r, 2).offer;
+  assert.equal(offer.tier, 2);
+  assert.equal(Combat.hireKeeper(r, 2, { tier: 2, down: false }).ok, false); assert.equal(v.gold, 0);
+  v.gold = 3000;
+  assert.ok(Combat.hireKeeper(r, 2, { tier: 2, down: false }).ok);
+  assert.equal(Combat.hireKeeper(r, 2, { tier: 2, down: false }).ok, false); assert.equal(v.gold, 2400);
+  keeper.hp = 1; g.balls = [];
+  Object.assign(a, { x: keeper.x, y: keeper.y + 22 }); keeper.nextAt = Infinity;
+  const fire = () => {
+    g.balls.push({ id: 44, x: keeper.x - 1, y: keeper.y - 9, dx: 1, dy: 0, v0: 100, sp: 100, range: 100, left: 100, owner: 1, type: 'basic', power: 1 });
+    Combat.tick(r, .02);
+  };
+  fire(); fire();
+  assert.equal(keeper.hp, 0); assert.equal(g.drops.filter(d => d.gold).length, 1);
+  const drop = g.drops[0]; assert.ok(drop.gold >= 145 && drop.gold <= 225);
+  Object.assign(a, { x: keeper.x, y: keeper.y, freezeUntil: 0, stunUntil: 0 });
+  assert.equal(Game.action(r, 1, 'pickup', { id: drop.id }).gold, drop.gold);
+  assert.equal(Game.action(r, 1, 'pickup', { id: drop.id }).ok, false);
+  v.growth.security = 1; assert.equal(Combat.keeperView(r, 2).offer, null);
+  v.growth.security = 10; assert.ok(Combat.hireKeeper(r, 2, { tier: 2, down: true }).ok);
+  keeper.hp = 0; Combat.syncKeepers(r, true);
+  const revived = g.keepers.find(k => k.side === 'p2'); assert.equal(revived.tier, 2); assert.ok(revived.hp > 0);
 });
 
 test('settlement counts team earnings, not support or duplicate loot conversion', () => {
@@ -440,11 +461,12 @@ test('bosses spawn outside the sealed center ring on all winter maps', () => {
 for (const type of ['santa', 'grinch']) test(`${type} broadcasts both telegraphs and does not hurt a player who leaves the marked area`, () => {
   const r = setup('battle'), g = r.game, s = g.pos.get(2);
   assert.ok(Combat.spawnBoss(r, type).ok);
-  const q = floor(r, (x, y) => [0, 8, 16, 24, 32, 40, 48, 56].every(d => !World.feetBlocked(g.world, x + d, y) && !World.inWater(g.world, x + d, y)) && !g.world.bases.some(b => Math.hypot(x / 16 - b.x, y / 16 - b.y) < 12));
+  const q = floor(r, (x, y) => Math.min(x, y, g.world.w * 16 - x, g.world.h * 16 - y) > 130 && [0, 8, 16, 24, 32, 40, 48, 56].every(d => !World.feetBlocked(g.world, x + d, y) && !World.inWater(g.world, x + d, y)) && !g.world.bases.some(b => Math.hypot(x / 16 - b.x, y / 16 - b.y) < 12));
   const b = g.boss, hp = s.hp;
   Object.assign(g.pos.get(1), { dead: true, respawnAt: Infinity });
   Object.assign(s, { x: q.x + 40, y: q.y });
   Object.assign(b, q, { nextAt: 0, sequence: 1 });
+  g.bossMove.home = q;
   Combat.tick(r, 0); assert.equal(b.aim?.skill, type === 'santa' ? 'fan' : 'dash'); assert.ok(b.aim.at > Date.now());
   s.y += 60; b.aim.at = 0; Combat.tick(r, 0); assert.equal(s.hp, hp);
   if (type === 'santa') assert.equal(g.balls.filter(b => b.bossShot).length, 3);
@@ -466,9 +488,10 @@ test('coin-flip payout increments the receipt once and counts profit instead of 
 test('boss sidesteps an incoming shot and enrages once at 30% HP', () => {
   const r = setup('battle'), g = r.game;
   assert.ok(Combat.spawnBoss(r, 'grinch').ok);
-  const q = floor(r, (x, y) => [-24, -12, 0, 12, 24].every(dy => !g.combatH.blocked(g.world, x, y + dy) && !World.inWater(g.world, x, y + dy)) && !g.world.bases.some(b => World.inHQ(b, Math.floor(x / 16), Math.floor(y / 16))) && !g.combatH.isSolidPx(g.world, x - 10, y - 3));
+  const q = floor(r, (x, y) => Math.min(x, y, g.world.w * 16 - x, g.world.h * 16 - y) > 90 && [-24, -12, 0, 12, 24].every(dy => !g.combatH.blocked(g.world, x, y + dy) && !World.inWater(g.world, x, y + dy)) && !g.world.bases.some(b => World.inHQ(b, Math.floor(x / 16), Math.floor(y / 16))) && !g.combatH.isSolidPx(g.world, x - 10, y - 3));
   const b = g.boss, row = r.cfg.tables.snowballs.find(s => s.id === 'basic');
   Object.assign(b, q, { hp: b.max * .30 + row.damage });
+  g.bossMove.home = q;
   const ball = (offset, speed) => ({ id: 99, x: q.x - offset, y: b.y - 12, dx: 1, dy: 0, v0: speed, sp: speed, range: 100, left: 100, owner: 1, type: 'basic', power: 1 });
   g.balls.push(ball(45, 240)); Combat.tick(r, .033); assert.ok(g.bossMove.dodge); assert.notEqual(b.y, q.y);
   g.balls = [ball(7, 320)]; Combat.tick(r, .025);

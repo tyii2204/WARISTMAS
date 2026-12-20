@@ -1,7 +1,7 @@
 // Run with an empty temporary DATA_DIR, local-only admin credentials and PORT=5184.
 const assert = require('node:assert/strict');
 const { chromium } = require('/usr/local/lib/node_modules/playwright');
-const Game = require('../server/game'), World = require('../public/js/worldgen');
+const Game = require('../server/game'), World = require('../public/js/worldgen'), Eco = require('../server/economy');
 const config = require('../server/config');
 const defaults = structuredClone(config.getConfig());
 defaults.settings.boss.items.chance.value = 0;
@@ -73,15 +73,68 @@ const shots = '/tmp/opencode/';
       await pos.dispose();
     };
     await a.locator('#big-banner').waitFor({ state: 'hidden' });
+    // Use real mouse events for a press that begins during the authoritative cooldown.
+    src.cdUntil = Date.now() + 4000;
+    await a.waitForFunction(() => WGame.G.bm?.cd > 0);
+    const before = Eco.statOf(room, admin.user.id).throws;
     await aim(85, 'left');
-    await a.waitForFunction(() => qaSounds.includes('crunch') && WGame.G.confirmFlash != null).catch(async error => {
+    assert.equal(await a.evaluate(() => WGame.G.charge), null);
+    src.cdUntil = Date.now() + 80;
+    await a.waitForFunction(() => WGame.G.bm?.cd === 0);
+    assert.equal(Eco.statOf(room, admin.user.id).throws, before);
+
+    // Real touch input controls throw power without using the touched point as a target.
+    const cdp = await mobile.newCDPSession(b);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const point = await b.waitForFunction(() => {
+      for (let y = 102; y < innerHeight - 65; y += 12) for (let x = Math.round(innerWidth * .65); x < innerWidth - 66; x += 20) if (document.elementFromPoint(x, y)?.id === 'world') return { x, y };
+    });
+    const { x, y } = await point.jsonValue(); await point.dispose();
+    const mobileInv = Eco.invOf(room, guest.user.id);
+    const stock = mobileInv.ammo.basic;
+    dst.cdUntil = Date.now() + 3000;
+    await b.waitForFunction(() => WGame.G.bm?.cd > 0);
+    await touch('touchStart', x, y); await touch('touchMove', x, y - 41);
+    assert.equal(await b.evaluate(() => WGame.G.aimTouch), null);
+    await touch('touchEnd');
+    dst.cdUntil = 0; await b.waitForFunction(() => WGame.G.bm?.cd === 0);
+    await touch('touchStart', x, y); await touch('touchMove', x, y - 41);
+    await b.waitForFunction(() => WGame.G.aimTouch?.left);
+    await touch('touchEnd'); await b.waitForFunction(stock => WGame.G.bm.ammo.basic === stock - 1, stock);
+
+    const inv = Eco.invOf(room, admin.user.id);
+    inv.ammo.stone = 2;
+    await a.locator('[data-ball=stone]:not([hidden])').waitFor();
+    const slot = await a.locator('[data-ball=stone]').getAttribute('aria-keyshortcuts');
+    assert.equal(slot, '2'); await a.keyboard.press(slot);
+    await a.waitForFunction(() => WGame.G.ballSel === 'stone');
+    // A special shot hits the last practice target, but never closes the match or awards gold.
+    const gold = inv.gold, dstPos = { x: dst.x, y: dst.y };
+    Object.assign(dst, { x: spot.x, y: spot.y + 70 });
+    const dummyId = (await emit(a, 'admin:game', { action: 'dummySpawn', hp: 1 })).id;
+    Object.assign(g.dummies.get(dummyId), { x: spot.x + 30, y: spot.y });
+    await aim(85, 'left');
+    await a.locator('#final-kill-banner').waitFor();
+    assert.equal(g.phase, 'battle'); assert.equal(inv.gold, gold);
+    assert.ok(await a.evaluate(() => qaSounds.includes('specialThrow') && qaSounds.includes('specialHit')));
+    await a.locator('#final-kill-banner').waitFor({ state: 'hidden' });
+    Object.assign(dst, dstPos);
+    await a.keyboard.press('1'); await a.waitForFunction(() => WGame.G.ballSel === 'basic');
+    await a.waitForFunction(() => WGame.G.bm?.cd === 0 && performance.now() >= WGame.G.cdUntil);
+    const previousFlash = await a.evaluate(() => WGame.G.confirmFlash);
+    await aim(85, 'left');
+    await a.waitForFunction(({ victim, previousFlash }) => window.qaHit?.v === victim && qaHit.b === 'basic' &&
+      WGame.G.confirmFlash > previousFlash && WGame.G.recoil?.x > 0 && WGame.G.dmgPops.some(p => p.mine && p.d === qaHit.d),
+    { victim: guest.user.id, previousFlash }).catch(async error => {
       const state = await a.evaluate(() => ({ sounds: qaSounds, ammo: WGame.G.bm?.ammo, ball: WGame.G.ballSel, hit: window.qaHit, recoil: WGame.G.recoil, fx: WGame.G.fx.map(f => f.k) }));
       throw new Error(JSON.stringify({ state, errors, targetHp: dst.hp }), { cause: error });
     });
-    assert.ok(await a.evaluate(() => WGame.G.recoil.x > 0 && WGame.G.dmgPops.some(p => p.mine && p.d === qaHit.d)));
     assert.equal(await b.evaluate(() => WGame.G.confirmFlash), null);
     await b.waitForFunction(({ x, id }) => WGame.G.snaps.at(-1)?.p.some(p => p[0] === id && p[1] >= x + 41.8), { x: spot.x, id: guest.user.id });
-    src.ult = room.cfg.combat.ultChargeNeeded;
+    await a.locator('#btn-game-menu').click(); await a.locator('#btn-game-admin').click();
+    await a.locator('#btn-admin-ult').click();
+    await a.waitForFunction(() => WGame.G.bm?.ult === WGame.G.bm?.ultMax);
+    await a.keyboard.press('Escape');
     await aim(88, 'right');
     await a.waitForFunction(() => WGame.G.impactShader && WGame.G.waves.some(w => w.r === 140) && WGame.G.ultGrade != null);
     await a.screenshot({ path: shots + 'waristmas13-wave.png' });
@@ -89,6 +142,7 @@ const shots = '/tmp/opencode/';
     assert.equal(await b.evaluate(() => WGame.G.waves.length), 0);
     // Final kill must be visible over the battlefield before the normal settlement.
     src.cdUntil = Math.min(src.cdUntil, Date.now());
+    await a.waitForFunction(() => WGame.G.bm?.cd === 0 && performance.now() >= WGame.G.cdUntil);
     g.snowmen['p' + guest.user.id] = 1; dst.hp = 2;
     await aim(85, 'left');
     await Promise.all([a.locator('#final-kill-banner').waitFor(), b.locator('#final-kill-banner').waitFor()]);

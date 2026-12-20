@@ -1,8 +1,8 @@
 /* Hand-drawn pixel sprites. Coordinates are authored on a 32 × 32 grid. */
 (() => {
   const cache = new Map();
-  function sprite(type, aiming, rage, stride) {
-    const key = `${type}:${aiming}:${rage}:${stride}`;
+  function sprite(type, aiming, rage, stride, mood = '') {
+    const key = `${type}:${aiming}:${rage}:${stride}:${mood}`;
     if (cache.has(key)) return cache.get(key);
     const canvas = Art.mk(32, 32), ctx = canvas.getContext('2d');
     const r = (color, ...rects) => { ctx.fillStyle = color; for (const box of rects) ctx.fillRect(...box); };
@@ -41,6 +41,13 @@
       r(rage ? '#d86666' : santa ? '#7fc8e9' : '#aebcde', [26, 15, 5, 6], [25, 16, 7, 4]);
       r('#ffffff', [27, 16, 3, 3], [26, 17, 4, 1]);
     }
+    const face = santa ? '#efae81' : '#9dbb51';
+    if (mood === 'dazed' || mood === 'hurt' || mood === 'blink') {
+      r(face, [12, 12, 5, 4], [20, 12, 4, 4]);
+      r(dark, [13, 14, 3, 1], [20, 14, 3, 1]);
+      if (mood === 'dazed') r(dark, [14, 13, 1, 3], [21, 13, 1, 3], [17, 19, 3, 2]);
+      if (mood === 'hurt') r(dark, [13, 13, 1, 1], [22, 13, 1, 1], [16, 19, 5, 2]);
+    } else if (mood === 'aim') r(dark, [12, 12, 3, 1], [15, 13, 2, 1], [20, 13, 2, 1], [22, 12, 2, 1]);
     cache.set(key, canvas); return canvas;
   }
   window.BossArt = { sprite };
