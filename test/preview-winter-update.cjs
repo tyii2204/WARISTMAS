@@ -170,8 +170,7 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     sa().loot.endsAt = 0;
     await a.locator('#cargo-hud').waitFor();
     assert.equal(await tally(a), seenScore, 'picking up loot is not a scored delivery');
-    await b.locator('#vault-alert').getByText('금고 털림!', { exact: true }).waitFor();
-    assert.equal(await a.locator('#vault-alert').textContent(), '');
+    await Promise.all([a, b].map(p => p.locator('#vault-alert').getByText('금고 털림!', { exact: true }).waitFor()));
     await a.waitForFunction(() => window.qaSiren === true);
     const delivery = sa().cargo.amount;
     Object.assign(sa(), { x: own.x * 16 + 8, y: own.y * 16 + 12 });
@@ -197,27 +196,41 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     Combat.damage(room, idb, 10, ida, 'basic'); await b.locator('#dead-overlay').waitFor();
     await b.locator('#snow-damage progress').waitFor();
     sb().respawnAt = Date.now(); await b.locator('#dead-overlay').waitFor({ state: 'hidden' });
+    Eco.vaultOf(room, w.bases[0].id).gold = 875;
+    await a.evaluate(() => {
+      window.qaInterest = [];
+      const root = document.querySelector('#result-teams');
+      new MutationObserver(records => {
+        for (const r of records) if (r.target.matches?.('.round-team:first-child .round-vault-line:nth-child(2) dd')) qaInterest.push(r.target.textContent);
+      }).observe(root, { childList: true, subtree: true });
+    });
     assert.ok((await emit(a, 'admin:skipPhase')).ok); await phase(a, 'result');
     await a.locator('#result-team-section').waitFor();
     assert.equal(await a.locator('#result-personal-section').isVisible(), false);
     await a.waitForFunction(() => qaSounds.some(([name]) => name === 'goldCount'));
     await a.locator('.round-team:not(.hidden)').first().waitFor();
-    assert.equal(await a.locator('.round-team:not(.hidden)').count(), 2);
+    assert.equal(await a.locator('.round-team:not(.hidden)').count(), 1);
     assert.equal(await a.locator('#result-win').isVisible(), false);
     await a.waitForFunction(() => {
       const value = document.querySelector('.round-totals:not(.hidden)')?.style.getPropertyValue('--count-progress');
       return parseFloat(value) > 0 && parseFloat(value) < 100;
     });
     await a.waitForFunction(() => qaSounds.some(([name, opt]) => name === 'goldCount' && opt.pitch >= 620 && (opt.pitch - 620) % 57 === 0));
+    await a.locator('.round-team:not(.hidden)').nth(1).waitFor();
+    const expectedInterest = g.results[0].ranking.find(t => t.id === w.bases[0].id).nextInterest;
+    assert.deepEqual(await a.evaluate(() => qaInterest), [100, 200, expectedInterest].map(n => `+${n}G`));
     await a.locator('#btn-result-skip').click();
     assert.equal(await a.locator('.round-totals:not(.hidden)').count(), 2);
     const shown = await a.locator('.round-gold strong').allTextContents();
     assert.deepEqual(shown, w.bases.map(side => `${g.results[0].ranking.find(t => t.id === side.id).earned.toLocaleString('ko-KR')}G`));
+    const funds = await a.locator('.round-vault dd').allTextContents();
+    assert.deepEqual(funds, w.bases.flatMap(side => { const t = g.results[0].ranking.find(t => t.id === side.id); return [`${t.balance.toLocaleString('ko-KR')}G`, `${t.nextInterest ? '+' : ''}${t.nextInterest.toLocaleString('ko-KR')}G`]; }));
     await a.screenshot({ path: '/tmp/opencode/winter22-income.png' });
     await a.locator('#btn-game-menu').click(); await a.locator('#game-menu').waitFor();
     await a.locator('#btn-game-resume').click();
     await a.locator('#btn-result-personal').click(); await b.locator('#btn-result-personal').click();
     await a.locator('#result-personal-section .mvp-card.worst').waitFor();
+    assert.equal(await a.locator('#result-players .round-title').count(), 2);
     assert.equal(await a.locator('#result-team-section').isVisible(), false);
     await a.locator('#btn-result-next').click(); assert.equal(g.phase, 'result');
     await b.locator('#btn-result-next').click(); await phase(a, 'gather'); assert.equal(g.round, 2);
@@ -233,12 +246,13 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
         assert.ok((await emit(a, 'admin:skipPhase')).ok); await phase(a, name);
       }
       if (round === 2) {
+        await Promise.all([a, b].map(p => p.locator('#btn-result-skip').click()));
         await a.locator('#btn-result-personal').click(); await b.locator('#btn-result-personal').click();
         await a.locator('#btn-result-next').click(); await b.locator('#btn-result-next').click();
         await phase(a, 'gather'); assert.equal(g.round, 3);
       }
     }
-    await a.locator('#btn-result-personal').click(); assert.ok(await a.locator('#btn-result-next').isEnabled());
+    await a.locator('#btn-result-skip').click(); await a.locator('#btn-result-personal').click(); assert.ok(await a.locator('#btn-result-next').isEnabled());
     await a.locator('#btn-result-next').click();
     await a.locator('#result-title').getByText('겨울 원정대 시상식', { exact: true }).waitFor().catch(e => { throw new Error(`Final view: ${g.phase}, ${errors.join(', ')}`, { cause: e }); });
     assert.equal(await a.locator('.award-rounds span').count(), 6);

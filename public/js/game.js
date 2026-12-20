@@ -92,6 +92,7 @@
     G.steps = []; G.hurt = {}; G.traps = []; G.drops = []; G.digFx = []; G.charge = null;
     G.marks = []; G.parts = []; G.dmgPops = []; G.fxLights = []; G.streak = 0; G.lastKill = 0;
     G.waves = []; G.shake = G.recoil = G.ultGrade = G.confirmFlash = G.finisher = G.projection = null;
+    G.cdUntil = G.serverCd = 0; G.bossHurt = -Infinity;
     G.actorTime = null; G.finishVisual = new Map(); G.confirmAt = -Infinity;
     finalBanner.classList.add('hidden');
     applyPiles(w.pileState);
@@ -107,11 +108,12 @@
   // ---------------------------------------------------------- 전투: 스냅샷 받기
   const FL = { dead: 1, stun: 2, slow: 4, burn: 8, invuln: 16, loot: 32, down: 64, stuck: 128, run: 256, slide: 512, waterIce: 1024, freeze: 2048, knock: 4096 };
   const finalBanner = document.getElementById('final-kill-banner');
-  const finisherMs = () => Math.max(0, (G.finisher?.until || 0) - performance.now());
+  const finisherMs = () => G.finisher?.practice ? 0 : Math.max(0, (G.finisher?.until || 0) - performance.now());
   function onBattleSnap(s, meId) {
     const rt = performance.now();
     G.balls = (s.b || []).map(([id, x, y, type, dx, dy, sp, left, owner, rage]) => ({ id, x, y, type, dx, dy, sp, left, owner, rage, t0: rt }));
     G.bm = s.me || null; G.boss = s.boss || null; G.dummies = s.dummies || []; G.dummyLocked = s.tb || s.lw;
+    G.serverCd = rt + (G.bm?.cd || 0);
     G.vaultLooks = s.vaultLooks;
     G.keepers = s.keepers || []; G.alarms = s.alarms || []; G.alarmReceivedAt = rt;
     if ((G.charge || G.aimTouch || G.mouseDown) && (G.bm?.frozen || G.bm?.dead || G.bm?.elim)) { G.charge = G.aimTouch = null; G.mouseDown = false; aimShow(null); }
@@ -129,7 +131,8 @@
       feel(f, meId, isNear, rt, decisive?.v === f.v && decisive?.by === f.by && !!decisive);
       if (window.Sfx) {
         if (f.k === 'hit' && !f.structure && (isNear || f.by === meId || f.v === meId)) Sfx.play('crunch');
-        if (f.k === 'hit' && f.v === meId && f.b === 'ult') Sfx.play('ultHit');
+        if (f.k === 'hit' && (isNear || f.by === meId || f.v === meId) && specialBall(f.b)) Sfx.play('specialHit', { ball: f.b });
+        else if (f.k === 'hit' && f.v === meId && f.b === 'ult') Sfx.play('ultHit');
         else if (f.k === 'hit' && f.by === meId && f.v !== meId) Sfx.play('hitConfirm');
         else if (f.k === 'hit' && f.v === meId) Sfx.play('hurt');
         else if (f.k === 'hit' && near(f)) Sfx.play(f.b === 'ult' ? 'boom' : 'hit');
@@ -141,6 +144,7 @@
         if (f.k === 'trap' && (near(f) || f.v === meId || f.by === meId)) Sfx.play(f.t === 'trap_hole' ? 'hole' : 'trapIce');
       }
       if (f.k === 'hit' && f.v != null) G.hurt[f.v] = rt;
+      if (f.k === 'hit' && f.boss) G.bossHurt = rt;
       if (f.k === 'dig') { const pile = G.piles.find(q => q.x * T + 8 === f.x && q.y * T + 10 === f.y); if (pile) pile.shakeT = rt; G.digFx.push({ x: f.x, y: f.y, t0: rt }); }
       if (f.k === 'tackle' || f.k === 'trap' || f.k === 'slide') { G.fx.push(f); if (G.hooks.onFeed) G.hooks.onFeed(f); }
       if (f.k === 'interest' && G.hooks.onFeed) G.hooks.onFeed(f);
@@ -173,25 +177,28 @@
     return d < 2 ? null : { dx: dx / d, dy: dy / d, dist: d };
   }
   function faceDir() { const d = G.me ? G.me.dir : 0; return [{ dx: 0, dy: 1 }, { dx: 0, dy: -1 }, { dx: -1, dy: 0 }, { dx: 1, dy: 0 }][d] || { dx: 0, dy: 1 }; }
+  const specialBall = id => ['stone', 'ice', 'firework', 'magma', 'frost'].includes(id);
+  const cooling = () => performance.now() < Math.max(G.cdUntil || 0, G.serverCd || 0);
   /** 던지기 요청 (판정은 서버) */
   function throwAt(aim, ult) {
     const st = G.getState();
     if (!aim || !battleOn() || st.role !== 'player' || meBlocked() || G.meDown) return;
     if (ult || G.ultMode) {
       G.ultMode = false;
-      G.socket.emit('game:act', { name: 'ult', dx: aim.dx, dy: aim.dy, dist: aim.dist }, (r) => { if (r && !r.ok && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); else if (r && r.ok && window.Sfx) Sfx.play('ult'); });
+      G.socket.emit('game:act', { name: 'ult', dx: aim.dx, dy: aim.dy, dist: aim.dist, strength: aim.strength }, (r) => { if (r && !r.ok && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); else if (r && r.ok && window.Sfx) Sfx.play('ult'); });
       if (G.hooks.onUltMode) G.hooks.onUltMode(false);
       return;
     }
     if (!hasAmmo()) return emptyAmmo();
-    const t = performance.now(); if (t < G.cdUntil) return;
+    const t = performance.now(); if (cooling()) return;
+    G.charge = null;
     const selected = G.ballSel, row = ballRow(selected); G.cdUntil = t + (Number(row && row.cooldown) || 0.45) * 1000;
     G.me.dir = Math.abs(aim.dx) > Math.abs(aim.dy) ? (aim.dx < 0 ? 2 : 3) : (aim.dy < 0 ? 1 : 0);
-    if (window.Sfx) Sfx.play('throw');
     G.socket.emit('game:act', { name: 'throw', ball: G.ballSel, dx: +aim.dx.toFixed(3), dy: +aim.dy.toFixed(3), strength: +throwStrength(aim).toFixed(3) }, (r) => {
       if (!r) return;
       if (!r.ok && r.cd) return;
       if (!r.ok) { G.cdUntil = 0; if (r.empty) return emptyAmmo(); if (r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); }
+      if (r.ok) Sfx.play(specialBall(selected) ? 'specialThrow' : 'throw', { ball: selected });
       if (G.bm?.ammo) G.bm.ammo[selected] = r.ammo;
     });
   }
@@ -202,14 +209,14 @@
   /** 모아 던지기: 누르고 chargeSec 이 지난 뒤 떼는 순간 던짐 (너무 빨리 떼면 다 모인 순간 던짐) */
   function chargeSec() { return Math.max(0, Number((G.world.combat || {}).chargeSec) || 0); }
   function chargeStart() {
-    if (meBlocked() || G.meDown || !battleOn()) return false;
+    if (meBlocked() || G.meDown || !battleOn() || cooling() || G.charge?.pending) return false;
     if (!hasAmmo()) { emptyAmmo(); return false; }
     if (!G.charge) G.charge = { t0: performance.now() };
     return true;
   }
   function chargeRelease(aim, ult) {
     const c = G.charge; G.charge = null;
-    if (!aim) return;
+    if (!c || !aim || cooling()) return;
     const wait = c ? chargeSec() * 1000 - (performance.now() - c.t0) : 0;
     if (wait > 10 && !ult) { const pending = G.charge = { t0: c.t0, pending: true }; setTimeout(() => { if (G.charge !== pending) return; G.charge = null; throwAt(aim, ult); }, wait); }
     else throwAt(aim, ult);
@@ -220,14 +227,14 @@
 
   // 마우스: 화면을 가리키면 조준선, 왼쪽 클릭(누르고 있으면 연사) 던지기, 오른쪽 클릭 궁극기
   cv.addEventListener('mousemove', (e) => { G.mouse = { x: e.clientX, y: e.clientY }; });
-  cv.addEventListener('mouseleave', () => { G.mouse = null; G.mouseDown = false; });
+  cv.addEventListener('mouseleave', () => { G.mouse = null; if (G.mouseDown) G.charge = null; G.mouseDown = false; });
   cv.addEventListener('contextmenu', (e) => { if (active()) e.preventDefault(); });
   cv.addEventListener('mousedown', (e) => {
     if (!active() || !battleOn()) return;
     G.mouse = { x: e.clientX, y: e.clientY };
     const w = worldOf(e.clientX, e.clientY), aim = aimFrom(w.x, w.y);
     if (e.button === 2) return throwAt(aim, true);
-    if (e.button === 0) { G.mouseDown = true; if (!G.ultMode) chargeStart(); else throwAt(aim); }
+    if (e.button === 0) { if (!G.ultMode) G.mouseDown = chargeStart(); else throwAt(aim); }
   });
   window.addEventListener('mouseup', (e) => {
     if (!G.mouseDown) return; G.mouseDown = false;
@@ -290,9 +297,8 @@
     const a = G.aimTouch; if (!a || !G.me) return null;
     const dx = a.x - a.sx, dy = a.y - a.sy, d = Math.hypot(dx, dy);
     if (d <= AIM_IN) return null;
-    const c = G.world.combat || {}, range = a.ult ? c.ultRange || 200 : c.range || 220, mn = a.ult ? 24 : Math.min(range, c.minRange || 48);
     const strength = Math.min(1, (d - AIM_IN) / (AIM_R - AIM_IN));
-    return { dx: dx / d, dy: dy / d, strength, dist: a.ult ? mn + strength * (range - mn) : null };
+    return { dx: dx / d, dy: dy / d, strength };
   }
   function currentAim() {
     if (G.aimTouch) return touchAim();
@@ -458,7 +464,7 @@
   }
   function pickup() {
     const d = nearDrop(); if (!d) return;
-    G.socket.emit('game:act', { name: 'pickup', id: d[0] }, (r) => { if (r?.ok) { Sfx.play('dug'); G.hooks.onMsg?.(`물건 ${r.count}개를 주웠어요`); } else if (r?.error) G.hooks.onMsg?.(r.error, true); });
+    G.socket.emit('game:act', { name: 'pickup', id: d[0] }, (r) => { if (r?.ok) { Sfx.play(r.gold ? 'coin' : 'dug'); G.hooks.onMsg?.(r.gold ? `${r.gold.toLocaleString()}G를 주웠어요` : `물건 ${r.count}개를 주웠어요`); } else if (r?.error) G.hooks.onMsg?.(r.error, true); });
   }
   /** 지금 누르면 무엇을 하는지 (화면의 행동 버튼 글자용) */
   function nearInfo() {
@@ -602,8 +608,13 @@
     const alarms = phase === 'battle' && now - G.alarmReceivedAt < 1000 ? G.alarms : [];
     const banner = demoAlarm ? demoAlarm.event === 'alarm' ? '본부 경보! · 시험' : '금고 털림! · 시험' : alarms.some(a => a.notice) ? '금고 털림!' : '';
     if (alarmBanner.textContent !== banner) { alarmBanner.textContent = banner; if (banner) Sfx.play('vaultAlarm'); }
-    const siren = G.me && alarms.find(a => a.siren && G.world.bases.some(b => b.id === a.side && feetInHQ(b, G.me.x, G.me.y)));
-    Sfx.setSiren(!!siren || !!demoAlarm, G.world.security?.sirenVolume ?? 100);
+    const lit = G.world.bases.filter(b => alarms.some(a => a.siren && a.side === b.id) || b.id === demoAlarm?.side);
+    const listener = G.me || { x: G.cam.x + view.width / 2, y: G.cam.y + view.height / 2 };
+    const gain = demoAlarm ? 1 : Math.max(0, ...lit.map(b => {
+      const d = Math.hypot(listener.x - (b.x * T + 8), listener.y - ((b.y - 1) * T + 8));
+      return Math.max(0, 1 - Math.max(0, d - 70) / 220) ** 1.6;
+    }));
+    Sfx.setSiren(gain > 0, Math.round(gain * (G.world.security?.sirenVolume ?? 100)));
     const canMove = !isSpec && (phase === 'gather' || phase === 'prepare' || phase === 'battle');
     if (!isSpec) readInput();
 
@@ -679,9 +690,9 @@
     }
     const ppl = people.filter(p => p.x > cx - 20 && p.x < cx + VW + 20 && p.y > cy - 10 && p.y < cy + VH + 40);
     ppl.forEach(p => draw.push({ y: p.y, p }));
-    for (const k of phase === 'battle' ? G.keepers || [] : []) {
+    for (const k of ['gather', 'prepare', 'battle'].includes(phase) ? G.keepers || [] : []) {
       if (k.x > cx - 20 && k.x < cx + VW + 20 && k.y > cy - 10 && k.y < cy + VH + 40) {
-        draw.push({ y: k.y, p: { id: `keeper-${k.side}`, ...k, color: '#ff7e82', lv: 10, angels: 1, keeper: true } });
+        draw.push({ y: k.y, p: { id: `keeper-${k.side}`, ...k, keeper: true } });
       }
     }
     draw.sort((a, b) => a.y - b.y);
@@ -725,7 +736,8 @@
         } else if (d.p) {
           const p = d.p, x = Math.round(p.x - cx), y = Math.round(p.y - cy);
           reflect(x, y, () => {
-            if (p.fl & FL.dead) mirror.drawImage(Art.grave(), x - 8, y - 11, 16, 12);
+            if (p.keeper) paintKeeper(p, x, y, mirror);
+            else if (p.fl & FL.dead) mirror.drawImage(Art.grave(), x - 8, y - 11, 16, 12);
             else { Art.drawCharacter(mirror, x, y, p.color, p.dir, G.anim[p.id]?.f || 0, p.bush ? .5 : 1, outfits[p.id]); if (p.fl & (FL.freeze | FL.waterIce)) iceShell(mirror, x, y); }
           });
         }
@@ -748,7 +760,11 @@
     drawBallTrails(cx, cy, now);
     drawSteps(people, cx, cy, now, meId);
     drawTraps(cx, cy, now);
-    for (const [, x, y, count] of G.drops || []) { paintDrop(vctx, x - cx, y - cy, t); if (count > 1) { vctx.fillStyle = '#fff3bc'; vctx.fillRect(x - cx + 5, y - cy - 5, 3, 3); } }
+    for (const [, x, y, count, gold] of G.drops || []) {
+      if (gold) { Art.shadowBlob(vctx, x - cx, y - cy, 8, 3); vctx.drawImage(Art.coin('front'), x - cx - 7, y - cy - 14, 14, 14); }
+      else paintDrop(vctx, x - cx, y - cy, t);
+      if (count > 1) { vctx.fillStyle = '#fff3bc'; vctx.fillRect(x - cx + 5, y - cy - 5, 3, 3); }
+    }
 
     // 나무 뒤에 있는 사람 → 그 나무를 반투명하게
     const behind = new Set();
@@ -786,6 +802,7 @@
         if (o.t === 'snowman') hpBar(x + (sp.bar ? sp.bar[0] : 10), y + (sp.bar ? sp.bar[1] : -4), (G.snowmen[o.team] ?? smMax()) / smMax(), o.color);
       } else {
         const p = d.p;
+        if (p.keeper) { paintKeeper(p, p.x - cx, p.y - cy); continue; }
         if (p.fl & FL.dead) { const gimg = Art.grave(); vctx.drawImage(gimg, Math.round(p.x - cx - 8), Math.round(p.y - cy - 11), 16, 12); continue; }
         const a = G.anim[p.id] || (G.anim[p.id] = { f: 0, acc: 0 });
         const up = Art.levelLook(p.lv || 1);
@@ -796,7 +813,8 @@
         const hurtK = G.hurt[p.id] ? (now - G.hurt[p.id]) / 350 : 1;
         const shake = !reduceMotion.matches && (p.fl & FL.stun) ? Math.round(Math.sin(t * 43) * 2) : 0;
         const enemy = !p.keeper && !p.me && !allyOf(p.id) && !isSpec;
-        const dx0 = p.x - cx + shake, dy0 = p.y - cy;
+        const bounce = !reduceMotion.matches && hurtK < .73 ? 5 * Math.abs(Math.sin(hurtK * Math.PI * 2 / .73)) * (1 - hurtK / .73) : 0;
+        const dx0 = p.x - cx + shake, dy0 = p.y - cy - bounce;
         if (p.fl & FL.slide) { vctx.save(); vctx.translate(Math.round(dx0), Math.round(dy0)); if (p.dir >= 2) vctx.rotate((p.dir === 2 ? 1 : -1) * .82); else { vctx.scale(1, p.dir === 0 ? .65 : .8); vctx.translate(0, p.dir === 0 ? -4 : 3); } vctx.translate(-Math.round(dx0), -Math.round(dy0)); }
         const recoil = !reduceMotion.matches && hurtK < .52;
         if (recoil) {
@@ -884,7 +902,7 @@
     const home = myBase(), vault = st.me?.vault;
     if (home && vault && G.me && feetInHQ(home, G.me.x, G.me.y)) {
       const safe = w.objects.find(o => o.t === 'vault' && o.hq === home.id) || w.objects.find(o => o.t === 'vault' && o.x === home.x - 3 && o.y === home.y + WorldGen.HQ.inT);
-      if (safe) tags.push({ x: safe.x * T + 16 - cx, y: safe.y * T - cy - 15, name: `예금 ${vault.gold.toLocaleString()}G`, interest: `예상 이자 +${vault.nextInterest.toLocaleString()}G`, fill: Math.min(1, vault.gold / vault.capacity) });
+      if (safe) tags.push({ x: safe.x * T + 16 - cx, y: safe.y * T - cy - 15, name: `금고 잔액 ${vault.gold.toLocaleString()}G`, interest: `예상 이자 +${vault.nextInterest.toLocaleString()}G` });
     }
     const nearVault = phase === 'battle' && !isSpec && nearestLoot();
     if (nearVault) tags.push({ x: nearVault.x - cx, y: nearVault.y - cy - 31, name: `털 수 있는 금액 ${(nearVault.amount || 0).toLocaleString()}G`, color: '#ffce5c', ink: '#ffdf8f' });
@@ -908,13 +926,7 @@
       (G.fxLights || []).forEach(L => lights.push([L[0] - cx, L[1] - cy, L[2], L[3]]));
       nightLight(lights, VW, VH, t);
     } else localDayLights(lights, VW, VH, sun.dusk);
-    const litBase = w.bases.find(b => b.id === (siren?.side ?? demoAlarm?.side));
-    if (litBase) {
-      const b = litBase, h = WorldGen.HQ;
-      const blend = reduceMotion.matches ? .5 : (1 + Math.sin(t * 3)) / 2;
-      vctx.fillStyle = `rgba(${Math.round(69 + 186 * blend)},${Math.round(124 - 55 * blend)},${Math.round(254 - 167 * blend)},.21)`;
-      vctx.fillRect((b.x + h.inL) * T - cx, (b.y + h.inT) * T - cy, (h.inR - h.inL + 1) * T, (h.inB - h.inT + 1) * T);
-    }
+    for (const b of lit) alarmLights(b, cx, cy, t, night);
     G.fxLights = [];
 
     // 눈 내림 + 은은한 겨울 색조
@@ -974,7 +986,7 @@
         const x0 = d.o.wx + sp.dx - cx, y0 = d.o.wy + sp.dy - cy;
         Art.castShadow(sctx, sp.img, x0, y0 + sp.cast, sp.cast, sun.x, sun.y, 1);
       } else {
-        const p = d.p; if ((p.fl & FL.dead) || p.bush) continue;
+        const p = d.p; if (p.keeper || (p.fl & FL.dead) || p.bush) continue;
         const a = G.anim[p.id] || { f: 0 }, img = Art.character(p.color, p.dir, a.f, outfits[p.id]), fr = img.height - 3;
         const X = Math.round(p.x - cx - img.width / 2), Y = Math.round(p.y - cy - img.height + 2);
         Art.castShadow(sctx, img, X, Y + fr, fr, sun.x, sun.y, 1);
@@ -1123,11 +1135,9 @@
     for (const tg of tags) {
       if (tg.interest) {
         const x = Math.round(tg.x * Z), y = Math.round(tg.y * Z), w = Math.max(ctx.measureText(tg.interest).width + pad * 4, 112 * G.dpr), left = Math.round(x - w / 2);
-        ctx.fillStyle = '#142139'; ctx.fillRect(left, y - 2 * h, w, 2.5 * h);
+        ctx.fillStyle = '#142139'; ctx.fillRect(left, y - 2 * h, w, 2 * h);
         ctx.fillStyle = '#ffdd8f'; ctx.fillText(tg.name, x, y - h * 1.4);
         ctx.fillStyle = '#fff'; ctx.fillText(tg.interest, x, y - h * .46);
-        ctx.fillStyle = '#4e586a'; ctx.fillRect(left + pad, y + h * .12, w - pad * 2, h * .23);
-        ctx.fillStyle = '#ffd275'; ctx.fillRect(left + pad, y + h * .12, (w - pad * 2) * tg.fill, h * .23);
         continue;
       }
       if (tg.small) {   // 내 체력 숫자
@@ -1245,9 +1255,43 @@
   }
   function paintBoss(c, x, y, t) {
     const b = G.boss, stride = b.moving && !reduceMotion.matches ? Math.floor(t * 9) % 3 - 1 : 0;
+    const mood = b.staggered ? 'dazed' : performance.now() - G.bossHurt < 180 ? 'hurt' : b.aim ? 'aim' : !reduceMotion.matches && Math.floor(t * 4) % 17 === 0 ? 'blink' : '';
     c.save(); c.translate(x, y); c.scale(b.dir < 0 ? -1 : 1, 1);
     if (b.staggered) { c.translate(0, 3); c.rotate(-.16); }
-    c.drawImage(BossArt.sprite(b.type, !!b.aim, b.phase === 2, stride), -21, -42 + Math.abs(stride), 42, 42); c.restore();
+    c.drawImage(BossArt.sprite(b.type, !!b.aim, b.phase === 2, stride, mood), -21, -42 + Math.abs(stride), 42, 42); c.restore();
+  }
+  function paintKeeper(k, x, y, c = vctx) {
+    x = Math.round(x); y = Math.round(y);
+    const jacket = ['#8d4b3b', '#324d66', '#435385', '#345a54'][k.tier], trim = k.tier > 1 ? '#f5c669' : '#bdd4e9';
+    Art.shadowBlob(c, x, y, k.hp ? 9 : 14, 3);
+    const rect = (color, a, b, w, h) => { c.fillStyle = color; c.fillRect(x + a, y + b, w, h); };
+    if (!k.hp) {
+      rect('#182333', -13, -7, 25, 7); rect(jacket, -5, -8, 10, 6); rect(trim, 2, -7, 2, 5);
+      rect('#263843', -12, -6, 7, 2); rect('#263843', -12, -3, 7, 2);
+      rect('#dfaf8c', 5, -6, 6, 5); rect(k.tier ? '#223147' : jacket, 8, -8, 5, 7);
+      return;
+    }
+    rect('#142232', -8, -22, 16, 18); rect('#182333', -6, -5, 5, 5); rect('#182333', 1, -5, 5, 5);
+    rect(jacket, -9, -13, 18, 9); rect(trim, -8, -13, 4, 2); rect(trim, 4, -13, 4, 2);
+    rect('#dfaf8c', -5, -21, 10, 8); rect(k.tier ? '#27394f' : jacket, -7, -24, 14, 5);
+    rect(k.tier ? '#152438' : '#653128', -8, -20, 16, 2); rect(trim, -1, -23, 2, 2);
+    rect('#272939', k.dir === 2 ? -4 : 1, -17, 3, 1); rect('#203043', -6, -7, 12, 2); rect(trim, -1, -7, 2, 2);
+    if (k.hp < k.max) { rect('#142232', -9, -29, 18, 3); rect('#a3e4f1', -8, -28, Math.round(16 * k.hp / k.max), 1); }
+  }
+  function alarmLights(b, cx, cy, t, night) {
+    const left = (b.x + WorldGen.HQ.left) * T - cx, y = (b.y + WorldGen.HQ.bottom) * T - cy - 3;
+    if (left > view.width + 100 || left < -270 || y > view.height + 15 || y < -150) return;
+    vctx.save(); vctx.globalCompositeOperation = 'screen';
+    for (const [offset, dir] of [[14, -1], [162, 1]]) {
+      const x = left + offset, pulse = reduceMotion.matches ? .62 : .57 + .30 * Math.sin(t * 8 + dir * 1.9);
+      const beam = vctx.createLinearGradient(x, y, x + dir * 49, y + 112);
+      beam.addColorStop(0, `rgba(255,83,67,${pulse * (night ? 1 : .77)})`);
+      beam.addColorStop(.42, `rgba(255,58,65,${pulse * .48})`); beam.addColorStop(1, '#ff364000');
+      vctx.fillStyle = beam; vctx.beginPath(); vctx.moveTo(x - 3, y - 4); vctx.lineTo(x + 3, y - 4);
+      vctx.lineTo(x + dir * 79 + 29, y + 113); vctx.lineTo(x + dir * 55 - 36, y + 113); vctx.closePath(); vctx.fill();
+      vctx.globalAlpha = pulse; vctx.fillStyle = '#ffba9a'; vctx.fillRect(x - 2, y - 4, 4, 8); vctx.globalAlpha = 1;
+    }
+    vctx.restore();
   }
   function dummySprite(c, x, y) {
     c.fillStyle = '#543924'; c.fillRect(x - 2, y - 22, 4, 22); c.fillRect(x - 8, y - 3, 16, 3);
@@ -1437,11 +1481,11 @@
     const range = ult ? Math.min(c.ultRange || 200, a.dist || c.ultRange || 200) : WinterMotion.throwProfile(strength, Math.min(max, c.minRange || 48), max, 1).range;
     // 터치 위치는 방향과 힘만 정한다. 점선은 캐릭터의 투척 위치에서 시작한다.
     const x0 = G.me.x - cx + a.dx * 6, y0 = G.me.y - 9 - cy + a.dy * 4;
-    const len = landingDistance(x0 + cx, y0 + cy, a.dx, a.dy, range);
+    const len = touch ? 13 + 27 * strength : landingDistance(x0 + cx, y0 + cy, a.dx, a.dy, range);
     vctx.save(); vctx.fillStyle = color;
     for (let d = touch ? 0 : 10; d < len; d += 8) vctx.fillRect(Math.round(x0 + a.dx * d), Math.round(y0 + a.dy * d), 2, 2);
     vctx.restore();
-    landingMark(x0 + a.dx * len, y0 + a.dy * len, ult);
+    if (!touch) landingMark(x0 + a.dx * len, y0 + a.dy * len, ult);
   }
   // ---------------------------------------------------------- 7단계 손맛: 흔들림 · 타격 정지 · 눈 자국 · 눈가루 · 연속 처치
   function kick(amp, ms) { if (reduceMotion.matches) return; const now = performance.now(); if (G.shake && now < G.shake.until && G.shake.amp * (G.shake.until - now) / G.shake.dur > amp) return; G.shake = { amp, dur: ms, until: now + ms }; }
@@ -1544,7 +1588,7 @@
     } else if (f.k === 'stagger' && isNear) {
       burst(f.x, f.y, reduced ? 4 : 19, '#ffe29a', .95, 1.25); Sfx.play('stagger');
     } else if (f.k === 'finalkill') {
-      G.finisher = { x: f.x, y: f.y, at: rt, until: rt + (reduced ? 750 : 1100) };
+      G.finisher = { x: f.x, y: f.y, at: rt, until: rt + (reduced ? 750 : 1100), practice: f.practice };
       document.getElementById('streak-banner')?.classList.remove('show');
       wave({ x: f.x, y: f.y - 9 }, rt + 45, 157, 650, 9);
       kick(10, 420); Sfx.play('finalKill');
@@ -1638,10 +1682,10 @@
     if (!G.dmgPops.length) return;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     for (const d of G.dmgPops) {
-      const k = (now - d.t0) / 800, pop = k < 0.15 ? 1 + (0.15 - k) * 4 : 1;
-      const fs = Math.round((d.mine ? 15 : 12) * G.dpr * pop);
-      ctx.font = `${fs}px "Galmuri11 Bold", "Galmuri11", sans-serif`;
-      const x = Math.round((d.x - cx) * Z), y = Math.round((d.y - cy - k * 14) * Z);
+      const k = (now - d.t0) / 800, hop = reduceMotion.matches ? 0 : Math.abs(Math.sin(k * 14)) * (1 - k) ** 3;
+      const fs = Math.round((d.mine ? 17 : 14) * G.dpr * (1 + hop * .6));
+      ctx.font = `900 ${fs}px "Galmuri11 Bold", "Galmuri11", sans-serif`;
+      const x = Math.round((d.x - cx) * Z), y = Math.round((d.y - cy - k * 14 - hop * 17) * Z);
       ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
       ctx.lineWidth = Math.max(3, Math.round(3 * G.dpr)); ctx.strokeStyle = '#140e2a'; ctx.strokeText(String(d.d), x, y);
       ctx.fillStyle = d.mine ? '#ff626b' : '#ff8a90'; ctx.fillText(String(d.d), x, y);

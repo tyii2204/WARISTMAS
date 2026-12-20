@@ -40,7 +40,7 @@ function enemies(room, a, b) {
 function start(room, H) {
   const g = room.game;
   g.balls = []; g.fx = []; g.ballSeq = 1;
-  g.alarms = {}; g.keepers = null;
+  g.alarms = {};
   g.dummies = new Map(); g.dummySeq = 1;
   g.elim = {}; g.lootable = Object.fromEntries(g.world.bases.map(b => [b.id, { base: b, x: (b.x - 3) * 16 + 16, y: (b.y + H.vaultRow) * 16 + 8, name: b.name, color: b.color, by: null, looted: null }])); g.lastHit = {}; g.tiebreak = null; g.lootWindow = false; g.ending = false;
   g.battleStartedAt = now();
@@ -99,7 +99,7 @@ function throwBall(room, uid, p) {
   const e = canAct(room, uid); if (e) return { ok: false, error: e };
   const g = room.game, s = g.pos.get(uid), t = now();
   const d = dirOf(p); if (!d) return { ok: false, error: '방향이 없어요' };
-  if (t < s.cdUntil - 30) return { ok: false, cd: true };
+  if (t < s.cdUntil) return { ok: false, cd: true };
   const row = ballRow(room, String(p.ball || 'basic')) || balls(room)[0];
   if (!row) return { ok: false, error: '눈덩이 표가 비어 있어요' };
   const inv = Eco.invOf(room, uid);
@@ -130,7 +130,7 @@ function ultimate(room, uid, p) {
   const g = room.game, s = g.pos.get(uid), c = room.cfg.combat;
   if (s.ult < c.ultChargeNeeded) return { ok: false, error: '궁극기 게이지가 아직 덜 찼어요' };
   const d = dirOf(p); if (!d) return { ok: false, error: '방향이 없어요' };
-  const dist = Math.max(16, Math.min(c.ultRangePx, Number(p.dist) || c.ultRangePx));
+  const dist = Number.isFinite(p.strength) ? Math.max(16, c.ultRangePx * (.2 + .8 * Math.max(0, Math.min(1, p.strength)))) : Math.max(16, Math.min(c.ultRangePx, Number(p.dist) || c.ultRangePx));
   s.ult = 0; s.dig = null; face(s, d);
   const inv = Eco.invOf(room, uid);
   g.balls.push({ id: g.ballSeq++, x: s.x + d.dx * 6, y: s.y - 9 + d.dy * 4, dx: d.dx, dy: d.dy, ox: s.x, oy: s.y, sp: c.ultSpeed, left: dist, owner: uid, type: 'ult', power: throwPower(room, uid, inv), ult: true });
@@ -417,10 +417,10 @@ function lootFinish(room, uid) {
   const take = Math.floor(Math.max(0, v.gold - v.pending) * (Number(vc.lootPct) || 0) / 100);
   v.gold -= take;
   const total = Math.max(take, Math.round(Number(vc.lootMinGold) || 0));
-  const level = Eco.level(v, 'security'), notice = level >= (vc.alarmLevel ?? 2), siren = level >= (vc.sirenLevel ?? 4);
-  if (total > 0 && (notice || siren)) {
+  const level = Eco.level(v, 'security'), siren = level >= (vc.sirenLevel ?? 4);
+  if (total > 0) {
     const at = now() + (vc.alarmDelay ?? 3) * 1000;
-    g.alarms[side] = { at, until: at + (vc.alarmDuration ?? 6) * 1000, notice, siren };
+    g.alarms[side] = { at, until: at + (vc.alarmDuration ?? 6) * 1000, notice: true, siren };
   }
   const p = room.players.get(uid);
   Eco.vaultLog(v, `${p ? p.username : '?'} 님이 털어 감 (-${take}G)`);
@@ -459,15 +459,57 @@ function throwPower(room, uid, inv) {
   return Eco.powerOf(room.cfg, inv) * (room.game.bossBuff?.[sideOf(room, uid)] || 1);
 }
 
+function keeperTier(room, side) {
+  const gate = room.cfg.vault.keeperLevel ?? 10, level = Eco.level(Eco.vaultOf(room, side), 'security');
+  return level < gate ? 0 : level >= Math.min(10, gate + 4) ? 3 : level >= Math.min(10, gate + 2) ? 2 : 1;
+}
+const keeperHP = tier => 45 + 30 * tier;
+const keeperNames = ['상점지기', '본부 경호원', '정예 경호원', '설원 수비대장'];
+function syncKeepers(room, reset = false) {
+  const g = room.game;
+  g.keeperRanks ||= {};
+  if (reset || !g.keepers) g.keepers = g.world.bases.map(base => {
+    const x = (base.x + 2) * 16 + 8, y = (base.y + WorldGen.HQ.inT + 1) * 16 + 12;
+    const tier = g.keeperRanks[base.id] || Math.min(1, keeperTier(room, base.id));
+    return { side: base.id, base, x, y, dir: 3, nextAt: 0, tier, hp: keeperHP(tier) };
+  });
+  for (const k of g.keepers) if (!k.tier && k.hp > 0 && keeperTier(room, k.side) > 0) {
+    k.tier = 1; k.hp = keeperHP(1); g.keeperRanks[k.side] = 1;
+  }
+  return g.keepers;
+}
+function keeperView(room, uid) {
+  const side = sideOf(room, uid), k = syncKeepers(room).find(k => k.side === side);
+  if (!k) return null;
+  const eligible = keeperTier(room, side), tier = k.hp ? k.tier + 1 : Math.max(1, k.tier);
+  return { name: keeperNames[k.tier], down: !k.hp, offer: eligible > 0 && eligible >= tier && tier <= 3 ? { tier, name: keeperNames[tier], cost: k.hp ? 300 * tier : 180 + 160 * tier } : null };
+}
+function hireKeeper(room, uid, p) {
+  const side = sideOf(room, uid), view = keeperView(room, uid), offer = view?.offer;
+  if (!offer || p.tier !== offer.tier || p.down !== view.down) return { ok: false, error: '지금은 이 등급을 고용할 수 없어요' };
+  const k = room.game.keepers.find(k => k.side === side), v = Eco.vaultOf(room, side);
+  if (v.gold - v.pending < offer.cost) return { ok: false, error: '금고 골드가 부족해요' };
+  v.gold -= offer.cost; Eco.vaultLog(v, `${offer.name} 고용 (-${offer.cost}G)`);
+  room.game.keeperRanks[side] = k.tier = Math.max(offer.tier, Math.min(1, keeperTier(room, side)));
+  k.hp = keeperHP(k.tier); k.nextAt = now() + 400;
+  return { ok: true, msg: `${keeperNames[k.tier]} 고용 완료` };
+}
+function hitKeeper(room, shot, k) {
+  const g = room.game, amount = Math.min(k.hp, (shot.ult ? room.cfg.combat.ultDamage : (ballRow(room, shot.type)?.damage || 0) * distFactor(room, shot, k)) * shot.power);
+  if (amount <= 0) return;
+  k.hp = Math.max(0, k.hp - amount);
+  fx(room, { k: 'hit', v: `keeper-${k.side}`, x: k.x, y: k.y - 9, b: shot.type, by: shot.owner, d: damageText(amount) });
+  if (k.hp) return;
+  const gold = 35 + k.tier * 55 + Math.floor(Math.random() * (41 + 20 * k.tier));
+  g.drops.push({ id: g.dropSeq++, x: k.x, y: k.y, gold, items: [] });
+  fx(room, { k: 'death', v: `keeper-${k.side}`, x: k.x, y: k.y, by: shot.owner, gold });
+  sideUids(room, k.side).forEach(uid => g.combatH.sendMe?.(uid));
+}
 function keeperTick(room, t) {
   const g = room.game, H = g.combatH, settings = room.cfg.vault;
-  if (!g.keepers) g.keepers = g.world.bases.flatMap(base => {
-    if (Eco.level(Eco.vaultOf(room, base.id), 'security') < (room.cfg.vault.keeperLevel ?? 10)) return [];
-    const x = (base.x + 2) * 16 + 8, y = (base.y + WorldGen.HQ.inT + 1) * 16 + 12;
-    return [{ side: base.id, base, x, y, dir: 3, nextAt: 0 }];
-  });
+  syncKeepers(room);
   for (const k of g.keepers) {
-    if (t < k.nextAt) continue;
+    if (!k.hp || !k.tier || g.elim[k.side] || t < k.nextAt) continue;
     k.nextAt = t + 200;
     let target, range = 112;
     for (const [uid, s] of g.pos) {
@@ -480,7 +522,7 @@ function keeperTick(room, t) {
     const angle = Math.atan2(target.y - k.y, target.x - k.x), dx = Math.cos(angle), dy = Math.sin(angle), v0 = settings.keeperBallSpeed ?? 260;
     k.dir = Math.abs(dx) > Math.abs(dy) ? dx < 0 ? 2 : 3 : dy < 0 ? 1 : 0;
     k.nextAt = t + (settings.keeperThrowInterval ?? 1.25) * 1000;
-    g.balls.push({ id: g.ballSeq++, x: k.x + dx * 4, y: k.y - 9 + dy * 4, dx, dy, v0, sp: v0, range: 115, left: 115, owner: null, type: 'basic', bossShot: 'keeper', guard: k.side, damage: settings.keeperDamage ?? 8 });
+    g.balls.push({ id: g.ballSeq++, x: k.x + dx * 4, y: k.y - 9 + dy * 4, dx, dy, v0, sp: v0, range: 115, left: 115, owner: null, type: 'basic', bossShot: 'keeper', guard: k.side, damage: (settings.keeperDamage ?? 8) * (1 + (k.tier - 1) * .3) });
     fx(room, { k: 'launch', x: k.x, y: k.y - 9, b: 'basic' });
   }
 }
@@ -511,7 +553,12 @@ function hitDummy(room, shot, dummy) {
   if (!dummy.hp) {
     g.dummies.delete(dummy.id);
     if (dummy.tutorial) g.tutorialBotDown = true;
-  }
+    else {
+      const event = { x: dummy.x, y: dummy.y, by: shot.owner, b: shot.type, practice: true };
+      fx(room, { ...event, k: 'death' });
+      if (![...g.dummies.values()].some(d => !d.tutorial)) fx(room, { ...event, k: 'finalkill' });
+    }
+  } else knock(room, dummy, shot, shot.ult ? 1.5 : 1);
 }
 function spawnBoss(room, kind) {
   const g = room.game, c = room.cfg.boss;
@@ -548,11 +595,15 @@ function spawnBoss(room, kind) {
   return { ok: true };
 }
 
+function bossInArena(room, x, y) {
+  const w = room.game.world, home = room.game.bossMove.home;
+  return Math.min(x, y, w.w * 16 - x, w.h * 16 - y) >= 64 && Math.hypot(x - home.x, y - home.y) <= Math.max(128, room.cfg.boss.attackRange * 1.1);
+}
 function moveBoss(room, t, dt) {
   const g = room.game, b = g.boss, m = g.bossMove;
   if (!b || !m || !dt || g.lootWindow || g.tiebreak) return;
   const w = g.world, c = room.cfg.boss;
-  const clear = (x, y) => !g.combatH.blocked(w, x, y) && !WorldGen.inWater(w, x, y) && !w.bases.some(base => WorldGen.inHQ(base, Math.floor(x / 16), Math.floor((y - 2) / 16)));
+  const clear = (x, y) => bossInArena(room, x, y) && !g.combatH.blocked(w, x, y) && !WorldGen.inWater(w, x, y) && !w.bases.some(base => WorldGen.inHQ(base, Math.floor(x / 16), Math.floor((y - 2) / 16)));
   if (advanceKnock(m, dt, (x, y) => !clear(x, y))) { b.x = m.x; b.y = m.y; b.moving = false; return; }
   if (t < m.staggerUntil || b.aim) return;
   if (m.dodge && t >= m.dodge.until) m.dodge = null;
@@ -643,7 +694,7 @@ function bossAttack(room, t) {
         let length = 0;
         for (let i = 4; i <= Math.min(best + 15, rage ? 124 : 94); i += 4) {
           const x = b.x + dx * i, y = b.y + dy * i;
-          if (WorldGen.feetBlocked(g.world, x, y) || WorldGen.inWater(g.world, x, y) || g.world.bases.some(base => WorldGen.inHQ(base, Math.floor(x / 16), Math.floor((y - 2) / 16)))) break;
+          if (!bossInArena(room, x, y) || WorldGen.feetBlocked(g.world, x, y) || WorldGen.inWater(g.world, x, y) || g.world.bases.some(base => WorldGen.inHQ(base, Math.floor(x / 16), Math.floor((y - 2) / 16)))) break;
           length = i;
         }
         if (length >= 20) Object.assign(aim, { skill: 'dash', length, at: t + 850 });
@@ -722,6 +773,7 @@ function tick(room, dt) {
   moveBoss(room, t, dt);
   bossAttack(room, t);
   keeperTick(room, t);
+  for (const dummy of g.dummies.values()) advanceKnock(dummy, dt, (x, y) => H.blocked(w, x, y));
   // 상태 효과, 부활, 궁극기 충전
   for (const [uid, s] of g.pos) {
     if (s.cargo) {
@@ -751,6 +803,9 @@ function tick(room, dt) {
         if (Math.hypot(s.x - b.x, s.y - 9 - b.y) <= hr + 2) { land(room, b, b.x, b.y, uid); done = true; break; }
       }
       if (!done && !b.bossShot && g.boss && Math.hypot(g.boss.x - b.x, g.boss.y - 12 - b.y) <= hr + 9) { hitBoss(room, b); done = true; }
+      if (!done && !b.bossShot) for (const k of g.keepers) {
+        if (k.hp > 0 && sideOf(room, b.owner) !== k.side && Math.hypot(k.x - b.x, k.y - 9 - b.y) <= hr + 2) { hitKeeper(room, b, k); done = true; break; }
+      }
       if (!done && !b.bossShot) for (const d of g.dummies.values()) {
         if (Math.hypot(d.x - b.x, d.y - 9 - b.y) <= hr + 2) { hitDummy(room, b, d); done = true; break; }
       }
@@ -791,19 +846,15 @@ function frozen(s, t) { return !!(s.dead || t < (s.stunUntil || 0) || t < (s.fre
 
 function snapExtra(room, viewerId) {
   const g = room.game, t = now();
-  const out = { b: (g.balls || []).map(b => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, b.type, +b.dx.toFixed(3), +b.dy.toFixed(3), Math.round(b.sp), Math.round(b.left), b.owner, b.rage ? 1 : 0]), fx: (g.fxOut || []).filter(f => f.k === 'intrusion' ? f.side === sideOf(room, viewerId) : ['cargo', 'lootstart', 'lootcancel'].includes(f.k) ? f.v === viewerId : true), el: Object.keys(g.elim || {}),
+  const side = sideOf(room, viewerId);
+  const out = { b: (g.balls || []).map(b => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, b.type, +b.dx.toFixed(3), +b.dy.toFixed(3), Math.round(b.sp), Math.round(b.left), b.owner, b.rage ? 1 : 0]), fx: (g.fxOut || []).filter(f => f.k === 'intrusion' ? f.side === side : ['cargo', 'lootstart', 'lootcancel'].includes(f.k) ? f.v === viewerId : true).map(f => f.k === 'loot' && f.to !== side ? { ...f, amt: undefined } : f), el: Object.keys(g.elim || {}),
     lt: Object.entries(g.lootable || {}).map(([id, l]) => {
       const s = g.pos.get(viewerId), near = s && Math.hypot(l.x - s.x, l.y - s.y) <= (Number(room.cfg.vault.lootRangePx) || 30) && g.combatH?.insideHQ(viewerId, l.base);
       const v = near ? Eco.vaultOf(room, id) : null;
       return [id, l.x, l.y, l.looted || l.outstanding || (room.tutorial && !g.tutorialBotDown) ? 1 : 0, v ? Math.max(Math.round(Number(room.cfg.vault.lootMinGold) || 0), Math.floor(Math.max(0, v.gold - v.pending) * (Number(room.cfg.vault.lootPct) || 0) / 100)) : null];
     }), boss: g.boss ? { ...g.boss, staggered: t < (g.bossMove?.staggerUntil || 0) } : null, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
-  if (g.dummies?.size) out.dummies = [...g.dummies.values()];
-  out.keepers = (g.keepers || []).map(({ x, y, dir, side }) => ({ x, y, dir, side }));
-  out.alarms = Object.entries(g.alarms || {}).filter(([, a]) => t >= a.at && t < a.until).flatMap(([side, a]) => {
-    const indoors = g.combatH?.insideHQ(viewerId, g.lootable[side].base);
-    const notice = a.notice && sideOf(room, viewerId) === side, siren = a.siren && indoors;
-    return notice || siren ? [{ side, notice, siren }] : [];
-  });
+  if (g.dummies?.size) out.dummies = [...g.dummies.values()].map(({ knock, ...dummy }) => dummy);
+  out.alarms = Object.entries(g.alarms || {}).filter(([, a]) => t >= a.at && t < a.until).map(([side, { notice, siren }]) => ({ side, notice, siren }));
   const s = g.pos.get(viewerId);
   if (s && g.phase === 'battle') {
     const inv = g.inv.get(viewerId);
@@ -826,7 +877,9 @@ function result(room) {
   const scores = new Map(Scoring.sides(room).map(row => [row.id, row]));
   const rows = g.world.bases.map(b => {
     const us = sideUids(room, b.id);
-    return { ...scores.get(b.id), name: b.name, color: b.color, hp: +(g.snowmen[b.id] || 0).toFixed(1), elim: !!g.elim?.[b.id],
+    const score = scores.get(b.id), v = Eco.vaultOf(room, b.id);
+    const nextInterest = g.round < room.settings.rounds && Number(cfg.carry.vault) ? Math.floor((v.gold || 0) * Eco.interestPct(cfg, v) / 100) : 0;
+    return { ...score, nextInterest, name: b.name, color: b.color, hp: +(g.snowmen[b.id] || 0).toFixed(1), elim: !!g.elim?.[b.id],
       kills: us.reduce((a, u) => a + Eco.statOf(room, u).kills, 0), looted: g.lootable[b.id] ? !!g.lootable[b.id].looted : false };
   });
   rows.sort((a, b) => b.score - a.score);
@@ -903,4 +956,4 @@ function finalStandings(room) {
 }
 
 module.exports = { maxHp, start, stop, tick, throwBall, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill, advanceKnock,
-  lootStart, lootCancel, tiedTop, finalStandings, playerRows, spawnBoss, practiceDummy, returnCargo };
+  lootStart, lootCancel, tiedTop, finalStandings, playerRows, spawnBoss, practiceDummy, returnCargo, syncKeepers, keeperView, hireKeeper };
