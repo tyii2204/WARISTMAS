@@ -90,7 +90,7 @@ const emit = (page, ev, data = {}) => page.evaluate(({ ev, data }) => new Promis
         await main.locator('#btn-game-admin').click(); await main.locator('#btn-admin-gold').click();
         await main.waitForFunction(() => document.querySelector('#hud-gold b').textContent === '0'); await main.locator('#btn-close-game-admin').click();
       }
-      await mobile.locator('#btn-prepare-ready').click(); await main.waitForFunction(() => document.querySelector('#prepare-status').textContent.includes('모두 준비됐어요'));
+      await mobile.locator('#btn-prepare-ready').click(); await main.waitForFunction(() => document.querySelector('#prepare-status').textContent.includes('1/2'));
       await main.locator('#btn-prepare-ready').click(); await main.waitForFunction(() => document.body.dataset.phase === 'battle');
       await main.locator('#btn-battle-shop').waitFor(); assert.equal(await main.locator('#btn-act').isVisible(), false);
       await main.locator('#btn-battle-shop').click(); await main.locator('#modal-shop:not(.hidden)').waitFor();

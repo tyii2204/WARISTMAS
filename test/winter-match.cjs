@@ -266,18 +266,37 @@ test('vault alarm is shared without money, and the siren still honors security l
     assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
     const coins = id => Combat.snapExtra(r, id).lt.find(([side]) => side === 'p2')[5];
     assert.equal(coins(1), expectedCoins, 'open gold reflects the balance before the raid');
-    assert.deepEqual(Combat.snapExtra(r, 2).alarms, [], 'no alarm before the delay');
+    assert.deepEqual(Combat.snapExtra(r, 2).alarms, [{ side: 'p2', notice: true, light: false, siren: false }], 'notice is immediate, siren and lights are delayed');
     g.alarms.p2.at = Date.now() - 1;
     Object.assign(g.pos.get(2), { x: 20, y: 20 });
     assert.equal(coins(2), -1, 'do not reveal the stash outside headquarters');
-    const publicAlarm = [{ side: 'p2', notice: true, siren: level >= 4 }];
+    const publicAlarm = [{ side: 'p2', notice: true, light: true, siren: level >= 4 }];
     assert.deepEqual(Combat.snapExtra(r, 2).alarms, publicAlarm);
     assert.deepEqual(Combat.snapExtra(r, 1).alarms, publicAlarm);
     Object.assign(s, { x: 24, y: 24 });
     assert.deepEqual(Combat.snapExtra(r, 1).alarms, publicAlarm);
-    g.alarms.p2.until = Date.now() - 1; assert.deepEqual(Combat.snapExtra(r, 2).alarms, []);
+    g.alarms.p2.until = Date.now() - 1;
+    assert.deepEqual(Combat.snapExtra(r, 2).alarms, [{ ...publicAlarm[0], notice: false }]);
     l.openUntil = Date.now() - 1; assert.equal(coins(1), null);
+    Combat.returnCargo(r, s);
+    assert.deepEqual(Combat.snapExtra(r, 2).alarms, [], 'the last returned share ends the alarm');
   }
+});
+
+test('admin can allow opening a vault through hits and hire with unlimited gold without spending team funds', () => {
+  const r = setup('battle'), g = r.game, a = g.pos.get(1), l = g.lootable.p2;
+  Object.assign(a, { x: l.x, y: l.y + 12 });
+  r.cfg.vault.lootOnHit = 1;
+  assert.ok(Combat.lootStart(r, 1).ok);
+  Combat.damage(r, 1, 1, 2, 'basic'); assert.ok(a.loot);
+  r.cfg.vault.lootOnHit = 0;
+  Combat.damage(r, 1, 1, 2, 'basic'); assert.equal(a.loot, null);
+  const v = Eco.vaultOf(r, 'p1'); v.gold = 0; v.growth = { security: 10 };
+  const { offer, down } = Combat.keeperView(r, 1);
+  assert.ok(!Combat.hireKeeper(r, 1, { tier: offer.tier, down }).ok);
+  g.unlimited = new Set([1]);
+  assert.ok(Combat.hireKeeper(r, 1, { tier: offer.tier, down }).ok);
+  assert.equal(v.gold, 0);
 });
 
 test('keeper fires at enemy intruders only, drops gold once, and can be replaced or rehired', () => {

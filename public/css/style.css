@@ -918,7 +918,7 @@ body:is([data-phase=result],[data-phase=final]) #screen-game #hud-top { z-index:
 .layout-sample #screen-game.active, .layout-sample .kill-feed div, .layout-sample #battle-notices div { animation:none; }
 .layout-sample #screen-game .layout-piece { outline:1px dashed #d9eafb99; outline-offset:2px; pointer-events:auto; cursor:grab; touch-action:none; user-select:none; }
 .layout-sample #screen-game .layout-selected { outline:2px solid #ffe59a; }
-.layout-sample #screen-game .layout-piece > * { pointer-events:none; }
+.layout-sample #screen-game .layout-piece > :not([data-layout-piece]) { pointer-events:none; }
 #screen-game .hud-minimap { border:2px solid #b9d4c9; border-radius:7px; box-shadow:0 0 0 2px #142434, 0 5px 14px #0c182e9e; }
 #screen-game .hud-minimap::before { content:'지도'; position:absolute; top:3px; right:4px; color:#fff6da; background:#213946; padding:2px 5px; border-radius:3px; font-size:10px; }
 #screen-game .hud-minimap .mm-label { color:#fff6da; background:#213946; padding:2px 5px; border-radius:3px; }
@@ -981,4 +981,45 @@ body:is([data-phase=result],[data-phase=final]) #screen-game #hud-top { z-index:
   #avatar-dialog #avatar-cards { max-height:32dvh; }
   #avatar-dialog #avatar-lock:empty { display:none; }
   #avatar-dialog .avatar-save { flex:1; }
+}
+
+/* The home lodge: match standings to the left, the player's own look to the right. */
+#screen-main.active { display:grid; grid-template-columns:minmax(0,1fr) minmax(260px,2fr) minmax(0,1fr); grid-template-areas:'rank center look'; align-items:center; gap:clamp(12px,2vw,34px); padding:56px clamp(14px,4vw,70px) 42px; overflow:auto; }
+#screen-main .main-center { grid-area:center; min-width:0; }
+#screen-main .logo-sign canvas { max-width:100%; }
+#main-rank { grid-area:rank; width:100%; max-width:290px; justify-self:end; align-self:center; padding:14px; border:1px solid #a7cedb78; border-top:2px solid #ffe2a2; border-radius:12px; background:#132840e8; box-shadow:0 10px 24px #0b1a2c55; word-break:keep-all; }
+.rank-head h2 { margin:0; font-size:clamp(19px,2.6vw,28px); color:#fff0c6; }
+.rank-head span, .rank-head p, #rank-summary { color:#d3e2f1; font-size:13px; line-height:1.7; }
+.rank-head p { margin:4px 0 0; }
+#rank-summary, #rank-full { margin-block:12px; }
+#btn-ranking { width:100%; min-height:44px; background:#254461; font-size:13px; }
+.rank-list { list-style:none; margin:0; padding:0; }
+.rank-list li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px; align-items:center; padding:8px 0; border-bottom:1px solid #a7cedb42; }
+.rank-place, .rank-list strong { font-size:12px; white-space:nowrap; color:#ffe3a1; font-variant-numeric:tabular-nums; }
+.rank-person { min-width:0; display:grid; gap:3px; overflow-wrap:anywhere; font-size:13px; }
+.rank-person small { color:#d3e2f1; }
+.rank-pages { display:flex; align-items:center; justify-content:center; gap:14px; }
+.rank-pages button { min-height:44px; }
+#ranking-dialog h2 { color:#fff0c6; }
+#screen-main #main-char { grid-area:look; justify-self:start; margin:0; width:100%; max-width:280px; display:grid; justify-items:center; gap:6px; padding:10px 8px; border:1px solid #a7cedb64; border-radius:12px; background:radial-gradient(ellipse at 50% 34%,#577892e8,#142840ed 72%); }
+#screen-main #main-char canvas { width:min(100%, 194px); height:auto; aspect-ratio:1; }
+#main-char .mc-info { justify-items:center; text-align:center; overflow-wrap:anywhere; }
+#btn-avatar { min-height:44px; font-size:12px; }
+#screen-game .layout-detached { position:absolute; right:14px; bottom:104px; }
+#screen-game #vault-alert:not(:empty) { inset:50% auto auto 50%; translate:-50% -50%; padding:.28em .7em; width:max-content; max-width:95%; border:1px solid #ffacbb80; border-radius:12px; background:#331b2fbb; opacity:1; }
+#avatar-dialog #avatar-tabs button:focus-visible, #screen-main button:focus-visible, #ranking-dialog button:focus-visible { outline:2px solid #ffe2a2; outline-offset:2px; }
+@media (max-height:500px) and (min-width:641px) {
+  #screen-main.active { grid-template-columns:minmax(0,1fr) minmax(220px,1.35fr) minmax(0,1fr); padding-block:48px 32px; }
+  #screen-main #main-char canvas { width:min(100%, 32dvh); }
+  #main-rank { max-height:calc(100dvh - 82px); overflow:auto; }
+}
+@media(max-width:640px) {
+  #screen-main.active { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:'center center' 'rank look'; align-content:start; align-items:start; gap:12px; }
+  #screen-main .main-center { gap:9px; }
+  #screen-main .logo-sign canvas { width:min(100%, 350px); }
+  #screen-main #main-char canvas { width:min(100%, 150px); }
+  #main-rank { padding:10px; }
+  #rank-summary .rank-list li { grid-template-columns:auto minmax(0,1fr); }
+  #rank-summary .rank-list li strong { grid-column:2; }
+  #screen-main .version { position:fixed; }
 }

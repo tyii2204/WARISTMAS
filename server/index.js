@@ -47,6 +47,10 @@ app.get('/api/me', (req, res) => {
   const user = auth.userFromToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
   res.json(user ? { ok: true, user } : { ok: false });
 });
+app.get('/api/leaderboard', (req, res) => {
+  const page = Math.max(0, Math.floor(Number(req.query.page) || 0));
+  res.json({ ok: true, ...require('./profile').leaderboard(page, req.query.compact === '1' ? 5 : 30) });
+});
 app.post('/api/profile', (req, res) => {
   const user = auth.userFromToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
   if (!user) return res.status(401).json({ ok: false, error: '로그인 뒤에 저장할 수 있어요' });

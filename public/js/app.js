@@ -28,6 +28,7 @@
     $$('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + screen));
     state.screen = screen;
     document.body.dataset.screen = screen;
+    if (screen === 'main' && !hudPreview) loadRanking();
     if (screen !== 'game') { for (const el of $$('#screen-game dialog[open]')) el.close(); WGame.G.testAlarm = null; Sfx.setMode(screen === 'main' ? 'off' : 'lobby'); $('#result-panel').classList.add('hidden'); }
   }
   let toastTimer;
@@ -99,9 +100,40 @@
     }
     $('#mc-name').textContent = logged ? state.user.username : '손님 (로그인 필요)';
     const xp = $('#main-xp'); xp.classList.toggle('hidden', !logged);
-    if (logged) { xp.querySelector('b').textContent = `Lv. ${state.user.level || 1}`; xp.querySelector('span').textContent = `다음 레벨까지 ${100 - (state.user.xp || 0) % 100} XP`; xp.querySelector('progress').value = (state.user.xp || 0) % 100; }
+    if (logged) {
+      const { xp: points = 0, level = 1, levelXP = 0, nextXP = 100 } = state.user;
+      xp.querySelector('b').textContent = `Lv. ${level}`;
+      xp.querySelector('span').textContent = `다음 레벨까지 ${(nextXP - points).toLocaleString()} XP`;
+      xp.querySelector('progress').max = Math.max(1, nextXP - levelXP);
+      xp.querySelector('progress').value = Math.max(0, points - levelXP);
+    }
     window.syncWaristmasAvatar?.();
   }
+
+  let rankPage = 0, rankRequest = 0;
+  const rankEmpty = '아직 순위가 없어요. 첫 정식 경기부터 기록해요.';
+  function rankRows(rows) {
+    return `<ol class="rank-list" aria-label="기여도 순위">${rows.map(r => `<li value="${r.rank}"><span class="rank-place">${r.rank}위</span><span class="rank-person"><b>${esc(r.name)}</b><small>Lv. ${r.level}${r.title ? ` · ${esc(r.title)}` : ''}</small></span><strong>${r.score.toLocaleString('ko-KR')}점</strong></li>`).join('')}</ol>`;
+  }
+  async function loadRanking(page) {
+    const full = page !== undefined, target = $(full ? '#rank-full' : '#rank-summary'), request = full ? ++rankRequest : 0;
+    if (full) { target.textContent = '순위를 불러오는 중…'; $('#rank-prev').disabled = $('#rank-next').disabled = true; }
+    const r = await api(full ? `/api/leaderboard?page=${page}` : '/api/leaderboard?compact=1');
+    if (full && request !== rankRequest) return;
+    if (!r.ok) {
+      target.innerHTML = '<p>순위를 불러오지 못했어요.</p><button type="button" class="btn btn-glass">다시 시도</button>';
+      target.querySelector('button').onclick = () => loadRanking(page); return;
+    }
+    if (r.rows.length) target.innerHTML = rankRows(r.rows); else target.textContent = rankEmpty;
+    if (full) {
+      rankPage = r.page;
+      $('#rank-page').textContent = `${r.page + 1} / ${Math.max(1, Math.ceil(r.total / 30))}`;
+      $('#rank-prev').disabled = r.page === 0; $('#rank-next').disabled = (r.page + 1) * 30 >= r.total;
+    }
+  }
+  $('#btn-ranking').onclick = () => { $('#ranking-dialog').showModal(); loadRanking(0); };
+  $('#rank-prev').onclick = () => loadRanking(rankPage - 1);
+  $('#rank-next').onclick = () => loadRanking(rankPage + 1);
 
   // ---------------------------------------------------------- 메인: 내 캐릭터 미리보기
   let savedAvatar = {};
@@ -118,7 +150,8 @@
       const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, cv.width, cv.height);
       ctx.save(); ctx.imageSmoothingEnabled = false; ctx.translate(cv.width / 2, Math.round(cv.height * 0.75));
       if (cv === canvas) { ctx.translate(0, 16); ctx.scale(4, 4); }
-      else if (cv !== $('#main-char-cv')) { ctx.translate(0, 8); ctx.scale(1.5, 1.5); }
+      else if (cv === $('#main-char-cv')) { ctx.translate(0, 12); ctx.scale(5, 5); }
+      else { ctx.translate(0, 8); ctx.scale(1.5, 1.5); }
       Art.drawCharacter(ctx, 0, 0, color, facing, 0, 1, look); ctx.restore();
     }
     const renderMain = () => paint($('#main-char-cv'), outfit, accent, 0);
@@ -533,7 +566,7 @@
     gather: { name: '채집', title: '채집 단계', desc: () => coarse()
       ? '눈더미 옆에서 파기 버튼. 조이스틱을 끝까지 밀면 달려요.\n태클 버튼으로 상대를 넘어뜨리고, 덫 버튼으로 덫을 깔아요. 팔기는 본부 안에서만!'
       : '눈더미 옆에서 E로 파요. Shift + 이동 키로 달려요.\n스페이스는 태클, T는 선택한 덫 설치. 팔기는 본부 안에서만 돼요.' },
-    prepare: { name: '준비', title: '준비 단계', desc: () => '본부 안에서 E 또는 상점 버튼으로 팔고 강화하세요. 모두 준비완료하면 방장이 전투를 시작해요.' },
+    prepare: { name: '준비', title: '준비 단계', desc: () => '본부 안에서 E 또는 상점 버튼으로 팔고 강화하세요. 모두 준비완료하면 전투가 시작돼요.' },
     battle: { name: '전투', title: '전투 단계', desc: () => coarse()
       ? '화면 오른쪽에서 조준 막대를 밀었다 떼면 그 방향으로 던져요. 더 많이 밀면 더 빠르고 멀리 날아가요.\n원 안으로 돌아오면 취소돼요.'
       : '마우스로 조준하고 눌렀다 떼면 던져요. 커서가 가까우면 가까이, 멀면 멀리 날아가요.\n1~6 눈덩이, 7~9 덫 고르기. Q·오른쪽 클릭 궁극기, 스페이스 태클, T 설치.' },
@@ -545,7 +578,25 @@
     const values = WGame.G.world?.layout, mode = coarse() || innerWidth <= 700 ? 'touch' : 'desktop';
     const screen = $('#screen-game');
     screen.classList.toggle('hud-touch', mode === 'touch'); screen.classList.toggle('hud-coarse', coarse()); screen.classList.toggle('hud-short', innerHeight <= 500);
-    for (const [id, [, selector]] of Object.entries(HudLayout.pieces)) HudLayout.place($(selector), values?.[`${mode}_${id}X`], values?.[`${mode}_${id}Y`], values?.[`${mode}_${id}Scale`]);
+    for (const [id, [, selector]] of Object.entries(HudLayout.pieces)) {
+      const el = $(selector), x = values?.[`${mode}_${id}X`], y = values?.[`${mode}_${id}Y`];
+      HudLayout.place(el, x, y, values?.[`${mode}_${id}Scale`]);
+      const detached = HudLayout.independent.has(id) && (x >= 0 || y >= 0);
+      if (HudLayout.independent.has(id)) {
+        const parent = $(detached ? '#screen-game' : '#hud-act');
+        if (el.parentElement !== parent) {
+          const focused = document.activeElement === el;
+          parent.append(el);
+          if (focused) el.focus({ preventScroll: true });
+        }
+        el.classList.toggle('layout-detached', detached);
+      }
+    }
+    const group = $('#hud-act');
+    const order = ['btn-ult', 'btn-gather-shop', 'btn-act', 'btn-pickup', 'btn-tackle', 'btn-trap'];
+    if ([...group.children].some((el, i, list) => i && order.indexOf(list[i - 1].id) > order.indexOf(el.id))) {
+      for (const id of order) { const el = document.getElementById(id); if (el.parentElement === group) group.append(el); }
+    }
     placeBoss();
   }
   function placeBoss() {
@@ -599,16 +650,13 @@
     applyLayout();
     const readyMe = g.prepareReady.includes(state.user.id);
     $('#btn-prepare-ready').classList.toggle('hidden', !isPrep || state.role !== 'player' || !!g.tutorial && g.tutorial.step !== 'interest');
-    const amHost = r.hostId === state.user.id;
-    const others = r.players.filter(p => p.connected && p.userId !== r.hostId);
-    const readyN = others.filter(p => g.prepareReady.includes(p.userId)).length;
+    const active = r.players.filter(p => p.connected);
+    const readyN = active.filter(p => g.prepareReady.includes(p.userId)).length;
     $('#btn-prepare-shop').classList.toggle('hidden', !isPrep || state.role !== 'player');
-    $('#btn-remind').classList.toggle('hidden', !isPrep || state.role !== 'player' || !others.some(p => p.userId !== state.user.id && !g.prepareReady.includes(p.userId)));
-    $('#btn-prepare-ready').textContent = amHost ? '전투 시작' : readyMe ? '준비 취소' : '준비완료';
-    $('#btn-prepare-ready').classList.toggle('on', !amHost && readyMe);
-    $('#prepare-status').textContent = !isPrep ? '' : amHost
-      ? (readyN < others.length ? `준비완료 ${readyN}/${others.length} · 모두 준비하면 전투를 시작할 수 있어요` : '모두 준비됐어요! 전투를 시작하세요')
-      : `준비완료 ${readyN}/${others.length} · 방장이 전투를 시작해요`;
+    $('#btn-remind').classList.toggle('hidden', !isPrep || state.role !== 'player' || !active.some(p => p.userId !== state.user.id && !g.prepareReady.includes(p.userId)));
+    $('#btn-prepare-ready').textContent = readyMe ? '준비 취소' : '준비완료';
+    $('#btn-prepare-ready').classList.toggle('on', readyMe);
+    $('#prepare-status').textContent = !isPrep ? '' : `준비완료 ${readyN}/${active.length} · 모두 준비하면 자동 시작해요`;
     $('#btn-game-admin').classList.toggle('hidden', !state.user.isAdmin);
     if ($('#game-admin').open) renderDummyTools(WGame.G.dummies || []);
     $('#btn-admin-skip').classList.toggle('hidden', !state.user.isAdmin || state.role !== 'player');
@@ -1120,7 +1168,7 @@
       if (!battle) html += growthRows(['interest', 'security'], T.upgrades, me, w);
       if (v.keeper) {
         const k = v.keeper, o = k.offer;
-        html += `<div class="shop-row"><div class="si"><div class="sn">${esc(k.name)}</div><div class="sd">${k.down ? '쓰러졌어요 · 다음 라운드에 복귀해요' : '본부에 있어요'}</div></div>${o ? `<button type="button" class="btn btn-glass" data-hire="${o.tier}" data-down="${k.down}" ${vaultFunds(me) < o.cost ? 'disabled' : ''}>${k.down ? '재고용' : `${esc(o.name)}로 교체`} · ${o.cost.toLocaleString()}G</button>` : ''}</div>`;
+        html += `<div class="shop-row"><div class="si"><div class="sn">${esc(k.name)}</div><div class="sd">${k.down ? '쓰러졌어요 · 다음 라운드에 복귀해요' : '본부에 있어요'}</div></div>${o ? `<button type="button" class="btn btn-glass" data-hire="${o.tier}" data-down="${k.down}" ${!me.unlimited && vaultFunds(me) < o.cost ? 'disabled' : ''}>${k.down ? '재고용' : `${esc(o.name)}로 교체`} · ${me.unlimited ? '관리자 무료' : `${o.cost.toLocaleString()}G`}</button>` : ''}</div>`;
       }
       if (me.mates.length) html += `<div class="shop-row"><div class="si"><div class="sn">팀원 골드</div><div class="sd">${me.mates.map(m => `${esc(m.name)}${m.me ? '(나)' : ''} ${m.gold.toLocaleString()}G`).join(' · ')}</div></div></div>`;
       html += `<div class="vault-log">${v.log.length ? v.log.map(l => `<div>· ${esc(l.text)}</div>`).join('') : '<div>아직 기록이 없어요.</div>'}</div>
@@ -1366,7 +1414,7 @@
     if (f.k === 'bossrage') { bigBanner(f.type === 'santa' ? '산타가 화났어요!' : '그린치가 화났어요!', '2페이즈 · 눈덩이가 더 세지고 빨라져요', 2500); Sfx.play('tiebreak'); return; }
     if (f.k === 'bosswin') { toast(`${f.type === 'santa' ? '산타' : '그린치'} 처치! ${f.side === mySide() ? `우리 팀 보상 ${f.amt.toLocaleString()}G` : '다른 팀이 보상을 받았어요'}`); return; }
     if (f.k === 'intrusion') { toast('침입 감지! 누군가 우리 금고를 열고 있어요', true); return; }
-    if (f.k === 'cargo') { toast(`${f.amt.toLocaleString()}G를 내 본부까지 운반하세요`); return; }
+    if (f.k === 'cargo') return; // 운반 안내는 전용 화면 표시로 보여요.
     if (f.k === 'kill') {
       const ball = WGame.ballRow(f.b), byMe = f.by === state.user.id, meDied = f.v === state.user.id;
       const how = f.b === 'ult' ? '궁극기' : f.b === 'magma' ? '화상' : ball ? ball.name : '눈덩이';

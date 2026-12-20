@@ -145,7 +145,7 @@ function freeze(room, vid, sec) {
   if (!s || s.dead || t < s.invulnUntil || sec <= 0) return;
   s.freezeUntil = Math.max(s.freezeUntil || 0, t + sec * 1000);
   s.iceHit = 0; s.slide = null; s.dig = null;
-  if (s.loot) lootCancel(room, vid, '얼음에 갇혀 금고 열기를 멈췄어요');
+  if (s.loot && !room.cfg.vault.lootOnHit) lootCancel(room, vid, '얼음에 갇혀 금고 열기를 멈췄어요');
   fx(room, { k: 'freeze', v: vid, x: s.x, y: s.y - 10, b: 'frost' });
 }
 
@@ -184,7 +184,7 @@ function damage(room, vid, amount, byUid, type, direction = null, gradual = fals
   v.hp = Math.max(0, v.hp - amount);
   Eco.addStat(room, vid, 'taken', real);
   if (byUid != null && byUid !== vid) Eco.addStat(room, byUid, 'dmg', real);
-  if (v.loot) lootCancel(room, vid, '맞아서 금고 털기가 끊겼어요');
+  if (v.loot && !room.cfg.vault.lootOnHit) lootCancel(room, vid, '맞아서 금고 털기가 끊겼어요');
   const by = g.pos.get(byUid);
   if (by && byUid !== vid) by.ult = Math.min(room.cfg.combat.ultChargeNeeded, by.ult + amount * room.cfg.combat.ultChargePerDamage);
   const impact = { x: Math.round(v.x), y: Math.round(v.y - 10), b: type, v: vid, by: byUid };
@@ -419,10 +419,10 @@ function lootFinish(room, uid) {
   const take = Math.floor(Math.max(0, v.gold - v.pending) * (Number(vc.lootPct) || 0) / 100);
   v.gold -= take;
   const total = Math.max(take, Math.round(Number(vc.lootMinGold) || 0));
-  const level = Eco.level(v, 'security'), siren = level >= (vc.sirenLevel ?? 4);
+  const level = Eco.level(v, 'security'), siren = (room.tutorial && side === 'practice') || level >= (vc.sirenLevel ?? 4);
   if (total > 0) {
-    const at = now() + (vc.alarmDelay ?? 3) * 1000;
-    g.alarms[side] = { at, until: at + (vc.alarmDuration ?? 6) * 1000, notice: true, siren };
+    const at = now() + (room.tutorial ? 0 : (vc.alarmDelay ?? 3) * 1000);
+    g.alarms[side] = { at, until: now() + (vc.alarmDuration ?? 6) * 1000, siren };
   }
   const p = room.players.get(uid);
   Eco.vaultLog(v, `${p ? p.username : '?'} 님이 털어 감 (-${take}G)`);
@@ -447,11 +447,13 @@ function returnCargo(room, s) {
   const l = room.game.lootable[side], v = Eco.vaultOf(room, side);
   v.gold += taken; if (taken) Eco.vaultLog(v, `회수되지 않은 ${taken}G 돌아옴`);
   if (l) l.outstanding--;
+  if (!l?.outstanding) delete room.game.alarms[side];
   sideUids(room, side).forEach(u => room.game.combatH.sendMe?.(u));
 }
 function deliverCargo(room, uid, s, mine) {
   const { side, amount } = s.cargo, l = room.game.lootable[side];
   s.cargo = null; l.outstanding--; l.looted = uid;
+  if (!l.outstanding) delete room.game.alarms[side];
   Eco.payShare(room, [uid], amount, 'loot', uid); Eco.addStat(room, uid, 'lootN');
   fx(room, { k: 'loot', v: uid, side, amt: amount, name: l.name, color: l.color, to: mine, n: 1 });
   room.game.combatH.sendMe?.(uid);
@@ -462,6 +464,7 @@ function throwPower(room, uid, inv) {
 }
 
 function keeperTier(room, side) {
+  if (room.tutorial && side === 'practice') return 1;
   const gate = room.cfg.vault.keeperLevel ?? 10, level = Eco.level(Eco.vaultOf(room, side), 'security');
   return level < gate ? 0 : level >= Math.min(10, gate + 4) ? 3 : level >= Math.min(10, gate + 2) ? 2 : 1;
 }
@@ -491,8 +494,10 @@ function hireKeeper(room, uid, p) {
   const side = sideOf(room, uid), view = keeperView(room, uid), offer = view?.offer;
   if (!offer || p.tier !== offer.tier || p.down !== view.down) return { ok: false, error: '지금은 이 등급을 고용할 수 없어요' };
   const k = room.game.keepers.find(k => k.side === side), v = Eco.vaultOf(room, side);
-  if (v.gold - v.pending < offer.cost) return { ok: false, error: '금고 골드가 부족해요' };
-  v.gold -= offer.cost; Eco.vaultLog(v, `${offer.name} 고용 (-${offer.cost}G)`);
+  const free = room.game.unlimited?.has(uid);
+  if (!free && v.gold - v.pending < offer.cost) return { ok: false, error: '금고 골드가 부족해요' };
+  if (!free) v.gold -= offer.cost;
+  Eco.vaultLog(v, `${offer.name} 고용 (${free ? '관리자 무료' : `-${offer.cost}G`})`);
   room.game.keeperRanks[side] = k.tier = Math.max(offer.tier, Math.min(1, keeperTier(room, side)));
   k.hp = keeperHP(k.tier); k.nextAt = now() + 400;
   return { ok: true, msg: `${keeperNames[k.tier]} 고용 완료` };
@@ -522,11 +527,14 @@ function keeperTick(room, t) {
       target = s; range = d;
     }
     if (!target) continue;
-    const angle = Math.atan2(target.y - k.y, target.x - k.x), dx = Math.cos(angle), dy = Math.sin(angle), v0 = settings.keeperBallSpeed ?? 260;
-    k.dir = Math.abs(dx) > Math.abs(dy) ? dx < 0 ? 2 : 3 : dy < 0 ? 1 : 0;
-    k.nextAt = t + (settings.keeperThrowInterval ?? 1.25) * 1000;
-    g.balls.push({ id: g.ballSeq++, x: k.x + dx * 4, y: k.y - 9 + dy * 4, dx, dy, v0, sp: v0, range: 115, left: 115, owner: null, type: 'basic', bossShot: 'keeper', guard: k.side, damage: (settings.keeperDamage ?? 8) * (1 + (k.tier - 1) * .3) });
-    fx(room, { k: 'launch', x: k.x, y: k.y - 9, b: 'basic' });
+    const v0 = settings.keeperBallSpeed ?? 260, sign = target.x < k.x ? -1 : 1;
+    k.dir = sign < 0 ? 2 : 3;
+    k.throwUntil = t + 240;
+    const handX = k.x + sign * 11, handY = k.y - 9;
+    const aim = Math.atan2(target.y - 9 - handY, target.x - handX);
+    k.nextAt = t + (room.tutorial ? 2.8 : settings.keeperThrowInterval ?? 1.25) * 1000;
+    g.balls.push({ id: g.ballSeq++, x: handX, y: handY, dx: Math.cos(aim), dy: Math.sin(aim), v0, sp: v0, range: 115, left: 115, owner: null, type: 'basic', bossShot: 'keeper', guard: k.side, damage: room.tutorial ? 3 : (settings.keeperDamage ?? 8) * (1 + (k.tier - 1) * .3) });
+    fx(room, { k: 'keeperThrow', x: handX, y: handY, b: 'basic' });
   }
 }
 
@@ -858,7 +866,7 @@ function snapExtra(room, viewerId) {
       return [id, l.x, l.y, l.looted || l.outstanding || (room.tutorial && !g.tutorialBotDown) ? 1 : 0, v ? Math.max(Math.round(Number(room.cfg.vault.lootMinGold) || 0), Math.floor(Math.max(0, v.gold - v.pending) * (Number(room.cfg.vault.lootPct) || 0) / 100)) : null, t < l.openUntil ? (visible ? l.openCoins : -1) : null];
     }), boss: g.boss ? { ...g.boss, staggered: t < (g.bossMove?.staggerUntil || 0) } : null, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
   if (g.dummies?.size) out.dummies = [...g.dummies.values()].map(({ knock, ...dummy }) => dummy);
-  out.alarms = Object.entries(g.alarms || {}).filter(([, a]) => t >= a.at && t < a.until).map(([side, { notice, siren }]) => ({ side, notice, siren }));
+  out.alarms = Object.entries(g.alarms || {}).filter(([id]) => g.lootable[id]?.outstanding > 0).map(([side, a]) => ({ side, notice: t < a.until, siren: a.siren && t >= a.at, light: t >= a.at }));
   const s = g.pos.get(viewerId);
   if (s && g.phase === 'battle') {
     const inv = g.inv.get(viewerId);

@@ -350,14 +350,6 @@ function setReady(user, ready) {
       tutorialStep(room, 'attack');
       return { ok: true };
     }
-    // 방장은 "전투 시작" 버튼: 방장을 뺀 모두가 준비완료여야 넘어갑니다
-    if (room.hostId === user.id) {
-      if (!ready) return { ok: true };
-      const waiting = prepareWaiting(room);
-      if (waiting.length) return { ok: false, error: `아직 준비 안 한 사람: ${waiting.map(p => p.username).join(', ')}` };
-      setPhase(room, 'battle', room.settings.battleSec);
-      return { ok: true };
-    }
     if (ready) room.game.prepareReady.add(user.id); else room.game.prepareReady.delete(user.id);
     checkPrepareDone(room);
     broadcastRoom(room);
@@ -579,8 +571,8 @@ function onPhaseEnd(room) {
       if (!room.tutorial) {
         Profile.award(g.matchId, g.final.players.filter(p => room.players.get(p.uid)?.connected));
         for (const p of room.players.values()) {
-          const { xp, level } = Profile.get(p.userId, room.cfg.cosmetics); p.level = level;
-          socketOf(p.userId)?.emit('profile:xp', { xp, level });
+          const profile = Profile.get(p.userId, room.cfg.cosmetics); p.level = profile.level;
+          socketOf(p.userId)?.emit('profile:xp', profile);
         }
       }
       const w = g.final.sides.filter(x => x.place === 1).map(x => x.name).join(', ');
@@ -627,20 +619,17 @@ function remind(user) {
   return { ok: true };
 }
 
-/** 준비 단계에서 아직 준비완료를 안 누른 사람 (방장과 연결 끊긴 사람은 제외) */
+/** 준비 단계에서 아직 준비완료를 안 누른 접속자 */
 function prepareWaiting(room) {
   const g = room.game;
-  return [...room.players.values()].filter(p => p.connected && p.userId !== room.hostId && !g.prepareReady.has(p.userId));
+  return [...room.players.values()].filter(p => p.connected && !g.prepareReady.has(p.userId));
 }
-/** 방장이 연결이 끊겨 있으면, 나머지가 모두 준비완료일 때 자동으로 전투 시작 */
+/** 접속 중인 참가자 모두가 준비완료일 때 전투 시작 */
 function checkPrepareDone(room) {
   if (checkResultReady(room)) return;
   const g = room.game;
-  if (!g || g.phase !== 'prepare') return;
-  const host = room.players.get(room.hostId);
-  const active = [...room.players.values()].filter(p => p.connected);
-  if (host && host.connected) return;
-  if (active.length > 0 && prepareWaiting(room).length === 0) setPhase(room, 'battle', room.settings.battleSec);
+  if (!g || g.phase !== 'prepare' || room.tutorial) return;
+  if ([...room.players.values()].some(p => p.connected) && prepareWaiting(room).length === 0) setPhase(room, 'battle', room.settings.battleSec);
 }
 
 function endGame(room) {

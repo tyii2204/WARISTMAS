@@ -319,7 +319,7 @@ function downed(room, vid, sec, byUid, why) {
   v.downUntil = Math.max(v.downUntil || 0, t + sec * 1000);
   v.slide = null; v.ix = 0; v.iy = 0;
   if (v.dig) cancelDig(room, vid, why);
-  if (v.loot) Combat.lootCancel(room, vid, why);
+  if (v.loot && !room.cfg.vault.lootOnHit) Combat.lootCancel(room, vid, why);
 }
 function spill(room, uid, s) {
   const inv = Eco.invOf(room, uid), pct = room.cfg.gather.tackleDropPct ?? 10;
@@ -365,6 +365,7 @@ function placeTrap(room, uid, p) {
   if (!s || g.world.bases.some(base => feetInHQ(base, s.x, s.y))) return { ok: false, error: '본부 안에는 덫을 깔 수 없어요' };
   inv.traps[id] -= 1; if (!inv.traps[id]) delete inv.traps[id];
   g.traps.push({ id: g.trapSeq++, type: id, x: Math.round(s.x), y: Math.round(s.y), owner: uid, side: baseIdOf(room, room.players.get(uid)), armed: Date.now() + 400, ownerLeft: false, until: Date.now() + (Number(ga.trapDurationSec) || 60) * 1000, sec: Number(id === 'trap_mine' ? row.sec : row.value) || 0, damage: Number(row.value) || 0 });
+  g.fx.push({ k: 'trapSet', x: s.x, y: s.y, by: uid, t: id });
   return { ok: true, msg: `${row.name}을(를) 깔았어요` };
 }
 function trapTick(room, now) {
@@ -632,7 +633,7 @@ function snapshotFor(room, viewerId, spectator) {
   for (const [uid, s] of g.pos) {
     const bush = inBush(w, s.x, s.y);
     if (s.dead && g.phase === 'battle' && !sameSide(room, viewerId, uid) && !spectator) continue;   // 쓰러진 적은 안 보임
-    if (bush && !spectator && !sameSide(room, viewerId, uid)) continue;   // 풀숲: 다른 팀에게는 안 보임
+    if (bush && !s.cargo && !spectator && !sameSide(room, viewerId, uid)) continue;
     const inv = g.inv.get(uid);
     const sh = Math.max(...['luck', 'speed', 'drop'].map(id => Eco.level(inv, id))) * 4;
     const character = CHAR_GROWTH.map(id => Eco.level(inv, id));
@@ -644,7 +645,7 @@ function snapshotFor(room, viewerId, spectator) {
     if (s.slide) f |= GFLAG.slide;
     if (t < (s.waterFreezeUntil || 0)) f |= GFLAG.waterIce;
     list.push([uid, Math.round(s.x * 10) / 10, Math.round(s.y * 10) / 10, s.dir, s.moving ? 1 : 0, bush ? 1 : 0, s.dig ? 1 : 0, Math.max(...character), sh,
-      f, Math.round(hp / max * 100), Math.round(s.vx || 0), Math.round(s.vy || 0), Math.round(hp), g.phase === 'gather' ? s.bagValue || 0 : 0, Math.round(max), s.cargo?.amount || 0,
+      f, Math.round(hp / max * 100), Math.round(s.vx || 0), Math.round(s.vy || 0), Math.round(hp), g.phase === 'gather' ? s.bagValue || 0 : 0, Math.round(max), s.cargo ? (spectator || mySide !== baseIdOf(room, room.players.get(uid)) ? -1 : s.cargo.amount) : 0,
       character.filter(level => level >= 10).length]);
   }
   const snap = { t, p: list, sm: g.snowmen };
@@ -655,7 +656,7 @@ function snapshotFor(room, viewerId, spectator) {
   snap.scores = g.scoreFrame.rows;
   const me = g.pos.get(viewerId);
   if (g.drops?.length) snap.dr = g.drops.filter(d => spectator || !me || Math.hypot(d.x - me.x, d.y - me.y) < 420).map(d => [d.id, d.x, d.y, d.items.length, d.gold || 0]);
-  snap.keepers = (g.keepers || []).map(({ x, y, dir, side, tier, hp }) => ({ x, y, dir, side, tier, hp, max: 45 + 30 * tier }));
+  snap.keepers = (g.keepers || []).map(({ x, y, dir, side, tier, hp, throwUntil }) => ({ x, y, dir, side, tier, hp, throwing: t < throwUntil, max: 45 + 30 * tier }));
   snap.vaultLooks = Object.fromEntries(Object.entries(g.vaults).map(([side, v]) => [side, [Eco.level(v, 'interest'), Eco.level(v, 'security')]]));
   if (me) { const max = Combat.maxHp(room, viewerId); snap.my = { st: Math.round(me.st), hp: Math.round(me.hp ?? max), max, mul: +(me.mul || 1).toFixed(3), cd: Math.max(0, (me.tackleCd || 0) - t), run: !!me.running, wet: WorldGen.inWater(w, me.x, me.y), waterIceMs: Math.max(0, (me.waterFreezeUntil || 0) - t) }; }
   // 덫: 우리 팀 것은 또렷하게, 상대 팀 것은 아주 희미하게 보이도록 표시만 다르게 보냄

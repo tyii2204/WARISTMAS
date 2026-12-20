@@ -45,7 +45,7 @@
       for (const [i, a] of axes.entries()) {
         const delta = i ? dy : dx;
         const k = field(key, a);
-        if (!delta) { if (initial) draft[k] = initial[i]; continue; }
+        if (!delta && !(HudLayout.independent.has(key) && Number(initial?.[i] ?? draft[k]) < 0)) { if (initial) draft[k] = initial[i]; continue; }
         const origin = i ? rect.top : rect.left, range = Math.max(1, i ? h - rect.height : w - rect.width);
         draft[k] = String(Number((clamp((origin + delta) / range, 0, 1) * 100).toFixed(3)));
       }
@@ -63,11 +63,11 @@
         el.addEventListener('focus', () => { select.value = key; syncFields(); });
         el.addEventListener('pointerdown', e => {
           if (!ready || e.button !== 0) return;
-          e.preventDefault(); e.stopPropagation(); el.focus({ preventScroll: true }); el.setPointerCapture(e.pointerId);
+          e.preventDefault(); e.stopPropagation(); el.focus({ preventScroll: true }); screen.setPointerCapture(e.pointerId);
           drag = { id: e.pointerId, x: e.clientX, y: e.clientY, rect: el.getBoundingClientRect(), initial: axes.map(a => draft[field(key, a)]) };
         });
-        el.addEventListener('pointermove', e => { if (ready && drag?.id === e.pointerId && el.hasPointerCapture(e.pointerId)) move(key, drag.rect, e.clientX - drag.x, e.clientY - drag.y, drag.initial); });
-        el.addEventListener('lostpointercapture', () => { drag = null; });
+        screen.addEventListener('pointermove', e => { if (ready && drag?.id === e.pointerId && screen.hasPointerCapture(e.pointerId)) move(key, drag.rect, e.clientX - drag.x, e.clientY - drag.y, drag.initial); });
+        screen.addEventListener('lostpointercapture', e => { if (drag?.id === e.pointerId) drag = null; });
         el.addEventListener('keydown', e => {
           const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
           if (!ready || !d) return;

@@ -2,13 +2,23 @@ const { db } = require('./db');
 const Avatar = require('../public/js/avatar');
 const config = require('./config');
 
-function get(userId, rules = config.getValues().cosmetics) {
+function xpFor(level, cfg) {
+  const rows = cfg.tables.levels, last = rows.at(-1);
+  return rows[level - 1]?.xp ?? (last.xp + (level - last.level) * cfg.progression.step);
+}
+function progress(xp, cfg) {
+  const rows = cfg.tables.levels, last = rows.at(-1);
+  const level = xp >= last.xp ? last.level + Math.floor((xp - last.xp) / cfg.progression.step) : rows.findLast(r => xp >= r.xp).level;
+  return { xp, level, levelXP: xpFor(level, cfg), nextXP: xpFor(level + 1, cfg) };
+}
+function get(userId, rules) {
+  const cfg = config.getValues(); rules ||= cfg.cosmetics;
   const row = db.prepare('SELECT xp, outfit FROM profiles WHERE user_id = ?').get(userId);
-  const xp = row?.xp || 0, level = Avatar.levelOf(xp);
+  const bar = progress(row?.xp || 0, cfg), { level } = bar;
   const outfit = row?.outfit ? Avatar.clean(JSON.parse(row.outfit)) : null;
   const isAdmin = !!db.prepare('SELECT is_admin FROM users WHERE id = ?').get(userId)?.is_admin;
   if (outfit) for (const k of [...Object.keys(Avatar.options), 'title']) if (Avatar.lockReason(rules, k, outfit[k], level, isAdmin)) outfit[k] = 0;
-  return { xp, level, outfit };
+  return { ...bar, outfit };
 }
 
 function save(userId, value) {
@@ -30,13 +40,28 @@ function removeAdminTitle(userId) {
 
 const award = db.transaction((matchId, players) => {
   const addMatch = db.prepare('INSERT OR IGNORE INTO match_xp (match_id, user_id) SELECT ?, id FROM users WHERE id = ?');
-  const addXp = db.prepare('INSERT INTO profiles (user_id, xp) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET xp = xp + excluded.xp');
-  for (const p of players) if (addMatch.run(matchId, p.uid).changes) addXp.run(p.uid, Math.max(0, Math.round(p.score) || 0));
+  const addXp = db.prepare('INSERT INTO profiles (user_id, xp, contribution) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET xp = xp + excluded.xp, contribution = contribution + excluded.contribution');
+  for (const p of players) if (addMatch.run(matchId, p.uid).changes) {
+    const points = Math.max(0, Math.round(p.score) || 0); addXp.run(p.uid, points, points);
+  }
 });
+
+function leaderboard(page, pageSize) {
+  const cfg = config.getValues(), limit = Math.max(1, Math.min(30, pageSize || 30));
+  const total = db.prepare('SELECT count(*) AS n FROM profiles WHERE contribution > 0').get().n;
+  const offset = Math.min(Math.max(0, page || 0), Math.floor(Math.max(0, total - 1) / limit)) * limit;
+  const rows = db.prepare(`SELECT COALESCE(u.display_name, u.username) AS name, u.is_admin, p.xp, p.outfit, p.contribution AS score
+    FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.contribution > 0 ORDER BY p.contribution DESC, p.user_id LIMIT ? OFFSET ?`).all(limit, offset);
+  return { total, page: offset / limit, rows: rows.map((r, i) => {
+    const { level } = progress(r.xp, cfg), outfit = Avatar.clean(r.outfit ? JSON.parse(r.outfit) : null);
+    const title = outfit.title && !Avatar.lockReason(cfg.cosmetics, 'title', outfit.title, level, !!r.is_admin) ? Avatar.titleOf(cfg.cosmetics, outfit.title).name : '';
+    return { rank: offset + i + 1, name: r.name, level, title, score: r.score };
+  }) };
+}
 
 const MAX_LEVEL = 1000000;
 function setLevel(userId, level) {
-  db.prepare('INSERT INTO profiles (user_id, xp) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET xp = excluded.xp').run(userId, (level - 1) * 100);
+  db.prepare('INSERT INTO profiles (user_id, xp) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET xp = excluded.xp').run(userId, xpFor(level, config.getValues()));
 }
 
-module.exports = { get, save, award, removeAdminTitle, setLevel, MAX_LEVEL };
+module.exports = { get, save, award, leaderboard, progress, removeAdminTitle, setLevel, MAX_LEVEL };

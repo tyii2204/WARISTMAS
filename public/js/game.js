@@ -140,12 +140,15 @@
         else if (f.k === 'boom' && near(f)) Sfx.play('boom');
         else if (f.k === 'respawn' && f.v === meId) Sfx.play('phase');
         if (f.k === 'tackle' && near(f)) Sfx.play('tackle');
+        if (f.k === 'keeperThrow' && isNear) Sfx.play('throw');
+        if (f.k === 'trapSet' && isNear && f.by !== meId) Sfx.play('trapSet');
         if (f.k === 'slide' && near(f)) Sfx.play('slide');
         if (f.k === 'trap' && (near(f) || f.v === meId || f.by === meId)) Sfx.play(f.t === 'trap_hole' ? 'hole' : 'trapIce');
       }
       if (f.k === 'hit' && f.v != null) G.hurt[f.v] = rt;
       if (f.k === 'hit' && f.boss) G.bossHurt = rt;
       if (f.k === 'dig') { const pile = G.piles.find(q => q.x * T + 8 === f.x && q.y * T + 10 === f.y); if (pile) pile.shakeT = rt; G.digFx.push({ x: f.x, y: f.y, t0: rt }); }
+      if (f.k === 'trapSet' && isNear) { burst(f.x, f.y, reduceMotion.matches ? 4 : 15, '#b6edff', .65, .65); G.marks.push({ x: f.x, y: f.y, r: 8, c: '#9eddef', t0: rt, s: 0 }); }
       if (f.k === 'tackle' || f.k === 'trap' || f.k === 'slide') { G.fx.push(f); if (G.hooks.onFeed) G.hooks.onFeed(f); }
       if (f.k === 'interest' && G.hooks.onFeed) G.hooks.onFeed(f);
       if (f.k === 'kill' && f.by === meId && f.gold && G.me) G.pops.push({ x: G.me.x, y: G.me.y - 30, t0: rt, gold: f.gold, coins: 10 });
@@ -178,7 +181,8 @@
   }
   function faceDir() { const d = G.me ? G.me.dir : 0; return [{ dx: 0, dy: 1 }, { dx: 0, dy: -1 }, { dx: -1, dy: 0 }, { dx: 1, dy: 0 }][d] || { dx: 0, dy: 1 }; }
   const specialBall = id => ['stone', 'ice', 'firework', 'magma', 'frost'].includes(id);
-  const cooling = () => performance.now() < Math.max(G.cdUntil || 0, G.serverCd || 0);
+  const coolLeft = (now = performance.now()) => Math.max(0, Math.max(G.cdUntil || 0, G.serverCd || 0) - now);
+  const cooling = () => coolLeft() > 0;
   /** 던지기 요청 (판정은 서버) */
   function throwAt(aim, ult) {
     const st = G.getState();
@@ -190,16 +194,16 @@
       return;
     }
     if (!hasAmmo()) return emptyAmmo();
-    const t = performance.now(); if (cooling()) return;
+    const t = performance.now(); if (cooling()) { G.coolHint = t; return; }
     G.charge = null;
-    const selected = G.ballSel, row = ballRow(selected); G.cdUntil = t + (Number(row && row.cooldown) || 0.45) * 1000;
+    const selected = G.ballSel, row = ballRow(selected); G.cdUntil = t + Math.max(.1, Number(row?.cooldown) || .5) * 1000;
     G.me.dir = Math.abs(aim.dx) > Math.abs(aim.dy) ? (aim.dx < 0 ? 2 : 3) : (aim.dy < 0 ? 1 : 0);
-    G.socket.emit('game:act', { name: 'throw', ball: G.ballSel, dx: +aim.dx.toFixed(3), dy: +aim.dy.toFixed(3), strength: +throwStrength(aim).toFixed(3) }, (r) => {
+    G.socket.emit('game:act', { name: 'throw', ball: selected, dx: +aim.dx.toFixed(3), dy: +aim.dy.toFixed(3), strength: +throwStrength(aim).toFixed(3) }, (r) => {
       if (!r) return;
-      if (!r.ok && r.cd) return;
+      if (!r.ok && r.cd) { G.cdUntil = 0; G.coolHint = performance.now(); return; }
       if (!r.ok) { G.cdUntil = 0; if (r.empty) return emptyAmmo(); if (r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); }
       if (r.ok) Sfx.play(specialBall(selected) ? 'specialThrow' : 'throw', { ball: selected });
-      if (G.bm?.ammo) G.bm.ammo[selected] = r.ammo;
+      if (r.ok && G.bm?.ammo) G.bm.ammo[selected] = r.ammo;
     });
   }
   function throwStrength(aim) {
@@ -209,14 +213,20 @@
   /** 모아 던지기: 누르고 chargeSec 이 지난 뒤 떼는 순간 던짐 (너무 빨리 떼면 다 모인 순간 던짐) */
   function chargeSec() { return Math.max(0, Number((G.world.combat || {}).chargeSec) || 0); }
   function chargeStart() {
-    if (meBlocked() || G.meDown || !battleOn() || cooling() || G.charge?.pending) return false;
+    if (meBlocked() || G.meDown || !battleOn() || G.charge?.pending) return false;
     if (!hasAmmo()) { emptyAmmo(); return false; }
-    if (!G.charge) G.charge = { t0: performance.now() };
+    const now = performance.now(), queued = cooling();
+    if (!G.charge) G.charge = { t0: now, queued };
+    if (queued) G.coolHint = now;
     return true;
   }
+  function startReadyCharge(now) {
+    if (G.charge?.queued && coolLeft(now) === 0) { G.charge.queued = false; G.charge.t0 = now; }
+  }
   function chargeRelease(aim, ult) {
+    startReadyCharge(performance.now());
     const c = G.charge; G.charge = null;
-    if (!c || !aim || cooling()) return;
+    if (!c || c.queued || !aim || cooling()) return;
     const wait = c ? chargeSec() * 1000 - (performance.now() - c.t0) : 0;
     if (wait > 10 && !ult) { const pending = G.charge = { t0: c.t0, pending: true }; setTimeout(() => { if (G.charge !== pending) return; G.charge = null; throwAt(aim, ult); }, wait); }
     else throwAt(aim, ult);
@@ -225,7 +235,7 @@
   function selectBall(id, silent = false) { if (!ballRow(id)) return; G.ballSel = id; if (G.hooks.onBallSel) G.hooks.onBallSel(id, silent); }
   function toggleUlt(force) { G.ultMode = force != null ? force : !G.ultMode; if (G.hooks.onUltMode) G.hooks.onUltMode(G.ultMode); }
 
-  // 마우스: 화면을 가리키면 조준선, 왼쪽 클릭(누르고 있으면 연사) 던지기, 오른쪽 클릭 궁극기
+  // 마우스: 왼쪽 버튼을 누르면 차징하고 놓으면 던지기, 오른쪽 클릭은 궁극기
   cv.addEventListener('mousemove', (e) => { G.mouse = { x: e.clientX, y: e.clientY }; });
   cv.addEventListener('mouseleave', () => { G.mouse = null; if (G.mouseDown) G.charge = null; G.mouseDown = false; });
   cv.addEventListener('contextmenu', (e) => { if (active()) e.preventDefault(); });
@@ -347,7 +357,7 @@
     if (e.code === 'Escape' && G.ultMode) toggleUlt(false);
   });
   document.addEventListener('keyup', (e) => G.keys.delete(e.code));
-  window.addEventListener('blur', () => { G.keys.clear(); G.shift = false; });
+  window.addEventListener('blur', () => { G.keys.clear(); G.shift = G.mouseDown = false; G.charge = G.aimTouch = null; aimShow(null); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Shift') G.shift = true; });
   document.addEventListener('keyup', (e) => { if (e.key === 'Shift') G.shift = false; });
 
@@ -496,7 +506,7 @@
     G.socket.emit('game:act', { name: 'dig', pileId }, (r) => {
       if (!r?.ok) { G.hooks.onMsg?.(r?.error || '팔 수 없어요', true); return; }
       G.dig = { pileId: r.pileId, sec: r.sec, endsAt: Date.now() + r.sec * 1000 };
-      G.keys.clear();
+      G.keys.clear(); Sfx.play('shovelScrape');
     });
   }
   function canDigAmmo() { return !!(G.me && G.world && G.bm && !meBlocked() && !G.meDown && !G.my?.waterIceMs && !G.bm.loot && (G.bm.snowDig || !G.bm.ammo?.basic) && !WorldGen.inWater(G.world, G.me.x, G.me.y)); }
@@ -555,6 +565,10 @@
       if (me) { mmc.moveTo(x,y-8); mmc.lineTo(x+7,y); mmc.lineTo(x,y+8); mmc.lineTo(x-7,y); mmc.closePath(); }
       else mmc.rect(x-3,y-3,6,6);
       mmc.fill(); mmc.stroke();
+      if (p.cargo) {
+        mmc.fillStyle = '#ffd65b'; mmc.strokeStyle = '#543414'; mmc.lineWidth = 2;
+        mmc.beginPath(); mmc.moveTo(x, y - 13); mmc.lineTo(x + 7, y - 6); mmc.lineTo(x, y + 1); mmc.lineTo(x - 7, y - 6); mmc.closePath(); mmc.fill(); mmc.stroke();
+      }
     });
   }
   function toggleBigMap() { const b = document.getElementById('hud-minimap'), big = b.classList.toggle('big'); b.setAttribute('aria-pressed', String(big)); b.setAttribute('aria-label', big ? '큰 지도 닫기' : '큰 지도 열기'); }
@@ -602,15 +616,17 @@
     const cinema = !reduceMotion.matches ? sequence : null;
     const age = cinema ? Math.max(0, now - cinema.at) : 0;
     const blend = cinema ? Math.min(1, age / 180, (cinema.until - now) / 250) : 0;
-    const fxDt = dt * (cinema && age < 490 ? (age < 65 ? .1 : .32) : 1);
-    G.actorTime = cinema ? (G.actorTime ?? now) + fxDt * 1000 : now;
+    const ultSlow = !reduceMotion.matches && now - (G.ultGrade ?? -Infinity) < 280;
+    const fxDt = dt * (cinema && age < 490 ? (age < 65 ? .1 : .32) : ultSlow ? .62 : 1);
+    G.actorTime = cinema || ultSlow ? (G.actorTime ?? now) + fxDt * 1000 : now;
+    if (phase === 'battle') startReadyCharge(now);
     const demoAlarm = G.testAlarm?.until > now ? G.testAlarm : null;
     const alarms = phase === 'battle' && now - G.alarmReceivedAt < 1000 ? G.alarms : [];
     const banner = demoAlarm ? demoAlarm.event === 'alarm' ? '본부 경보! · 시험' : '금고 털림! · 시험' : alarms.some(a => a.notice) ? '금고 털림!' : '';
     if (alarmBanner.textContent !== banner) { alarmBanner.textContent = banner; if (banner) Sfx.play('vaultAlarm'); }
-    const lit = G.world.bases.filter(b => alarms.some(a => a.siren && a.side === b.id) || b.id === demoAlarm?.side);
+    const lit = G.world.bases.filter(b => alarms.some(a => a.light && a.side === b.id) || b.id === demoAlarm?.side);
     const listener = G.me || { x: G.cam.x + view.width / 2, y: G.cam.y + view.height / 2 };
-    const gain = demoAlarm ? 1 : Math.max(0, ...lit.map(b => {
+    const gain = demoAlarm ? 1 : Math.max(0, ...lit.filter(b => alarms.some(a => a.siren && a.side === b.id)).map(b => {
       if (feetInHQ(b, listener.x, listener.y)) return 1;
       const d = Math.hypot(listener.x - (b.x * T + 8), listener.y - ((b.y - 1) * T + 8));
       return Math.max(0, 1 - Math.max(0, d - 70) / 220) ** 1.6;
@@ -820,7 +836,8 @@
           const pulse = Math.sin(Math.PI * hurtK / .52);
           vctx.save(); vctx.translate(dx0, dy0 - 5); vctx.scale(1 + pulse * .14, 1 - pulse * .1); vctx.translate(-dx0, 5 - dy0);
         }
-        if (enemy && phase !== 'prepare') Art.drawOutlined(vctx, dx0, dy0, p.color, p.dir, a.f, p.color, alpha, outfits[p.id]);
+        if (p.cargo) Art.drawOutlined(vctx, dx0, dy0, p.color, p.dir, a.f, '#ffe675', alpha, outfits[p.id]);
+        else if (enemy && phase !== 'prepare') Art.drawOutlined(vctx, dx0, dy0, p.color, p.dir, a.f, p.color, alpha, outfits[p.id]);
         else Art.drawCharacter(vctx, dx0, dy0, p.color, p.dir, a.f, alpha, outfits[p.id]);
         if (hurtK < .65) Art.tintOver(vctx, dx0, dy0, p.color, p.dir, a.f, '#e8f6ff', .72 * (1 - hurtK / .65), outfits[p.id]);
         if (recoil) vctx.restore();
@@ -869,7 +886,7 @@
     drawParts(cx, cy, fxDt, people);
     // 조준선 (전투 중 마우스를 올리거나 오른쪽 화면을 누르고 있을 때)
     if (phase === 'battle' && !isSpec && G.me && !meBlocked()) drawAim(cx, cy, t);
-    if (phase === 'battle' && G.charge && !isSpec) drawCharge(people.find(q => q.me), cx, cy, now);
+    if (phase === 'battle' && !isSpec && (G.charge || now - G.coolHint < 330)) drawCharge(people.find(q => q.me), cx, cy, now);
     // 파기 진행 막대 + 상호작용 표시
     const meD = people.find(q => q.me);
     if (phase === 'battle') drawLoots(cx, cy, t, meD, isSpec);
@@ -911,7 +928,7 @@
       const shake = now - (G.hurt[p.id] || -1000) < 250 && !reduceMotion.matches ? Math.sin(now * .12) * 3 : 0;
       if (['battle', 'gather'].includes(phase)) { playerHp(x + shake, y + 3, p.hp / 100, p.color); tags.push({ x: x + 14, y: y + 4, name: String(Math.max(0, p.hpValue ?? 100)), small: true }); }
       if (!p.me && !allyOf(p.id) && !isSpec && phase === 'gather') { playerHp(x, y - 16, Math.min(1, (p.bagValue || 0) / 500), '#ffd166'); tags.push({ x, y: y - 22, name: `약 ${(p.bagValue || 0).toLocaleString()}G`, color: '#ffd166', ink: '#ffe5a5' }); }
-      if (p.cargo) { tags.push({ x, y: y - 28, name: `◆ 금고 운반 · ${p.cargo.toLocaleString()}G`, color: '#ffbd46', ink: '#ffe096' }); vctx.drawImage(Art.coin('front'), x + 9, y + 14, 9, 9); }
+      if (p.cargo) { tags.push({ x, y: y - 28, name: p.cargo > 0 ? `◆ 금고 운반 · ${p.cargo.toLocaleString()}G` : '◆ 금고 운반', color: '#ffbd46', ink: '#ffe096' }); vctx.drawImage(Art.coin('front'), x + 9, y + 14, 9, 9); }
       const em = G.emotes?.[p.id]; if (em?.until > now) tags.push({ x: x + 14, y: y + 1, name: em.emoji, emote: true });
       const title = titles[p.id]; if (title) tags.push({ x, y: y - 11, name: title.name, title: true, color: title.color === 'rainbow' ? '#f3aefc' : title.color, ink: title.color });
       if (p.fl & FL.loot && !p.me) { vctx.fillStyle = '#ffe37a'; for (let i = 0; i < 3; i++) if (Math.floor(t * 4) % 3 >= i) vctx.fillRect(x - 4 + i * 3, y - 14, 2, 2); }
@@ -1266,11 +1283,12 @@
     for (const [offset, dir] of [[14, -1], [162, 1]]) {
       const x = left + offset, pulse = reduceMotion.matches ? .62 : .57 + .30 * Math.sin(t * 8 + dir * 1.9);
       const beam = vctx.createLinearGradient(x, y, x + dir * 49, y + 112);
-      beam.addColorStop(0, `rgba(255,83,67,${pulse * (night ? 1 : .77)})`);
-      beam.addColorStop(.42, `rgba(255,58,65,${pulse * .48})`); beam.addColorStop(1, '#ff364000');
+      const color = dir < 0 ? '255,83,67' : '69,155,255';
+      beam.addColorStop(0, `rgba(${color},${pulse * (night ? 1 : .77)})`);
+      beam.addColorStop(.42, `rgba(${color},${pulse * .48})`); beam.addColorStop(1, `rgba(${color},0)`);
       vctx.fillStyle = beam; vctx.beginPath(); vctx.moveTo(x - 3, y - 4); vctx.lineTo(x + 3, y - 4);
       vctx.lineTo(x + dir * 79 + 29, y + 113); vctx.lineTo(x + dir * 55 - 36, y + 113); vctx.closePath(); vctx.fill();
-      vctx.globalAlpha = pulse; vctx.fillStyle = '#ffba9a'; vctx.fillRect(x - 2, y - 4, 4, 8); vctx.globalAlpha = 1;
+      vctx.globalAlpha = pulse; vctx.fillStyle = dir < 0 ? '#ffba9a' : '#a5d3ff'; vctx.fillRect(x - 2, y - 4, 4, 8); vctx.globalAlpha = 1;
     }
     if (indoors) {
       const back = (b.y + h.top + 1) * T - cy - 26;
@@ -1279,11 +1297,12 @@
         const x = left + offset, lamp = back + 24;
         const pulse = reduceMotion.matches ? .63 : .54 + .37 * Math.sin(t * 10 + shift);
         const glow = vctx.createRadialGradient(x, lamp + 20, 2, x, lamp + 20, 75);
-        glow.addColorStop(0, `rgba(255,103,78,${pulse})`);
-        glow.addColorStop(.45, `rgba(255,61,57,${pulse * .56})`);
-        glow.addColorStop(1, '#ff3d3900');
+        const color = shift ? '69,155,255' : '255,103,78';
+        glow.addColorStop(0, `rgba(${color},${pulse})`);
+        glow.addColorStop(.45, `rgba(${color},${pulse * .56})`);
+        glow.addColorStop(1, `rgba(${color},0)`);
         vctx.fillStyle = glow; vctx.fillRect(x - 75, lamp - 55, 150, 150);
-        vctx.globalAlpha = pulse; vctx.fillStyle = '#ffae85'; vctx.fillRect(x - 6, lamp - 5, 12, 9); vctx.globalAlpha = 1;
+        vctx.globalAlpha = pulse; vctx.fillStyle = shift ? '#9ad7ff' : '#ffae85'; vctx.fillRect(x - 6, lamp - 5, 12, 9); vctx.globalAlpha = 1;
       }
       vctx.restore();
     }
@@ -1529,11 +1548,14 @@
     if (['launch', 'freeze'].includes(f.k) && isNear) {
       const big = f.b === 'ult'; burst(f.x, f.y, reduced ? 5 : big ? 40 : 12, col, big ? 1.8 : .85, big ? 1.3 : .7);
       if (f.k === 'launch') {
-        if (big) wave(f, rt, cfg.waveSize ?? 112, cfg.waveMs ?? 460, cfg.waveWarp ?? 6);
+        if (big) {
+          const r = cfg.waveSize ?? 112, ms = cfg.waveMs ?? 460, warp = cfg.waveWarp ?? 6;
+          wave(f, rt, r, ms, warp * 1.25); wave(f, rt + 85, r * .72, ms, warp * .55);
+          if (!reduced) G.ultGrade = rt;
+        }
         if (mine && !reduced) {
           const amp = big ? (cfg.ultShake ?? 6) : 1.35, dur = big ? 310 : 165;
           if (amp) { G.recoil = { x: (f.dx || 0) * amp * 1.25, y: (f.dy || 0) * amp * 1.25, dur, until: rt + dur }; kick(amp, dur); }
-          if (big) G.ultGrade = rt;
         }
         if (big && !mine) Sfx.play('ult');
       }
@@ -1660,10 +1682,20 @@
   }
   /** 힘 모으기: 머리 옆에서 눈덩이가 점점 커지고, 다 모이면 금빛으로 떨림 */
   function drawCharge(meD, cx, cy, now) {
-    if (!meD || !G.charge) return;
+    if (!meD) return;
+    const remaining = coolLeft(now);
+    if (remaining && (G.charge?.queued || now - G.coolHint < 330)) {
+      const age = now - G.coolHint, x = Math.round(meD.x - cx + 13 + (!reduceMotion.matches && age < 330 ? Math.sin(age / 16) * 3 * (1 - age / 330) : 0));
+      const y = Math.round(meD.y - cy - 22);
+      vctx.save(); vctx.fillStyle = '#26354d'; vctx.strokeStyle = '#ffd489'; vctx.lineWidth = 2;
+      vctx.beginPath(); vctx.arc(x, y, 9, 0, Math.PI * 2); vctx.fill(); vctx.stroke();
+      vctx.font = 'bold 7px sans-serif'; vctx.textAlign = 'center'; vctx.textBaseline = 'middle'; vctx.fillStyle = '#ffffff';
+      vctx.fillText(`${(Math.ceil(remaining / 100) / 10).toFixed(1)}`, x, y); vctx.restore(); return;
+    }
+    if (!G.charge || G.charge.queued) return;
     const f = Math.min(1, (now - G.charge.t0) / Math.max(1, chargeSec() * 1000)), full = f >= 1;
     if (full && !G.charge.dinged) { G.charge.dinged = true; if (window.Sfx) Sfx.play('charged'); }
-    const jx = full ? Math.round(Math.sin(now / 21)) : 0, jy = full ? Math.round(Math.cos(now / 29)) : 0;
+    const jx = full && !reduceMotion.matches ? Math.round(Math.sin(now / 21)) : 0, jy = full && !reduceMotion.matches ? Math.round(Math.cos(now / 29)) : 0;
     const x = Math.round(meD.x - cx + 13) + jx, y = Math.round(meD.y - cy - 22) + jy;
     vctx.globalAlpha = 0.55; vctx.strokeStyle = '#140e2a'; vctx.lineWidth = 3; vctx.beginPath(); vctx.arc(x, y, 8, 0, 7); vctx.stroke();
     vctx.globalAlpha = 1; vctx.strokeStyle = full ? (Math.floor(now / 90) % 2 ? '#ffd166' : '#fff3b0') : '#ffffff'; vctx.lineWidth = 2;

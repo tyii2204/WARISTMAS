@@ -83,5 +83,9 @@ CREATE TABLE IF NOT EXISTS match_xp (
 if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'display_name')) {
   db.exec('ALTER TABLE users ADD COLUMN display_name TEXT');
 }
+if (!db.prepare('PRAGMA table_info(profiles)').all().some(c => c.name === 'contribution')) {
+  db.exec('ALTER TABLE profiles ADD COLUMN contribution INTEGER NOT NULL DEFAULT 0');
+}
+db.exec('CREATE INDEX IF NOT EXISTS profiles_contribution ON profiles(contribution DESC, user_id)');
 
 module.exports = { db, DATA_DIR };

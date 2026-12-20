@@ -75,9 +75,9 @@ function isEnvAdmin(id) {
   return !!(u && envAdminNames().includes(u.username.toLowerCase()));
 }
 function listUsers() {
-  const env = envAdminNames();
+  const env = envAdminNames(), cfg = require('./config').getValues(), { progress } = require('./profile');
   return db.prepare('SELECT u.id, u.username, u.display_name, u.is_admin, u.created_at, p.xp FROM users u LEFT JOIN profiles p ON p.user_id = u.id ORDER BY u.id').all()
-    .map(u => ({ id: u.id, username: u.username, displayName: u.display_name || u.username, isAdmin: !!u.is_admin, createdAt: u.created_at, env: env.includes(u.username.toLowerCase()), level: Math.floor((u.xp || 0) / 100) + 1 }));
+    .map(u => ({ id: u.id, username: u.username, displayName: u.display_name || u.username, isAdmin: !!u.is_admin, createdAt: u.created_at, env: env.includes(u.username.toLowerCase()), level: progress(u.xp || 0, cfg).level }));
 }
 const editUser = db.transaction((id, actorId, input) => {
   const u = db.prepare('SELECT id, username, display_name, is_admin FROM users WHERE id = ?').get(id);
