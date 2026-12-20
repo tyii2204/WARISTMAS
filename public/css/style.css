@@ -659,8 +659,10 @@ body:is([data-phase=gather], [data-phase=battle]) #screen-game .me-sta { bottom:
 #screen-game > #final-kill-banner { position:absolute; z-index:41; top:25%; left:50%; translate:-50% 0; pointer-events:none; white-space:nowrap; color:#fff3be; text-shadow:2px 3px #34222b; }
 #final-kill-banner span { display:block; padding:.22em .7em .26em; background:#141c32e8; border-block:2px solid #e9bd61; box-shadow:0 0 24px #ffdb7250; font-size:clamp(19px,5vw,38px); text-align:center; }
 #screen-game:has(#final-kill-banner:not(.hidden)) :is(#elim-banner, #big-banner),
-#screen-game.finisher-active :is(#dead-overlay, #battle-tint, #elim-banner, #big-banner) { visibility:hidden; }
+#screen-game.finisher-active :is(#dead-overlay, #battle-tint, #elim-banner, #big-banner, #snow-damage),
+body:has(#screen-game.finisher-active) #toast { visibility:hidden; transition-property:opacity, transform; }
 #screen-game.finisher-active > #final-kill-banner { top:13%; }
+#screen-game.finisher-iris > :is(#hud-top, #hud-left, #hud-snow, #map-stack, #hud-toolbar, #hud-act, #me-hp, #me-sta, #kill-feed, #joystick, #aimstick, #boss-hud, #battle-notices, #vault-alert, #end-warning, #end-count, #streak-banner) { opacity:0; }
 @media (prefers-reduced-motion: no-preference) { #final-kill-banner:not(.hidden) span { animation:final-kill-in .22s ease-out both; } }
 @keyframes final-kill-in { from { opacity:0; transform:scale(.82); } to { opacity:1; transform:scale(1); } }
 

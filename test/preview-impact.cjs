@@ -29,11 +29,12 @@ const shots = '/tmp/opencode/';
     await desktop.addInitScript(token => localStorage.setItem('waristmas_token', token), admin.token);
     await mobile.addInitScript(token => localStorage.setItem('waristmas_token', token), guest.token);
     const settings = await desktop.newPage(); await settings.goto(base + '/admin');
-    for (const [id, value] of [['impact-waveSize', '140'], ['impact-waveWarp', '9'], ['impact-hitFlash', '17'], ['combat-hitPushPx', '12'], ['boss-poise', '20']]) await settings.locator(`#s-${id}`).fill(value);
+    for (const [id, value] of [['impact-waveSize', '140'], ['impact-waveWarp', '9'], ['impact-hitFlash', '17'], ['combat-hitPushPx', '12'], ['combat-throwCooldownPct', '150'], ['combat-chargeSec', '1.4'], ['boss-poise', '20']]) await settings.locator(`#s-${id}`).fill(value);
     await settings.locator('#btn-save').click();
     await settings.getByText('저장했어요. 다음에 만들어지는 방부터 적용됩니다.', { exact: true }).waitFor();
     await settings.reload();
     assert.equal(await settings.locator('#s-impact-waveSize').inputValue(), '140');
+    assert.equal(await settings.locator('#s-combat-throwCooldownPct').inputValue(), '150');
     await settings.close();
     const a = await desktop.newPage(), b = await mobile.newPage(), errors = [];
     await Promise.all([a, b].map(async p => {
@@ -44,6 +45,11 @@ const shots = '/tmp/opencode/';
         window.qaSounds = [];
         const play = Sfx.play;
         Sfx.play = (name, opt) => { qaSounds.push(name); play(name, opt); };
+        const socket = WGame.G.socket, emit = socket.emit;
+        socket.emit = function(name, payload, ...rest) {
+          if (name === 'game:act' && payload?.name === 'throw') window.qaShot = { ...payload, at: performance.now() };
+          return emit.call(this, name, payload, ...rest);
+        };
         WGame.G.socket.on('game:snap', s => {
           if (s.fx?.some(f => f.k === 'hit' && f.by != null)) window.qaHit = s.fx.find(f => f.k === 'hit' && f.by != null);
         });
@@ -56,6 +62,7 @@ const shots = '/tmp/opencode/';
     assert.ok((await emit(a, 'admin:skipPhase')).ok); await Promise.all([phase(a, 'battle'), phase(b, 'battle')]);
     const g = room.game, w = g.world, src = g.pos.get(admin.user.id), dst = g.pos.get(guest.user.id);
     assert.equal(room.cfg.combat.hitPushPx, 12);
+    assert.ok(Math.abs(await a.evaluate(() => WGame.G.world.snowballs.find(row => row.id === 'basic').cooldown) - .675) < .001);
     assert.equal(await a.evaluate(() => WGame.G.world.impact.waveWarp), 9);
     const spot = Array.from(w.ground, (_, i) => ({ x: i % w.w * 16 + 8, y: Math.floor(i / w.w) * 16 + 10 }))
       .filter(p => [0, 10, 20, 30, 40, 50, 60].every(n => !World.feetBlocked(w, p.x + n, p.y) && !World.inWater(w, p.x + n, p.y)) && w.bases.every(h => Math.hypot(p.x / 16 - h.x, p.y / 16 - h.y) > 9))
@@ -113,7 +120,10 @@ const shots = '/tmp/opencode/';
     await b.waitForFunction(() => WGame.G.aimTouch?.left);
     await b.waitForFunction(() => WGame.G.charge && !WGame.G.charge.queued);
     assert.equal(mobileInv.ammo.basic, stock, 'holding through cooldown starts charging without firing');
+    const releaseAt = await b.evaluate(() => performance.now());
     await touch('touchEnd'); await b.waitForFunction(stock => WGame.G.bm.ammo.basic === stock - 1, stock);
+    const touchShot = await b.evaluate(() => qaShot);
+    assert.ok(touchShot.at - releaseAt < 400 && touchShot.strength < .5);
 
     const inv = Eco.invOf(room, admin.user.id);
     inv.ammo.stone = 2;
@@ -121,14 +131,18 @@ const shots = '/tmp/opencode/';
     const slot = await a.locator('[data-ball=stone]').getAttribute('aria-keyshortcuts');
     assert.equal(slot, '2'); await a.keyboard.press(slot);
     await a.waitForFunction(() => WGame.G.ballSel === 'stone');
-    // A special shot hits the last practice target, but never closes the match or awards gold.
+    // A special shot hits the last practice target without triggering a final kill.
     const gold = inv.gold, dstPos = { x: dst.x, y: dst.y };
     Object.assign(dst, { x: spot.x, y: spot.y + 70 });
     const dummyId = (await emit(a, 'admin:game', { action: 'dummySpawn', hp: 1 })).id;
     Object.assign(g.dummies.get(dummyId), { x: spot.x + 30, y: spot.y });
+    const mouseReleaseAt = await a.evaluate(() => performance.now());
     await aim(85, 'left');
-    await a.locator('#final-kill-banner').waitFor();
+    await a.waitForFunction(() => qaSounds.includes('specialHit'));
+    const mouseShot = await a.evaluate(() => qaShot);
+    assert.ok(mouseShot.at - mouseReleaseAt < 400 && mouseShot.strength < .1);
     assert.equal(g.phase, 'battle'); assert.equal(inv.gold, gold);
+    assert.equal(await a.evaluate(() => WGame.G.finisher), null);
     assert.ok(await a.evaluate(() => qaSounds.includes('specialThrow') && qaSounds.includes('specialHit')));
     await a.locator('#final-kill-banner').waitFor({ state: 'hidden' });
     Object.assign(dst, dstPos);
@@ -158,11 +172,15 @@ const shots = '/tmp/opencode/';
     await a.waitForFunction(() => WGame.G.bm?.cd === 0 && performance.now() >= WGame.G.cdUntil);
     g.snowmen['p' + guest.user.id] = 1; dst.hp = 2;
     const reducedShot = b.locator('#final-kill-banner').waitFor().then(async () => {
-      assert.ok(await b.evaluate(() => WGame.G.projection.z === WGame.G.zoom * WGame.G.dpr));
+      assert.ok(await b.evaluate(() => WGame.G.projection.z === WGame.G.zoom * WGame.G.dpr && !document.querySelector('#screen-game').classList.contains('finisher-iris')));
       await b.screenshot({ path: shots + 'waristmas13-finisher-mobile.png' });
     });
     await aim(85, 'left');
-    await a.waitForFunction(() => WGame.G.finisher && !WGame.G.finisher.practice && !WGame.G.finisher.hitShown && WGame.G.projection.z > WGame.G.zoom * WGame.G.dpr * 1.22 && document.querySelector('#final-kill-banner').classList.contains('hidden'));
+    await a.waitForFunction(() => WGame.G.finisher && performance.now() - WGame.G.finisher.at >= 125 && WGame.G.projection.z === WGame.G.zoom * WGame.G.dpr && document.querySelector('#screen-game').classList.contains('finisher-iris'));
+    assert.equal(await a.evaluate(() => WGame.G.finisher.color), w.bases.find(base => base.id === 'p' + admin.user.id).color);
+    assert.equal(await a.locator('#toast').isVisible(), false);
+    await a.screenshot({ path: shots + 'waristmas-finisher-iris.png' });
+    await a.waitForFunction(() => WGame.G.finisher && !WGame.G.finisher.hitShown && WGame.G.projection.z > WGame.G.zoom * WGame.G.dpr * 1.22 && document.querySelector('#final-kill-banner').classList.contains('hidden'));
     assert.equal(g.finalKill, true, 'the deciding hit is already recorded while the approach plays');
     await a.locator('#final-kill-banner').waitFor();
     assert.equal(await a.evaluate(() => WGame.G.finisher.hitShown), true);

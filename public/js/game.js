@@ -109,8 +109,8 @@
   const FL = { dead: 1, stun: 2, slow: 4, burn: 8, invuln: 16, loot: 32, down: 64, stuck: 128, run: 256, slide: 512, waterIce: 1024, freeze: 2048, knock: 4096 };
   const finalBanner = document.getElementById('final-kill-banner');
   const gameScreen = document.getElementById('screen-game');
-  const finishHitMs = 385, finishFallMs = 860, finishTotalMs = 1540;
-  const finisherMs = () => G.finisher?.practice ? 0 : Math.max(0, (G.finisher?.until || 0) - performance.now());
+  const finishHoldMs = 340, finishHitMs = 790, finishFallMs = 1270, finishTotalMs = 1940;
+  const finisherMs = () => Math.max(0, (G.finisher?.until || 0) - performance.now());
   function onBattleSnap(s, meId) {
     const rt = performance.now();
     G.balls = (s.b || []).map(([id, x, y, type, dx, dy, sp, left, owner, rage]) => ({ id, x, y, type, dx, dy, sp, left, owner, rage, t0: rt }));
@@ -126,10 +126,11 @@
       if (best) selectBall(best.id, true);
     }
     const near = (f) => f.x == null || (G.me ? Math.hypot(f.x - G.me.x, f.y - G.me.y) < 270 : f.x >= G.cam.x - 48 && f.x <= G.cam.x + view.width + 48 && f.y >= G.cam.y - 48 && f.y <= G.cam.y + view.height + 48);
-    const decisive = (s.fx || []).find(f => f.k === 'finalkill');
+    const decisive = (s.fx || []).findLast(f => f.k === 'finalkill');
     if (decisive) {
       const reduced = reduceMotion.matches;
-      G.finisher = { ...decisive, at: rt, until: rt + (reduced ? 750 : finishTotalMs), reduced, deferred: [] };
+      G.finisher = { ...decisive, at: rt, until: rt + (reduced ? 750 : finishTotalMs), reduced, deferred: [],
+        cam: { ...G.cam }, balls: G.balls };
       document.getElementById('streak-banner')?.classList.remove('show');
       if (reduced) Sfx.play('finalKill');
     }
@@ -221,10 +222,14 @@
     const c = G.world.combat || {}, mx = c.range || 220, mn = Math.min(mx, c.minRange || 48);
     return Math.max(0, Math.min(1, aim.strength ?? (((aim.dist || mx) - mn) / (mx - mn || 1))));
   }
-  /** 모아 던지기: 누르고 chargeSec 이 지난 뒤 떼는 순간 던짐 (너무 빨리 떼면 다 모인 순간 던짐) */
+  /** 모아 던지기: 쿨타임이 끝난 뒤에는 힘을 다 모으지 않아도 놓는 순간 발사. */
   function chargeSec() { return Math.max(0, Number((G.world.combat || {}).chargeSec) || 0); }
+  function chargeRatio(c, now) {
+    const duration = chargeSec() * 1000;
+    return duration ? Math.max(0, Math.min(1, (now - c.t0) / duration)) : 1;
+  }
   function chargeStart() {
-    if (meBlocked() || G.meDown || !battleOn() || G.charge?.pending) return false;
+    if (meBlocked() || G.meDown || !battleOn()) return false;
     if (!hasAmmo()) { emptyAmmo(); return false; }
     const now = performance.now(), queued = cooling();
     if (!G.charge) G.charge = { t0: now, queued };
@@ -234,13 +239,12 @@
   function startReadyCharge(now) {
     if (G.charge?.queued && coolLeft(now) === 0) { G.charge.queued = false; G.charge.t0 = now; }
   }
-  function chargeRelease(aim, ult) {
-    startReadyCharge(performance.now());
+  function chargeRelease(aim) {
+    const now = performance.now();
+    startReadyCharge(now);
     const c = G.charge; G.charge = null;
     if (!c || c.queued || !aim || cooling()) return;
-    const wait = c ? chargeSec() * 1000 - (performance.now() - c.t0) : 0;
-    if (wait > 10 && !ult) { const pending = G.charge = { t0: c.t0, pending: true }; setTimeout(() => { if (G.charge !== pending) return; G.charge = null; throwAt(aim, ult); }, wait); }
-    else throwAt(aim, ult);
+    throwAt({ ...aim, strength: Math.min(throwStrength(aim), chargeRatio(c, now)) });
   }
   function ballRow(id) { return (G.world && G.world.snowballs || []).find(r => r.id === id); }
   function selectBall(id, silent = false) { if (!ballRow(id)) return; G.ballSel = id; if (G.hooks.onBallSel) G.hooks.onBallSel(id, silent); }
@@ -259,7 +263,7 @@
   });
   window.addEventListener('mouseup', (e) => {
     if (!G.mouseDown) return; G.mouseDown = false;
-    if (!G.charge || G.charge.pending || !active() || !battleOn()) return;
+    if (!G.charge || !active() || !battleOn()) return;
     const w = worldOf(e.clientX, e.clientY); chargeRelease(aimFrom(w.x, w.y));
   });
 
@@ -363,7 +367,7 @@
     if (e.code === 'KeyT' && !e.repeat) placeTrap();
     if (e.code === 'KeyI' && G.hooks.onBag) G.hooks.onBag();
     if (e.code === 'Escape' && G.dig) G.socket.emit('game:act', { name: 'digCancel' }, () => {});
-    if (e.code === 'KeyF' && !e.repeat) { if (nearDrop()) { e.preventDefault(); pickup(); } else if (battleOn()) throwAt(currentAim() || { ...faceDir(), dist: 999 }); }
+    if (e.code === 'KeyF' && !e.repeat) { if (nearDrop()) { e.preventDefault(); pickup(); } else if (battleOn()) { const a = currentAim() || { ...faceDir(), dist: 999 }; throwAt(chargeSec() && !G.ultMode ? { ...a, strength: 0 } : a); } }
     if ((e.code === 'KeyQ' || e.code === 'KeyR') && !e.repeat && battleOn()) { const a = currentAim(); if (a) throwAt(a, true); else toggleUlt(); }
     if (e.code === 'Escape' && G.ultMode) toggleUlt(false);
   });
@@ -619,7 +623,7 @@
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (!active() || !view.width || !view.height || !cv.width) { if (alarmBanner.textContent) alarmBanner.textContent = ''; finalBanner.classList.add('hidden'); gameScreen.classList.remove('finisher-active'); G.finisher = null; G.projection = null; Sfx.setSiren(false); return; }
+    if (!active() || !view.width || !view.height || !cv.width) { if (alarmBanner.textContent) alarmBanner.textContent = ''; finalBanner.classList.add('hidden'); gameScreen.classList.remove('finisher-active', 'finisher-iris'); G.finisher = null; G.projection = null; Sfx.setSiren(false); return; }
     const st = G.getState(), meId = st.user && st.user.id, isSpec = st.role === 'spectator';
     const phase = st.room && st.room.game && st.room.game.phase;
     const sequence = G.finisher?.until > now ? G.finisher : null;
@@ -627,6 +631,7 @@
     const age = cinema ? Math.max(0, now - cinema.at) : 0;
     finalBanner.classList.toggle('hidden', !sequence || !!cinema && age < finishHitMs);
     gameScreen.classList.toggle('finisher-active', !!cinema);
+    gameScreen.classList.toggle('finisher-iris', !!cinema && age < finishHitMs);
     if (G.finisher && !G.finisher.reduced && !G.finisher.hitShown && (!cinema || age >= finishHitMs)) showFinisherHit(G.finisher, meId, now, !!cinema);
     if (G.finisher?.hitShown && !G.finisher.fallShown && (!cinema || age >= finishHitMs + 225)) {
       G.finisher.fallShown = true;
@@ -635,10 +640,12 @@
         if (f.k === 'kill') G.hooks.onFeed?.(f);
       }
     }
-    const pushIn = age < finishHitMs ? 1 - (1 - age / finishHitMs) ** 3 : 1;
-    const blend = cinema ? Math.min(pushIn, (cinema.until - now) / 290) : 0;
+    const push = Math.max(0, Math.min(1, (age - finishHoldMs) / (finishHitMs - finishHoldMs)));
+    const pushIn = push * push * (3 - 2 * push);
+    const release = cinema ? Math.min(1, (cinema.until - now) / 330) : 0;
+    const blend = pushIn * release;
     const ultSlow = !reduceMotion.matches && now - (G.ultGrade ?? -Infinity) < 280;
-    const fxDt = dt * (cinema ? (age < finishHitMs ? .055 : age < finishFallMs ? .2 : .65) : ultSlow ? .62 : 1);
+    const fxDt = dt * (cinema ? (age < finishHoldMs ? .012 : age < finishHitMs ? .06 : age < finishFallMs ? .2 : .65) : ultSlow ? .62 : 1);
     G.actorTime = cinema || ultSlow ? (G.actorTime ?? now) + fxDt * 1000 : now;
     if (phase === 'battle') startReadyCharge(now);
     const demoAlarm = G.testAlarm?.until > now ? G.testAlarm : null;
@@ -683,7 +690,7 @@
     (st.room ? st.room.players : []).forEach(p => { nameOf[p.userId] = p.username; outfits[p.userId] = p.outfit; titles[p.userId] = p.title; });
     people.forEach(p => { if (p.id === meId && G.me) Object.assign(p, { x: G.me.x, y: G.me.y, dir: G.me.dir, moving: G.me.moving && !(p.fl & (FL.dead | FL.stun)), me: true, dig: !!G.dig }); p.color = G.colors[p.id] || '#ccc'; p.name = nameOf[p.id] || '?'; });
     if (!isSpec && G.me && !people.some(p => p.me)) people.push({ id: meId, x: G.me.x, y: G.me.y, dir: G.me.dir, moving: G.me.moving, me: true, color: G.colors[meId] || '#ccc', name: nameOf[meId] });
-    if (cinema && age < 1100) for (const p of people) {
+    if (cinema) for (const p of people) {
       const prior = G.finishVisual.get(p.id) || p, speed = Math.min(1, fxDt * 16);
       p.x = prior.x + (p.x - prior.x) * speed; p.y = prior.y + (p.y - prior.y) * speed;
     }
@@ -704,9 +711,16 @@
       const k = Math.max(0, Math.min(1, (G.recoil.until - now) / G.recoil.dur)) ** 2;
       shx += G.recoil.x * k; shy += G.recoil.y * k;
     }
-    const focus = (base, position, span, max) => base + (Math.max(0, Math.min(max - span, position - span / 2)) - base) * blend;
-    const cx = Math.round((cinema ? focus(G.cam.x, cinema.x, VW, w.w * T) : G.cam.x) + shx);
-    const cy = Math.round((cinema ? focus(G.cam.y, cinema.y - 10, VH, w.h * T) : G.cam.y) + shy);
+    const focus = (base, opening, position, span, max) => {
+      // Keep the victim in view at normal scale before pushing toward the circle.
+      const safe = Math.min(span * .36, 46);
+      const start = Math.max(0, Math.min(max - span, Math.max(position - span + safe, Math.min(position - safe, opening))));
+      const end = Math.max(0, Math.min(max - span, position - span / 2));
+      return base + (start - base) * release + (end - start) * blend;
+    };
+    const shakeWeight = cinema && age < finishHitMs ? 0 : 1;
+    const cx = Math.round((cinema ? focus(G.cam.x, cinema.cam.x, cinema.x, VW, w.w * T) : G.cam.x) + shx * shakeWeight);
+    const cy = Math.round((cinema ? focus(G.cam.y, cinema.cam.y, cinema.y - 10, VH, w.h * T) : G.cam.y) + shy * shakeWeight);
 
     // 바닥
     vctx.imageSmoothingEnabled = false;
@@ -901,14 +915,14 @@
       if (b.staggered) keyHint(bx, by - 58, '휘청!');
       else if (b.aim) keyHint(bx, by - 58, '!');
     }
-    drawBalls(cx, cy, now, t);
+    drawBalls(cx, cy, cinema ? cinema.at + age * .012 : now, t, cinema?.balls);
     if (cinema) drawFinisher(cinema, age, cx, cy, outfits);
     drawFx(cx, cy, now);
     drawDigFx(cx, cy, now);
     drawParts(cx, cy, fxDt, people);
     // 조준선 (전투 중 마우스를 올리거나 오른쪽 화면을 누르고 있을 때)
-    if (phase === 'battle' && !isSpec && G.me && !meBlocked()) drawAim(cx, cy, t);
-    if (phase === 'battle' && !isSpec && (G.charge || now - G.coolHint < 330)) drawCharge(people.find(q => q.me), cx, cy, now);
+    if (!cinema && phase === 'battle' && !isSpec && G.me && !meBlocked()) drawAim(cx, cy, now);
+    if (!cinema && phase === 'battle' && !isSpec && (G.charge || now - G.coolHint < 330)) drawCharge(people.find(q => q.me), cx, cy, now);
     // 파기 진행 막대 + 상호작용 표시
     const meD = people.find(q => q.me);
     if (phase === 'battle') drawLoots(cx, cy, t, meD, isSpec);
@@ -986,7 +1000,7 @@
     // 확대해서 실제 화면에
     ctx.imageSmoothingEnabled = false;
     screenImpact(cx, cy, now, VW, VH);
-    const scale = 1 + .56 * blend, Z = G.zoom * G.dpr * scale;
+    const scale = 1 + .78 * blend, Z = G.zoom * G.dpr * scale;
     const ox = (1 - scale) * cv.width / 2, oy = (1 - scale) * cv.height / 2;
     G.projection = { cx, cy, z: Z, ox, oy };
     ctx.save(); ctx.translate(ox, oy);
@@ -995,6 +1009,7 @@
     drawDmg(cx, cy, now, Z);
     if (G.lootGauge) lootRing(G.lootGauge, Z);
     ctx.restore();
+    if (cinema) drawFinishIris(cinema, age, pushIn, G.projection);
     drawMini(people);
   }
 
@@ -1430,8 +1445,8 @@
       }
     }
   }
-  function drawBalls(cx, cy, now, t) {
-    for (const b of G.balls) {
+  function drawBalls(cx, cy, now, t, balls = G.balls) {
+    for (const b of balls) {
       const mv = ballTravel(b, now);
       const x = b.x + b.dx * mv - cx, y = b.y + b.dy * mv - cy;
       const img = Art.ball(b.type), n = b.type === 'ult' ? 15 : b.type === 'basic' ? 8 : 11;
@@ -1509,11 +1524,11 @@
     }
     vctx.globalAlpha = 1;
   }
-  function drawAim(cx, cy) {
+  function drawAim(cx, cy, now) {
     const a = currentAim(); if (!a) return;
     const touch = !!G.aimTouch;
     const c = G.world.combat || {}, ult = touch ? G.aimTouch.ult : G.ultMode;
-    const strength = throwStrength(a), color = '#14141a';
+    const strength = G.charge ? Math.min(throwStrength(a), chargeRatio(G.charge, now)) : throwStrength(a), color = '#14141a';
     const max = (c.range || 220) * (1 + ((G.getState().me?.power || 1) - 1) / 2);
     const range = ult ? Math.min(c.ultRange || 200, a.dist || c.ultRange || 200) : WinterMotion.throwProfile(strength, Math.min(max, c.minRange || 48), max, 1).range;
     // 터치 위치는 방향과 힘만 정한다. 점선은 캐릭터의 투척 위치에서 시작한다.
@@ -1579,6 +1594,22 @@
     }
     Sfx.play('finalKill');
   }
+  /** 만화 아이리스: 캔버스의 바깥만 칠해 원 안의 실제 픽셀은 그대로 둔다. */
+  function drawFinishIris(finish, age, push, p) {
+    const opacity = Math.min(1, age / 110) * (1 - Math.max(0, Math.min(1, (age - finishHitMs + 80) / 240)));
+    if (!opacity) return;
+    const x = p.ox + (finish.x - p.cx) * p.z, y = p.oy + (finish.y - 10 - p.cy) * p.z;
+    const radius = (34 + 9 * (1 - Math.min(1, age / 150)) + 9 * push) * p.z;
+    ctx.save();
+    ctx.fillStyle = finish.color || '#5e77a5';
+    ctx.globalAlpha = opacity * .77;
+    ctx.beginPath(); ctx.rect(0, 0, cv.width, cv.height);
+    ctx.moveTo(x + radius, y); ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill('evenodd');
+    ctx.globalAlpha = opacity * .78; ctx.strokeStyle = '#fbf7e8'; ctx.lineWidth = 2 * G.dpr;
+    ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
   // Confirmed hits are restaged locally; the match itself has already resolved the damage.
   function drawFinisher(f, age, cx, cy, outfits) {
     const x = Math.round(f.x - cx), y = Math.round(f.y - cy);
@@ -1592,14 +1623,12 @@
     vctx.translate(x + side * (fall * 13 + hit * 4), y - hit * 7);
     vctx.rotate(side * fall * 1.42);
     vctx.globalAlpha = 1 - Math.max(0, (fall - .72) / .28);
-    if (f.practice) dummySprite(vctx, 0, 0);
-    else {
-      Art.drawCharacter(vctx, 0, 0, color, f.dir ?? 0, 0, vctx.globalAlpha, outfits[f.v]);
-      if (hit) Art.tintOver(vctx, 0, 0, color, f.dir ?? 0, 0, '#e8f6ff', hit * .8, outfits[f.v]);
-    }
+    Art.drawCharacter(vctx, 0, 0, color, f.dir ?? 0, 0, vctx.globalAlpha, outfits[f.v]);
+    if (hit) Art.tintOver(vctx, 0, 0, color, f.dir ?? 0, 0, '#e8f6ff', hit * .8, outfits[f.v]);
     vctx.restore();
     if (age < finishHitMs && Number.isFinite(f.dx) && Number.isFinite(f.dy) && (f.b === 'ult' || ballRow(f.b))) {
-      const remaining = 52 * (1 - age / finishHitMs) ** 1.25, n = f.b === 'ult' ? 14 : 9;
+      const travel = .06 * Math.min(1, age / finishHoldMs) + .94 * Math.max(0, (age - finishHoldMs) / (finishHitMs - finishHoldMs));
+      const remaining = 45 * (1 - travel), n = f.b === 'ult' ? 14 : 9;
       const bx = x - f.dx * remaining, by = y - 9 - f.dy * remaining;
       vctx.save(); vctx.fillStyle = '#d8eeff';
       for (let i = 1; i <= 4; i++) { vctx.globalAlpha = .55 - i * .1; vctx.fillRect(Math.round(bx - f.dx * i * 4), Math.round(by - f.dy * i * 4), 3, 2); }
@@ -1753,7 +1782,7 @@
       vctx.fillText(`${(Math.ceil(remaining / 100) / 10).toFixed(1)}`, x, y); vctx.restore(); return;
     }
     if (!G.charge || G.charge.queued) return;
-    const f = Math.min(1, (now - G.charge.t0) / Math.max(1, chargeSec() * 1000)), full = f >= 1;
+    const f = chargeRatio(G.charge, now), full = f >= 1;
     if (full && !G.charge.dinged) { G.charge.dinged = true; if (window.Sfx) Sfx.play('charged'); }
     const jx = full && !reduceMotion.matches ? Math.round(Math.sin(now / 21)) : 0, jy = full && !reduceMotion.matches ? Math.round(Math.cos(now / 29)) : 0;
     const x = Math.round(meD.x - cx + 13) + jx, y = Math.round(meD.y - cy - 22) + jy;

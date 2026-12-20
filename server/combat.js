@@ -95,6 +95,9 @@ function dirOf(p) {
 function face(s, d) { s.dir = Math.abs(d.dx) > Math.abs(d.dy) ? (d.dx < 0 ? 2 : 3) : (d.dy < 0 ? 1 : 0); }
 
 const Motion = require('../public/js/motion');
+function throwCooldown(room, row) {
+  return Math.max(.1, (Number(row.cooldown) || .5) * (Number(room.cfg.combat.throwCooldownPct) || 100) / 100);
+}
 function throwBall(room, uid, p) {
   const e = canAct(room, uid); if (e) return { ok: false, error: e };
   const g = room.game, s = g.pos.get(uid), t = now();
@@ -108,7 +111,8 @@ function throwBall(room, uid, p) {
     if (n <= 0) return { ok: false, empty: row.id };
     inv.ammo[row.id] = n - 1;
   }
-  s.cdUntil = t + Math.max(0.1, Number(row.cooldown) || 0.5) * 1000;
+  const cooldown = throwCooldown(room, row);
+  s.cdUntil = t + cooldown * 1000;
   s.dig = null; face(s, d);
   const power = throwPower(room, uid, inv), c = room.cfg.combat, reach = 1 + Eco.bonus(room.cfg, inv, 'throw') / 200;
   const maxR = (Number(c.throwRangePx) || 220) * reach, minR = Math.min(maxR, Number(c.throwMinRangePx) || 48);
@@ -122,7 +126,7 @@ function throwBall(room, uid, p) {
   });
   Eco.addStat(room, uid, 'throws');
   fx(room, { k: 'launch', x: Math.round(s.x), y: Math.round(s.y - 9), by: uid, b: row.id, ...d });
-  return { ok: true, ammo: inv.ammo ? inv.ammo[row.id] : null, cd: Number(row.cooldown) };
+  return { ok: true, ammo: inv.ammo ? inv.ammo[row.id] : null, cd: cooldown };
 }
 
 function ultimate(room, uid, p) {
@@ -316,7 +320,7 @@ function kill(room, vid, byUid, type, direction) {
   }
   const impact = { k: 'kill', v: vid, by: byUid, b: type, side, melt: +melt.toFixed(1), x: Math.round(v.x), y: Math.round(v.y), gold };
   fx(room, impact);
-  checkElim(room, kside && kside !== side && melt > 0 ? { ...impact, dir: v.dir, dx: direction?.dx, dy: direction?.dy } : null);
+  checkElim(room, kside && kside !== side && melt > 0 ? { ...impact, attackSide: kside, dir: v.dir, dx: direction?.dx, dy: direction?.dy } : null);
 }
 
 function revive(room, uid, s) {
@@ -343,13 +347,14 @@ function checkElim(room, finish = null) {
     const total = Number(room.cfg.reward.eliminateRewardTotal) || 0;
     if (by && by !== b.id && !g.elim[by] && total > 0) { const us = sideUids(room, by); Eco.payShare(room, us, total, 'reward'); us.forEach(u => H.sendMe && H.sendMe(u)); }
     fx(room, { k: 'elim', side: b.id, name: b.name, color: b.color, by: by || null, reward: by ? total : 0 });
+    if (!room.tutorial && finish?.side === b.id) {
+      g.finalKill = true;
+      const color = g.world.bases.find(base => base.id === finish.attackSide)?.color;
+      fx(room, { ...finish, k: 'finalkill', color });
+    }
   }
   const alive = g.world.bases.filter(b => !g.elim[b.id]);
   if (room.tutorial) return;
-  const duel = g.tiebreak?.sides.map(id => g.elim[id] ? -1 : g.snowmen[id]);
-  if (finish && !g.finalKill && !g.lootWindow && !g.ending && ((g.initialSides >= 2 && alive.length === 1) || (duel && Math.max(...duel) - Math.min(...duel) >= .05))) {
-    g.finalKill = true; fx(room, { ...finish, k: 'finalkill' });
-  }
   if (g.initialSides >= 2 && alive.length <= 1 && !g.ending && !g.lootWindow) {
     const left = Object.entries(g.lootable).some(([id, l]) => g.elim[id] && !l.looted) || [...g.pos.values()].some(s => s.cargo);
     const win = Number(room.cfg.vault.lootWindowSec) || 0;
@@ -566,9 +571,7 @@ function hitDummy(room, shot, dummy) {
     g.dummies.delete(dummy.id);
     if (dummy.tutorial) g.tutorialBotDown = true;
     else {
-      const event = { x: dummy.x, y: dummy.y, v: victim, by: shot.owner, b: shot.type, dx: shot.dx, dy: shot.dy, practice: true };
-      fx(room, { ...event, k: 'death' });
-      if (![...g.dummies.values()].some(d => !d.tutorial)) fx(room, { ...event, k: 'finalkill' });
+      fx(room, { k: 'death', x: dummy.x, y: dummy.y, v: victim, by: shot.owner, b: shot.type });
     }
   } else knock(room, dummy, shot, shot.ult ? 1.5 : 1);
 }
@@ -968,5 +971,5 @@ function finalStandings(room) {
   return { sides, players, rounds: g.round, mvp: mvp ? mvp.uid : null, roundMvps: g.mvps || [] };
 }
 
-module.exports = { maxHp, start, stop, tick, throwBall, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill, advanceKnock,
+module.exports = { maxHp, start, stop, tick, throwBall, throwCooldown, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill, advanceKnock,
   lootStart, lootCancel, tiedTop, finalStandings, playerRows, spawnBoss, practiceDummy, returnCargo, syncKeepers, keeperView, hireKeeper };

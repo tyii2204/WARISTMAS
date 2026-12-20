@@ -77,7 +77,7 @@ function worldPayload(room) {
     audio: { sfx: Number(room.cfg.audio && room.cfg.audio.sfxEnabled) !== 0, bgm: Number(room.cfg.audio && room.cfg.audio.bgmEnabled) !== 0, volume: Number(room.cfg.audio && room.cfg.audio.defaultVolume) || 60 },
     // 이 방에서 쓰는 아이템 표 (상점·가방 화면용, 방이 만들어질 때의 어드민 수치)
     tables: { grades: room.cfg.tables.grades, items: room.cfg.tables.items, junk: room.cfg.tables.junk, shovels: room.cfg.tables.shovels, upgrades: room.cfg.tables.upgrades, enchants: room.cfg.tables.enchants, traps: Eco.trapRows(room.cfg) },
-    snowballs: (room.cfg.tables.snowballs || []).map(r => ({ ...r, ammo: r.id === 'basic' ? 10 : 6, speed: Math.round((Number(r.speed) || 260) * ballSpeedPct(room)) })), snowmanMax: Math.max(1, Number(room.cfg.snowman.hp) || 100),
+    snowballs: (room.cfg.tables.snowballs || []).map(r => ({ ...r, ammo: r.id === 'basic' ? 10 : 6, cooldown: Combat.throwCooldown(room, r), speed: Math.round((Number(r.speed) || 260) * ballSpeedPct(room)) })), snowmanMax: Math.max(1, Number(room.cfg.snowman.hp) || 100),
     combat: { range: room.cfg.combat.throwRangePx, minRange: room.cfg.combat.throwMinRangePx, chargeSec: room.cfg.combat.chargeSec, ultRange: room.cfg.combat.ultRangePx, ultHit: room.cfg.combat.ultHitRadiusPx, hp: Math.max(1, Number(room.cfg.player.hp) || 100) },
     impact: room.cfg.impact,
     stamina: { max: staMax(room), runMult: room.cfg.stamina.runMult, runCost: room.cfg.stamina.runCost, tackleCost: room.cfg.stamina.tackleCost, tackleCooldownSec: room.cfg.gather.tackleCooldownSec, slideSec: room.cfg.gather.tackleSlideSec, slideDist: room.cfg.gather.tackleDistPx }, trapMax: room.cfg.gather.trapMaxPerPlayer, bag: room.cfg.bag,
