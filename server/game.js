@@ -257,7 +257,8 @@ function finishDig(room, uid) {
   broadcastPiles(room);
   const sk = socketOf(room, uid);
   const row = (drop.kind === 'item' ? room.cfg.tables.items : room.cfg.tables.junk).find(r => r.id === drop.id);
-  if (sk) sk.emit('game:dug', { pileId: pile.id, drop: { ...drop, name: row?.name || drop.name }, count: got.length });
+  if (sk) sk.emit('game:dug', { pileId: pile.id, drop: { ...drop, name: row?.name || drop.name,
+    price: row ? Eco.unitPrice(room.cfg, drop) : null, coupon: row?.effect === 'coupon' }, count: got.length });
   sendMe(room, uid);
 }
 

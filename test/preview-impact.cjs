@@ -157,15 +157,21 @@ const shots = '/tmp/opencode/';
     src.cdUntil = Math.min(src.cdUntil, Date.now());
     await a.waitForFunction(() => WGame.G.bm?.cd === 0 && performance.now() >= WGame.G.cdUntil);
     g.snowmen['p' + guest.user.id] = 1; dst.hp = 2;
+    const reducedShot = b.locator('#final-kill-banner').waitFor().then(async () => {
+      assert.ok(await b.evaluate(() => WGame.G.projection.z === WGame.G.zoom * WGame.G.dpr));
+      await b.screenshot({ path: shots + 'waristmas13-finisher-mobile.png' });
+    });
     await aim(85, 'left');
-    await Promise.all([a.locator('#final-kill-banner').waitFor(), b.locator('#final-kill-banner').waitFor()]);
+    await a.waitForFunction(() => WGame.G.finisher && !WGame.G.finisher.practice && !WGame.G.finisher.hitShown && WGame.G.projection.z > WGame.G.zoom * WGame.G.dpr * 1.22 && document.querySelector('#final-kill-banner').classList.contains('hidden'));
+    assert.equal(g.finalKill, true, 'the deciding hit is already recorded while the approach plays');
+    await a.locator('#final-kill-banner').waitFor();
+    assert.equal(await a.evaluate(() => WGame.G.finisher.hitShown), true);
     assert.equal(await a.locator('#result-panel').isVisible(), false);
     assert.equal(await a.locator('#elim-banner').isVisible(), false);
-    assert.equal(await b.evaluate(() => WGame.G.projection.z), await b.evaluate(() => WGame.G.zoom * WGame.G.dpr));
     await Promise.all([
-      a.waitForFunction(() => WGame.G.projection.z > WGame.G.zoom * WGame.G.dpr * 1.12 && WGame.G.parts.some(p => p.coin))
+      a.waitForFunction(() => WGame.G.finisher.fallShown && WGame.G.projection.z > WGame.G.zoom * WGame.G.dpr * 1.5 && WGame.G.parts.some(p => p.coin))
         .then(() => a.screenshot({ path: shots + 'waristmas13-finisher.png' })),
-      b.screenshot({ path: shots + 'waristmas13-finisher-mobile.png' })
+      reducedShot
     ]);
     await Promise.all([a.locator('#result-panel').waitFor(), b.locator('#result-panel').waitFor()]);
     assert.ok(await a.evaluate(() => ['coinBurst', 'deathBurst', 'finalKill'].every(s => qaSounds.includes(s))));

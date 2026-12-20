@@ -209,6 +209,7 @@ button, input, select { font-family: inherit; font-size: inherit; color: inherit
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); padding: 11px 18px; border-radius: 12px; background: var(--glass-strong); border: 1px solid var(--glass-border); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); opacity: 0; pointer-events: none; transition: all .25s ease; z-index: 50; max-width: 90vw; text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { border-color: rgba(229,72,63,.6); }
+.toast-price { display:block; margin-top:3px; font-size:12px; line-height:1.45; color:#ffe6af; word-break:keep-all; }
 .conn-banner { position: fixed; top: 0; left: 0; right: 0; padding: 8px; text-align: center; background: rgba(229,72,63,.85); z-index: 60; font-size: 13px; }
 
 /* ---------- 아이패드 세로 / 좁은 화면 ---------- */
@@ -657,7 +658,9 @@ body:is([data-phase=gather], [data-phase=battle]) #screen-game .me-sta { bottom:
 
 #screen-game > #final-kill-banner { position:absolute; z-index:41; top:25%; left:50%; translate:-50% 0; pointer-events:none; white-space:nowrap; color:#fff3be; text-shadow:2px 3px #34222b; }
 #final-kill-banner span { display:block; padding:.22em .7em .26em; background:#141c32e8; border-block:2px solid #e9bd61; box-shadow:0 0 24px #ffdb7250; font-size:clamp(19px,5vw,38px); text-align:center; }
-#screen-game:has(#final-kill-banner:not(.hidden)) :is(#elim-banner, #big-banner) { visibility:hidden; }
+#screen-game:has(#final-kill-banner:not(.hidden)) :is(#elim-banner, #big-banner),
+#screen-game.finisher-active :is(#dead-overlay, #battle-tint, #elim-banner, #big-banner) { visibility:hidden; }
+#screen-game.finisher-active > #final-kill-banner { top:13%; }
 @media (prefers-reduced-motion: no-preference) { #final-kill-banner:not(.hidden) span { animation:final-kill-in .22s ease-out both; } }
 @keyframes final-kill-in { from { opacity:0; transform:scale(.82); } to { opacity:1; transform:scale(1); } }
 

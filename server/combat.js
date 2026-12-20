@@ -194,7 +194,7 @@ function damage(room, vid, amount, byUid, type, direction = null, gradual = fals
     v.dotDamage.amount += real;
     if (!v.hp) flushDamage(room, v);
   } else fx(room, { k: direction ? 'hit' : 'damage', ...impact, d: damageText(real) });
-  if (v.hp <= 0) kill(room, vid, byUid, type);
+  if (v.hp <= 0) kill(room, vid, byUid, type, direction);
   else if (direction) knock(room, v, direction, type === 'ult' ? 1.5 : 1);
   return true;
 }
@@ -290,7 +290,7 @@ function land(room, b, x, y, victim, wallX, wallY) {
   if (!victim) fx(room, { k: 'splat', x: Math.round(x), y: Math.round(y), b: b.type });
 }
 
-function kill(room, vid, byUid, type) {
+function kill(room, vid, byUid, type, direction) {
   const g = room.game, v = g.pos.get(vid), t = now();
   flushDamage(room, v);
   v.dead = true; v.hp = 0; v.burn = v.knock = v.dotDamage = null; v.dig = null; v.ix = 0; v.iy = 0; v.deaths++;
@@ -316,7 +316,7 @@ function kill(room, vid, byUid, type) {
   }
   const impact = { k: 'kill', v: vid, by: byUid, b: type, side, melt: +melt.toFixed(1), x: Math.round(v.x), y: Math.round(v.y), gold };
   fx(room, impact);
-  checkElim(room, kside && kside !== side && melt > 0 ? impact : null);
+  checkElim(room, kside && kside !== side && melt > 0 ? { ...impact, dir: v.dir, dx: direction?.dx, dy: direction?.dy } : null);
 }
 
 function revive(room, uid, s) {
@@ -560,12 +560,13 @@ function hitDummy(room, shot, dummy) {
   const g = room.game, dmg = (shot.ult ? room.cfg.combat.ultDamage : (ballRow(room, shot.type)?.damage || 0) * distFactor(room, shot, dummy)) * shot.power;
   const real = Math.min(dummy.hp, dmg);
   dummy.hp = Math.max(0, dummy.hp - dmg);
-  fx(room, { k: 'hit', x: dummy.x, y: dummy.y - 10, by: shot.owner, b: shot.type, d: damageText(real) });
+  const victim = `dummy-${dummy.id}`;
+  fx(room, { k: 'hit', x: dummy.x, y: dummy.y - 10, by: shot.owner, b: shot.type, d: damageText(real), v: victim });
   if (!dummy.hp) {
     g.dummies.delete(dummy.id);
     if (dummy.tutorial) g.tutorialBotDown = true;
     else {
-      const event = { x: dummy.x, y: dummy.y, by: shot.owner, b: shot.type, practice: true };
+      const event = { x: dummy.x, y: dummy.y, v: victim, by: shot.owner, b: shot.type, dx: shot.dx, dy: shot.dy, practice: true };
       fx(room, { ...event, k: 'death' });
       if (![...g.dummies.values()].some(d => !d.tutorial)) fx(room, { ...event, k: 'finalkill' });
     }

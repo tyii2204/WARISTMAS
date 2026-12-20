@@ -108,6 +108,8 @@
   // ---------------------------------------------------------- 전투: 스냅샷 받기
   const FL = { dead: 1, stun: 2, slow: 4, burn: 8, invuln: 16, loot: 32, down: 64, stuck: 128, run: 256, slide: 512, waterIce: 1024, freeze: 2048, knock: 4096 };
   const finalBanner = document.getElementById('final-kill-banner');
+  const gameScreen = document.getElementById('screen-game');
+  const finishHitMs = 385, finishFallMs = 860, finishTotalMs = 1540;
   const finisherMs = () => G.finisher?.practice ? 0 : Math.max(0, (G.finisher?.until || 0) - performance.now());
   function onBattleSnap(s, meId) {
     const rt = performance.now();
@@ -125,7 +127,16 @@
     }
     const near = (f) => f.x == null || (G.me ? Math.hypot(f.x - G.me.x, f.y - G.me.y) < 270 : f.x >= G.cam.x - 48 && f.x <= G.cam.x + view.width + 48 && f.y >= G.cam.y - 48 && f.y <= G.cam.y + view.height + 48);
     const decisive = (s.fx || []).find(f => f.k === 'finalkill');
+    if (decisive) {
+      const reduced = reduceMotion.matches;
+      G.finisher = { ...decisive, at: rt, until: rt + (reduced ? 750 : finishTotalMs), reduced, deferred: [] };
+      document.getElementById('streak-banner')?.classList.remove('show');
+      if (reduced) Sfx.play('finalKill');
+    }
     (s.fx || []).forEach(f => {
+      if (decisive && !G.finisher.reduced && f.v === decisive.v && f.by === decisive.by && f.b === decisive.b && ['hit', 'damage', 'kill', 'death'].includes(f.k)) {
+        G.finisher.deferred.push(f); return;
+      }
       f.t0 = rt;
       const isNear = near(f);
       feel(f, meId, isNear, rt, decisive?.v === f.v && decisive?.by === f.by && !!decisive);
@@ -608,16 +619,26 @@
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (!active() || !view.width || !view.height || !cv.width) { if (alarmBanner.textContent) alarmBanner.textContent = ''; finalBanner.classList.add('hidden'); G.finisher = null; G.projection = null; Sfx.setSiren(false); return; }
+    if (!active() || !view.width || !view.height || !cv.width) { if (alarmBanner.textContent) alarmBanner.textContent = ''; finalBanner.classList.add('hidden'); gameScreen.classList.remove('finisher-active'); G.finisher = null; G.projection = null; Sfx.setSiren(false); return; }
     const st = G.getState(), meId = st.user && st.user.id, isSpec = st.role === 'spectator';
     const phase = st.room && st.room.game && st.room.game.phase;
     const sequence = G.finisher?.until > now ? G.finisher : null;
-    finalBanner.classList.toggle('hidden', !sequence);
-    const cinema = !reduceMotion.matches ? sequence : null;
+    const cinema = sequence && !sequence.reduced && !reduceMotion.matches ? sequence : null;
     const age = cinema ? Math.max(0, now - cinema.at) : 0;
-    const blend = cinema ? Math.min(1, age / 180, (cinema.until - now) / 250) : 0;
+    finalBanner.classList.toggle('hidden', !sequence || !!cinema && age < finishHitMs);
+    gameScreen.classList.toggle('finisher-active', !!cinema);
+    if (G.finisher && !G.finisher.reduced && !G.finisher.hitShown && (!cinema || age >= finishHitMs)) showFinisherHit(G.finisher, meId, now, !!cinema);
+    if (G.finisher?.hitShown && !G.finisher.fallShown && (!cinema || age >= finishHitMs + 225)) {
+      G.finisher.fallShown = true;
+      for (const f of G.finisher.deferred) if (f.k === 'death' || f.k === 'kill') {
+        feel(f, meId, true, now, true);
+        if (f.k === 'kill') G.hooks.onFeed?.(f);
+      }
+    }
+    const pushIn = age < finishHitMs ? 1 - (1 - age / finishHitMs) ** 3 : 1;
+    const blend = cinema ? Math.min(pushIn, (cinema.until - now) / 290) : 0;
     const ultSlow = !reduceMotion.matches && now - (G.ultGrade ?? -Infinity) < 280;
-    const fxDt = dt * (cinema && age < 490 ? (age < 65 ? .1 : .32) : ultSlow ? .62 : 1);
+    const fxDt = dt * (cinema ? (age < finishHitMs ? .055 : age < finishFallMs ? .2 : .65) : ultSlow ? .62 : 1);
     G.actorTime = cinema || ultSlow ? (G.actorTime ?? now) + fxDt * 1000 : now;
     if (phase === 'battle') startReadyCharge(now);
     const demoAlarm = G.testAlarm?.until > now ? G.testAlarm : null;
@@ -662,8 +683,8 @@
     (st.room ? st.room.players : []).forEach(p => { nameOf[p.userId] = p.username; outfits[p.userId] = p.outfit; titles[p.userId] = p.title; });
     people.forEach(p => { if (p.id === meId && G.me) Object.assign(p, { x: G.me.x, y: G.me.y, dir: G.me.dir, moving: G.me.moving && !(p.fl & (FL.dead | FL.stun)), me: true, dig: !!G.dig }); p.color = G.colors[p.id] || '#ccc'; p.name = nameOf[p.id] || '?'; });
     if (!isSpec && G.me && !people.some(p => p.me)) people.push({ id: meId, x: G.me.x, y: G.me.y, dir: G.me.dir, moving: G.me.moving, me: true, color: G.colors[meId] || '#ccc', name: nameOf[meId] });
-    if (cinema && age < 630) for (const p of people) {
-      const prior = G.finishVisual.get(p.id) || p, speed = Math.min(1, fxDt * (age < 490 ? 17 : 26));
+    if (cinema && age < 1100) for (const p of people) {
+      const prior = G.finishVisual.get(p.id) || p, speed = Math.min(1, fxDt * 16);
       p.x = prior.x + (p.x - prior.x) * speed; p.y = prior.y + (p.y - prior.y) * speed;
     }
     G.finishVisual = new Map(people.map(p => [p.id, { x: p.x, y: p.y }]));
@@ -683,7 +704,7 @@
       const k = Math.max(0, Math.min(1, (G.recoil.until - now) / G.recoil.dur)) ** 2;
       shx += G.recoil.x * k; shy += G.recoil.y * k;
     }
-    const focus = (base, position, span, max) => base + (Math.max(0, Math.min(max - span, position - span / 2)) - base) * blend * .78;
+    const focus = (base, position, span, max) => base + (Math.max(0, Math.min(max - span, position - span / 2)) - base) * blend;
     const cx = Math.round((cinema ? focus(G.cam.x, cinema.x, VW, w.w * T) : G.cam.x) + shx);
     const cy = Math.round((cinema ? focus(G.cam.y, cinema.y - 10, VH, w.h * T) : G.cam.y) + shy);
 
@@ -710,7 +731,7 @@
       draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o, sp: Art.objectSprite(o, t) });
     }
     const ppl = people.filter(p => p.x > cx - 20 && p.x < cx + VW + 20 && p.y > cy - 10 && p.y < cy + VH + 40);
-    ppl.forEach(p => draw.push({ y: p.y, p }));
+    ppl.forEach(p => { if (p.id !== cinema?.v) draw.push({ y: p.y, p }); });
     draw.sort((a, b) => a.y - b.y);
     const night = G.forceNight != null ? !!G.forceNight : !!(st.room && st.room.game && st.room.game.night);
     G.night = night;
@@ -822,7 +843,7 @@
         const a = G.anim[p.id] || (G.anim[p.id] = { f: 0, acc: 0 });
         const up = Art.levelLook(p.lv || 1);
         if (up.glow > 0 && !p.bush) Art.aura(vctx, p.x - cx, p.y - cy - 1, up.color, up.glow, t);
-        if (p.moving) { a.acc += dt * ((p.fl & FL.run) ? 1.6 : 1); if (a.acc > 0.14) { a.acc = 0; a.f = (a.f + 1) % 4; } } else a.f = 0;
+        if (p.moving) { a.acc += fxDt * ((p.fl & FL.run) ? 1.6 : 1); if (a.acc > 0.14) { a.acc = 0; a.f = (a.f + 1) % 4; } } else a.f = 0;
         let alpha = p.bush ? 0.5 : 1;
         if ((p.fl & FL.invuln) && Math.floor(t * 10) % 2) alpha *= 0.4;
         const hurtK = G.hurt[p.id] ? (now - G.hurt[p.id]) / 350 : 1;
@@ -881,6 +902,7 @@
       else if (b.aim) keyHint(bx, by - 58, '!');
     }
     drawBalls(cx, cy, now, t);
+    if (cinema) drawFinisher(cinema, age, cx, cy, outfits);
     drawFx(cx, cy, now);
     drawDigFx(cx, cy, now);
     drawParts(cx, cy, fxDt, people);
@@ -923,7 +945,7 @@
     const nearVault = phase === 'battle' && !isSpec && nearestLoot();
     if (nearVault) tags.push({ x: nearVault.x - cx, y: nearVault.y - cy - 31, name: `털 수 있는 금액 ${(nearVault.amount || 0).toLocaleString()}G`, color: '#ffce5c', ink: '#ffdf8f' });
     ppl.forEach(p => {
-      if (p.fl & FL.dead) return;
+      if ((p.fl & FL.dead) || p.id === cinema?.v) return;
       const x = Math.round(p.x - cx), y = Math.round(p.y - cy - 30);
       const shake = now - (G.hurt[p.id] || -1000) < 250 && !reduceMotion.matches ? Math.sin(now * .12) * 3 : 0;
       if (['battle', 'gather'].includes(phase)) { playerHp(x + shake, y + 3, p.hp / 100, p.color); tags.push({ x: x + 14, y: y + 4, name: String(Math.max(0, p.hpValue ?? 100)), small: true }); }
@@ -951,7 +973,7 @@
     if (G.flakes.length > need) G.flakes.length = need;
     vctx.fillStyle = '#ffffff';
     G.flakes.forEach(f => {
-      f.y += f.v * dt; f.x += (Math.sin(t + f.ph) * 6 - 3) * dt;
+      f.y += f.v * fxDt; f.x += (Math.sin(t + f.ph) * 6 - 3) * fxDt;
       if (f.y > VH) Object.assign(f, newFlake(false)); if (f.x < 0) f.x += VW; if (f.x > VW) f.x -= VW;
       if (w.bases.some(b => WorldGen.inHQ(b, Math.floor((f.x + cx) / T), Math.floor((f.y + cy) / T)))) return;
       vctx.globalAlpha = (f.s === 2 ? 0.95 : 0.75) * (night ? 0.55 : 1); vctx.fillRect(Math.round(f.x), Math.round(f.y), f.s, f.s);
@@ -964,7 +986,7 @@
     // 확대해서 실제 화면에
     ctx.imageSmoothingEnabled = false;
     screenImpact(cx, cy, now, VW, VH);
-    const scale = 1 + .28 * blend, Z = G.zoom * G.dpr * scale;
+    const scale = 1 + .56 * blend, Z = G.zoom * G.dpr * scale;
     const ox = (1 - scale) * cv.width / 2, oy = (1 - scale) * cv.height / 2;
     G.projection = { cx, cy, z: Z, ox, oy };
     ctx.save(); ctx.translate(ox, oy);
@@ -1541,6 +1563,49 @@
     Sfx.play('deathBurst');
     if (f.gold > 0) Sfx.play('coinBurst');
   }
+  function showFinisherHit(finish, meId, now, cinematic) {
+    finish.hitShown = true;
+    for (const f of finish.deferred) if (f.k === 'hit' || f.k === 'damage') {
+      feel(f, meId, true, now, true);
+      if (f.k === 'hit') {
+        if (specialBall(f.b)) Sfx.play('specialHit', { ball: f.b });
+        else if (f.v === meId && f.b === 'ult') Sfx.play('ultHit');
+        else Sfx.play('crunch');
+      }
+    }
+    if (cinematic) {
+      wave({ x: finish.x, y: finish.y - 9 }, now, 172, 640, 10);
+      kick(5, 220);
+    }
+    Sfx.play('finalKill');
+  }
+  // Confirmed hits are restaged locally; the match itself has already resolved the damage.
+  function drawFinisher(f, age, cx, cy, outfits) {
+    const x = Math.round(f.x - cx), y = Math.round(f.y - cy);
+    const fall = Math.max(0, Math.min(1, (age - finishHitMs - 80) / (finishFallMs - finishHitMs - 80)));
+    if (fall >= 1) { vctx.drawImage(Art.grave(), x - 8, y - 11, 16, 12); return; }
+    const side = f.dx ? Math.sign(f.dx) : f.dir === 2 ? -1 : 1;
+    const hit = Math.max(0, 1 - Math.abs(age - finishHitMs - 55) / 55);
+    const color = G.colors[f.v] || '#b9d9f1';
+    Art.shadowBlob(vctx, x + side * fall * 13, y, 9, 3);
+    vctx.save();
+    vctx.translate(x + side * (fall * 13 + hit * 4), y - hit * 7);
+    vctx.rotate(side * fall * 1.42);
+    vctx.globalAlpha = 1 - Math.max(0, (fall - .72) / .28);
+    if (f.practice) dummySprite(vctx, 0, 0);
+    else {
+      Art.drawCharacter(vctx, 0, 0, color, f.dir ?? 0, 0, vctx.globalAlpha, outfits[f.v]);
+      if (hit) Art.tintOver(vctx, 0, 0, color, f.dir ?? 0, 0, '#e8f6ff', hit * .8, outfits[f.v]);
+    }
+    vctx.restore();
+    if (age < finishHitMs && Number.isFinite(f.dx) && Number.isFinite(f.dy) && (f.b === 'ult' || ballRow(f.b))) {
+      const remaining = 52 * (1 - age / finishHitMs) ** 1.25, n = f.b === 'ult' ? 14 : 9;
+      const bx = x - f.dx * remaining, by = y - 9 - f.dy * remaining;
+      vctx.save(); vctx.fillStyle = '#d8eeff';
+      for (let i = 1; i <= 4; i++) { vctx.globalAlpha = .55 - i * .1; vctx.fillRect(Math.round(bx - f.dx * i * 4), Math.round(by - f.dy * i * 4), 3, 2); }
+      vctx.globalAlpha = 1; vctx.drawImage(Art.ball(f.b), Math.round(bx - n / 2), Math.round(by - n / 2), n, n); vctx.restore();
+    }
+  }
   function feel(f, meId, isNear, rt, decided) {
     const col = Art.FX_COL[f.b] || '#ffffff';
     const reduced = reduceMotion.matches, mine = meId != null && f.by === meId, victim = meId != null && f.v === meId;
@@ -1605,11 +1670,6 @@
       if (f.x != null && (isNear || mine || victim || decided)) { kick(mine || victim ? 8 : 4.5, 330); deathBurst(f, rt, '#9ed5ff'); }
     } else if (f.k === 'stagger' && isNear) {
       burst(f.x, f.y, reduced ? 4 : 19, '#ffe29a', .95, 1.25); Sfx.play('stagger');
-    } else if (f.k === 'finalkill') {
-      G.finisher = { x: f.x, y: f.y, at: rt, until: rt + (reduced ? 750 : 1100), practice: f.practice };
-      document.getElementById('streak-banner')?.classList.remove('show');
-      wave({ x: f.x, y: f.y - 9 }, rt + 45, 157, 650, 9);
-      kick(10, 420); Sfx.play('finalKill');
     }
     if (G.marks.length > 70) G.marks.splice(0, G.marks.length - 70);
     if (G.dmgPops.length > 30) G.dmgPops.splice(0, G.dmgPops.length - 30);

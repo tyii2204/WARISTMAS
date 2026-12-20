@@ -32,8 +32,13 @@
     if (screen !== 'game') { for (const el of $$('#screen-game dialog[open]')) el.close(); WGame.G.testAlarm = null; Sfx.setMode(screen === 'main' ? 'off' : 'lobby'); $('#result-panel').classList.add('hidden'); }
   }
   let toastTimer;
-  function toast(msg, err, color = '') {
+  function toast(msg, err, color = '', detail = '') {
     const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
+    if (detail) {
+      const label = document.createElement('span'); label.textContent = msg;
+      const price = document.createElement('small'); price.className = 'toast-price'; price.textContent = detail;
+      t.replaceChildren(label, document.createTextNode(' '), price);
+    }
     t.style.color = color;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = 'toast', 2600);
   }
@@ -1518,7 +1523,8 @@
       const g = d.kind === 'item' ? gradeRow(d.grade) : null;
       if (d.grade === 'angel') Sfx.play('angel');
       if (!count) return;
-      toast(`${g?.name ? `${g.name} ` : ''}${entryName(d)} ×${count}`, false, d.grade === 'angel' ? '' : g?.color);
+      const price = d.coupon ? '팔 수 없음' : d.price == null ? '' : `판매가 ${(d.price * count).toLocaleString('ko-KR')}G`;
+      toast(`${g?.name ? `${g.name} ` : ''}${entryName(d)} ×${count}`, false, d.grade === 'angel' ? '' : g?.color, price);
       if (d.grade === 'angel') $('#toast').classList.add('angel-reward');
     },
     onMsg: (m, err) => toast(m, err),
