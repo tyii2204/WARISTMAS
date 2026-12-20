@@ -12,6 +12,11 @@
   ];
   options.hat.push('별무리 왕관'); options.scarf.push('혜성 목도리'); options.coat.push('별무리 망토');
   options.scarf.push('체크 목도리');
+  options.style.push('설원 토끼', '까만 고양이', '판다', '아기 펭귄', '붉은 순록', '눈밭 늑대', '북극곰', '레서판다');
+  options.hat.push('모자 없음', '눈꽃 베레모', '겨울 헌팅캡', '금빛 왕관');
+  options.coat.push('검정 턱시도', '남색 더블 수트', '크림 정장', '와인색 벨벳 재킷', '하늘색 세일러복');
+  options.scarf.push('별무늬 넥타이', '금빛 나비넥타이', '민트 숄');
+  options.accessory.push('둥근 안경', '별 귀걸이', '작은 카메라', '은빛 손목시계', '하트 가방', '달빛 머리핀', '가죽 서류가방', '눈꽃 배지');
   const levelOf = xp => Math.floor(Math.max(0, Number(xp) || 0) / 100) + 1;
   const accents = ['#e5483f', '#f5c542', '#43b35a', '#3d7ff0', '#9b6be0'];
   function clean(value) {
@@ -21,7 +26,7 @@
     }).concat([['title', Number.isInteger(value?.title) && value.title >= 0 && value.title < titles.length ? value.title : 0], ['version', 2], ['accent', accents.includes(value?.accent) ? value.accent : accents[0]]]));
   }
   const key = v => v ? [v.style, v.hat, v.scarf, v.coat, v.accessory || 0].join('_') : '';
-  const unlock = (cfg, group, i) => cfg?.[`${group}${i}Level`] ?? (group === 'title' ? titles[i]?.[2] || 1 : group === 'style' || group === 'accessory' || group === 'scarf' && i === 11 ? 1 : i === 10 ? 20 : i < 5 ? 1 : (i - 3) * 2);
+  const unlock = (cfg, group, i) => cfg?.[`${group}${i}Level`] ?? (group === 'title' ? titles[i]?.[2] || 1 : group === 'style' || group === 'accessory' || i >= 11 ? 1 : i === 10 ? 20 : i < 5 ? 1 : (i - 3) * 2);
   const titleOf = (cfg, i) => { const [name, color] = titles[i] || titles[0], c = cfg?.[`title${i}Color`] || color; return { name: cfg?.[`title${i}Name`] || name, color: c === 'rainbow' || /^#[0-9a-f]{6}$/i.test(c) ? c : color }; };
   const lockReason = (cfg, group, i, level, admin = false) => group === 'title' && (cfg?.[`title${i}Admin`] ?? (i === 10)) && !admin ? '관리자 전용' : unlock(cfg, group, i) > level ? `Lv. ${unlock(cfg, group, i)} 필요` : '';
   const allowed = (cfg, outfit, level, admin) => Object.keys(options).concat('title').every(k => !lockReason(cfg, k, outfit[k], level, admin));

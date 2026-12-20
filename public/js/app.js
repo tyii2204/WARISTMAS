@@ -192,7 +192,7 @@
     }
     for (const key of keys) {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-glass'; button.dataset.group = key; button.textContent = labels[key];
-      button.addEventListener('click', () => { group = key; renderCards(); }); $('#avatar-tabs').append(button);
+      button.addEventListener('click', () => { group = key; renderCards(); $('#avatar-cards').scrollTop = 0; }); $('#avatar-tabs').append(button);
     }
     ['빨강', '노랑', '초록', '파랑', '보라'].forEach((name, i) => {
       const btn = document.createElement('button'), chip = document.createElement('span');
@@ -605,7 +605,8 @@
     screen.classList.toggle('hud-touch', mode === 'touch'); screen.classList.toggle('hud-coarse', coarse()); screen.classList.toggle('hud-short', innerHeight <= 500);
     for (const [id, [, selector]] of Object.entries(HudLayout.pieces)) {
       const el = $(selector), x = values?.[`${mode}_${id}X`], y = values?.[`${mode}_${id}Y`];
-      HudLayout.place(el, x, y, values?.[`${mode}_${id}Scale`]);
+      const shared = id === 'gatherShop' && !hudPreview && !(x >= 0 || y >= 0);
+      HudLayout.place(el, shared ? values?.[`${mode}_battleShopX`] : x, shared ? values?.[`${mode}_battleShopY`] : y, values?.[`${mode}_${id}Scale`]);
       if (id === 'moveStick' || id === 'aimStick') el.classList.toggle('stick-fixed', mode === 'touch' && (x >= 0 || y >= 0));
       const detached = HudLayout.independent.has(id) && (x >= 0 || y >= 0);
       if (HudLayout.independent.has(id)) {
@@ -619,7 +620,7 @@
       }
     }
     const group = $('#hud-act');
-    const order = ['btn-ult', 'btn-gather-shop', 'btn-act', 'btn-pickup', 'btn-tackle', 'btn-trap'];
+    const order = ['btn-ult', 'btn-act', 'btn-pickup', 'btn-tackle', 'btn-trap'];
     if ([...group.children].some((el, i, list) => i && order.indexOf(list[i - 1].id) > order.indexOf(el.id))) {
       for (const id of order) { const el = document.getElementById(id); if (el.parentElement === group) group.append(el); }
     }
@@ -1973,12 +1974,23 @@
   $('#dummy-update').addEventListener('click', () => manageDummy('dummyHp'));
   $('#dummy-remove').addEventListener('click', () => manageDummy('dummyRemove'));
   const gameMenu = $('#game-menu'), soundPop = $('#sound-pop');
+  const menuSoundView = show => {
+    $('#game-menu-actions').classList.toggle('hidden', show);
+    $('#game-menu-sound').classList.toggle('hidden', !show);
+    if (show) {
+      $('#game-sound-controls').append(soundPop); soundPop.classList.remove('hidden'); paintSound();
+    } else {
+      soundPop.classList.add('hidden'); document.body.append(soundPop);
+    }
+  };
   $('#btn-game-menu').addEventListener('click', () => {
     WGame.G.keys.clear(); WGame.G.shift = false; WGame.G.stopTouch?.();
-    $('#game-sound-controls').append(soundPop); soundPop.classList.remove('hidden'); paintSound(); gameMenu.showModal();
+    menuSoundView(false); gameMenu.showModal();
   });
+  $('#btn-game-sound').addEventListener('click', () => { menuSoundView(true); $('#btn-game-sound-back').focus(); });
+  $('#btn-game-sound-back').addEventListener('click', () => { menuSoundView(false); $('#btn-game-sound').focus(); });
   $('#btn-game-resume').addEventListener('click', () => gameMenu.close());
-  gameMenu.addEventListener('close', () => { soundPop.classList.add('hidden'); document.body.append(soundPop); });
+  gameMenu.addEventListener('close', () => menuSoundView(false));
   $('#btn-game-admin').addEventListener('click', () => {
     if (!state.user?.isAdmin || state.screen !== 'game') return;
     WGame.G.keys.clear(); WGame.G.shift = false; WGame.G.stopTouch?.();

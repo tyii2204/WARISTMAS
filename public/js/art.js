@@ -964,6 +964,22 @@
    * dir: 0 아래, 1 위, 2 왼쪽, 3 오른쪽   frame: 0~3 (0,2 = 서기 / 1,3 = 발 뻗기)
    * hat: 경기에서 배정된 팀 색 (모자·목도리·옷의 포인트).
    */
+  const winterAnimals = [
+    // fur, shadow, muzzle, ear inside, ear shape, tail
+    ['#f0e9f6','#b6a5ca','#fff7fc','#f3a5b9','rabbit','puff'],
+    ['#565166','#342f43','#afa6c0','#f5a69e','cat','long'],
+    ['#f1edf4','#615871','#fff8ef','#898096','round','none'],
+    ['#424d70','#273251','#f4f3fd','#f9c869','none','none'],
+    ['#b87955','#83523d','#ffe0a9','#f1b993','deer','short'],
+    ['#97a3c1','#64718f','#e2e9f4','#c2c7df','cat','brush'],
+    ['#e1edf6','#9aafc9','#fffafd','#b2c3dd','round','puff'],
+    ['#cf794f','#874d41','#fff0c9','#ffd59d','cat','ring']
+  ];
+  const tailoredCoats = [
+    ['#41435e','#c2c7ea','#faf5ed','#b65061'], ['#375578','#a1c0dd','#e8f3fd','#edbd79'],
+    ['#c9a887','#fff2cc','#faf8f3','#657c81'], ['#913f61','#eda4bb','#ffe8e5','#f2c675'],
+    ['#5896b3','#a9e8ed','#f2ffff','#ec8281']
+  ];
   function character(hat = '#e5483f', dir = 0, frame = 0, outfit) {
     if (overrides.char && outfit && Avatar.key(outfit) === '0_0_0_0_0') outfit = null;
     const key = outfit ? `outfit_${hat}_${dir}_${frame}_${Avatar.key(outfit)}` : `char_${hat}_${dir}_${frame}`;
@@ -977,11 +993,19 @@
       const step = frame === 1 ? 1 : frame === 3 ? -1 : 0;
       const hatC = [shade(hat, 1.3), hat, shade(hat, 0.78), shade(hat, 0.58)];
       const sk = P.skin, hr = P.hair;
-      const advanced = ['#903e79', '#448fbd', '#b14f40', '#3aa384', '#655c9a', '#5077bb'][outfit?.coat - 5];
+      const tailoring = tailoredCoats[outfit?.coat - 11], animal = winterAnimals[outfit?.style - 6];
+      const advanced = tailoring?.[0] || ['#903e79', '#448fbd', '#b14f40', '#3aa384', '#655c9a', '#5077bb'][outfit?.coat - 5];
       const ct = advanced ? [.45,.69,.9,1.2,1.56].map(n => shade(advanced,n)) : [P.coat, ['#14282a','#263c37','#35534c','#597164','#829882'], ['#302437','#50394a','#684c5d','#986f73','#bc9292'], ['#21203e','#363759','#494c77','#636a99','#858fba'], ['#5f3c28','#896035','#ae783a','#ce974c','#e6bd78']][outfit?.coat || 0] || P.coat;
       const scarf = ['#df688d','#6ccbe5','#448f7c','#af99eb','#f0af58'][outfit?.scarf - 5] || (outfit ? hatC[2] : '#4a5a8c'), scarfHi = outfit?.scarf >= 5 ? shade(scarf,1.4) : outfit ? hatC[0] : '#5f72aa';
       const glove = outfit ? hatC[3] : P.red[2], gloveHi = outfit ? hatC[1] : P.red[3];
+      const tail = animal?.[5];
       if (outfit?.style === 5) { rx(1,17,6,4,'#ab603e'); rx(0,18,4,3,'#d7854f'); rx(0,18,2,2,'#ffdfac'); }
+      else if (animal && tail !== 'none') {
+        const [fur,shadow,tip] = animal, x = dir === 1 ? 12 : 1, y = 17 + bob;
+        if (tail === 'long') { rx(x-1,y-4,2,6,fur); rx(x,y,4,2,shadow); px(x-1,y-4,tip); }
+        else if (tail === 'puff' || tail === 'short') { rx(x,y,4,3,shadow); rx(x+1,y-1,3,3,tip); }
+        else { rx(x-1,y,5,3,shadow); rx(x,y-1,4,3,fur); rx(x-1,y,2,2,tip); if (tail === 'ring') rx(x+2,y-1,1,3,shadow); }
+      }
       // --- 다리/부츠
       if (!side) {
         const lY = step === 1 ? -1 : 0, rY = step === -1 ? -1 : 0;
@@ -1025,6 +1049,18 @@
         rx(7 + sw, bY + 6, 3, 2, glove); px(7 + sw, bY + 6, gloveHi);
       }
       if (outfit) { rx(side ? 9 : (dir === 1 ? 7 : 5), bY + 5, 2, 2, hatC[1]); if (outfit.coat === 1 && dir === 0) rx(7, bY + 5, 2, 1, '#dfba80'); }
+      if (tailoring) {
+        const [,lapel,shirt,button] = tailoring, sailor = outfit.coat === 15;
+        if (dir === 0) {
+          rx(6,bY+1,4,3,shirt); rx(7,bY+4,2,1,shirt);
+          rx(5,bY+2,1,3,lapel); px(6,bY+4,lapel); rx(10,bY+2,1,3,lapel); px(9,bY+4,lapel);
+          if (sailor) { rx(5,bY+1,6,1,lapel); rx(7,bY+4,2,2,button); }
+          else { px(7,bY+6,button); if (outfit.coat === 12) { px(9,bY+5,button); px(9,bY+6,button); } else rx(10,bY+3,1,1,shirt); }
+        } else if (side) {
+          rx(10,bY+1,2,3,shirt); rx(10,bY+3,1,3,lapel); px(11,bY+6,button);
+          if (sailor) rx(4,bY+1,6,2,lapel);
+        } else { rx(7,bY+2,1,5,ct[0]); rx(5,bY+1,6,sailor?4:1,lapel); if (sailor) rx(6,bY+3,4,1,shirt); }
+      }
       if (outfit?.scarf === 3) { const x = side ? 4 : dir === 1 ? 5 : 10; rx(x, bY + 1, 2, 7, scarf); rx(x, bY + 7, 2, 1, scarfHi); }
       if (outfit?.scarf === 4) { rx(4, bY - 1, 8, 3, scarf); rx(4, bY - 1, 8, 1, scarfHi); }
       if (outfit?.coat === 10) { rx(4, bY + 1, 2, 6, '#7e73cf'); rx(11, bY + 1, 2, 6, '#7e73cf'); px(6, bY + 4, '#ffefa9'); px(10, bY + 6, '#defbff'); px(5, bY + 6, '#a8eaff'); }
@@ -1034,6 +1070,14 @@
         rx(4,bY,8,2,'#b95b55'); rx(x,bY+1,3,6,'#d38167');
         for (let j = 1; j < 7; j += 2) rx(x,bY+j,3,1,'#f2b17e');
         rx(x+1,bY+1,1,6,'#884753');
+      }
+      if (outfit?.scarf >= 12) {
+        const neck = side ? 10 : 7, c = ['#6255ad','#fbc45f','#5bccb6'][outfit.scarf-12];
+        rx(side?5:4,bY,side?7:8,1,c);
+        if (outfit.scarf === 14) { rx(side?4:5,bY+1,side?4:6,2,c); rx(side?4:5,bY+2,2,3,'#acfae2'); }
+        else if (dir !== 1 && outfit.scarf === 13) { rx(neck-1,bY+1,4,2,c); px(neck+1,bY+2,'#945f3b'); }
+        else if (dir !== 1) { rx(neck,bY+1,2,4,c); px(neck,bY+3,'#fff5b5'); }
+        else rx(6,bY+1,4,1,c);
       }
       // --- 머리 (큰 머리 = 귀여운 비율)
       const hY = 2 + bob;
@@ -1068,16 +1112,40 @@
       } else if (outfit?.style === 3) {
         rx(3,hY+4,10,6,'#caf0fb'); rx(4,hY+9,8,2,'#a6d7ed'); rx(4,hY+5,5,4,'#f3fcff');
         if (dir !== 1) { if (!side) px(5,hY+6,'#294250'); px(side?11:10,hY+6,'#294250'); rx(side?11:7,hY+8,3,1,'#f49449'); }
-        rx(3,bY+7,10,2,'#a9d4db'); rx(4,bY+6,8,2,'#effaff'); rx(5,bY+9,6,1,'#91b9cb');
+        if (!tailoring) { rx(3,bY+7,10,2,'#a9d4db'); rx(4,bY+6,8,2,'#effaff'); rx(5,bY+9,6,1,'#91b9cb'); }
       } else if (outfit?.style === 4) {
         rx(2,hY+4,12,7,'#39566a'); rx(3,hY+4,10,5,'#bcced7'); rx(4,hY+5,8,4,'#203846');
         if (dir !== 1) { rx(side?9:5,hY+6,2,2,'#86ffde'); if (!side) rx(9,hY+6,2,2,'#86ffde'); }
         else rx(6,hY+6,4,2,'#79a8b6');
-        rx(5,bY+3,6,4,'#456476'); px(7,bY+5,'#86ffde');
+        if (!tailoring) { rx(5,bY+3,6,4,'#456476'); px(7,bY+5,'#86ffde'); }
       } else if (outfit?.style === 5) {
         rx(2,hY+5,12,5,'#c87345'); rx(4,hY+9,8,2,'#eea56e');
         if (dir !== 1) { rx(side?9:6,hY+8,side?5:4,3,'#ffdeb4'); px(side?13:8,hY+9,'#322833'); px(10,hY+6,'#37262a'); if (!side) px(5,hY+6,'#37262a'); }
         else rx(6,hY+8,4,2,'#e38b51');
+      }
+      if (animal) {
+        const [fur,shadow,muzzle] = animal, style = outfit.style;
+        rx(side?4:3,hY+2,side?9:10,9,fur); rx(4,hY+1,8,2,fur);
+        rx(side?4:5,hY+9,7,2,shadow);
+        if (dir === 1) {
+          rx(5,hY+7,6,2,shadow);
+          if (style === 10 || style === 13) rx(6,hY+7,4,2,muzzle);
+        } else {
+          if (style === 9) {
+            rx(side?8:4,hY+5,side?5:8,4,muzzle); rx(side?10:6,hY+4,4,2,muzzle);
+          } else {
+            rx(side?9:5,hY+8,side?5:6,3,muzzle);
+            if (style === 8 || style === 13) for (const x of side?[9]:[4,9]) rx(x,hY+5,3,3,style===8?shadow:muzzle);
+            if (style === 6 || style === 12) { px(side?12:4,hY+8,'#f3a9bc'); if (!side) px(11,hY+8,'#f3a9bc'); }
+            if (style === 10) { px(side?9:4,hY+7,muzzle); px(11,hY+7,muzzle); }
+            if (style === 11) rx(side?12:6,hY+8,side?3:4,1,muzzle);
+          }
+          for (const x of side?[10]:[5,10]) { rx(x,hY+6,1,2,'#262737'); px(x,hY+6,style===7?'#aae5a1':'#30364e'); }
+          const snout = side?13:7;
+          rx(snout,hY+9,style===9?3:2,1,style===9?'#f4aa5e':style===10?'#d45758':'#4e3648');
+          if (style===7 && !side) { rx(2,hY+8,2,1,muzzle); rx(12,hY+8,2,1,muzzle); }
+          if (style===6) px(snout,hY+10,'#ffffff');
+        }
       }
       if (outfit?.accessory === 2 && dir !== 1) {
         rx(side?8:3,hY+5,side?5:10,3,'#473b56'); rx(side?9:4,hY+6,side?3:8,1,'#b9aefa'); if (!side) px(8,hY+6,'#f7d29a');
@@ -1091,6 +1159,17 @@
       }
       if (outfit?.accessory === 1) {
         for (const x of side ? [5] : [2,11]) { rx(x,hY+5,3,4,'#61778c'); rx(x,hY+5,2,2,'#c5edee'); }
+      }
+      function drawHat() {
+      if (outfit?.hat === 11) {
+        if (!animal && outfit.style !== 5) { rx(4,hY+2,8,2,hr[1]); rx(5,hY+1,6,1,hr[2]); }
+        return;
+      }
+      if (outfit?.hat >= 12) {
+        if (outfit.hat === 12) { rx(4,hY-1,8,2,'#7968b3'); rx(2,hY+1,12,3,'#a797da'); rx(3,hY+3,10,1,'#57498e'); px(8,hY-1,'#efe8ff'); }
+        else if (outfit.hat === 13) { rx(4,hY-1,8,2,'#9b8064'); rx(3,hY+1,10,3,'#c1a885'); rx(side?10:4,hY+3,side?6:9,2,'#665244'); rx(5,hY+1,5,1,'#ead1a6'); }
+        else { rx(4,hY+1,8,3,'#f1b65f'); for (const x of [4,7,10]) rx(x,hY-1,2,3,'#ffdf86'); px(8,hY+2,'#d96991'); rx(4,hY+3,8,1,'#ba7747'); }
+        return;
       }
       if (outfit?.hat === 2) {
         rx(3, hY + 1, 10, 3, hatC[1]); rx(5, hY - 1, 8, 2, hatC[2]); rx(8, hY - 2, 5, 2, hatC[1]);
@@ -1109,7 +1188,6 @@
         }
       }
       rx(capX, hY + 3, capW, 2, '#f4f8fd'); rx(capX, hY + 4, capW, 1, '#c9d7ea');   // 하얀 접단
-      if (outfit?.style === 5) for (const x of side ? [4] : [2,11]) { rx(x,hY-2,3,4,'#d77e4b'); rx(x+1,hY-1,1,2,'#ffe0b8'); }
       if (outfit?.hat >= 4) {
         const h = outfit.hat, c = ['#cbac85','#8af2ff','#201f3b','#73ffd3','#ffdf78','#f4f8ff'][h - 4];
         if (h === 4 || h === 9) { for (let j = 0; j < 4; j++) { px(4 - j, hY + 1 - j, c); px(11 + j, hY + 1 - j, c); px(4 - j, hY - j, c); px(11 + j, hY - j, c); } }
@@ -1128,6 +1206,39 @@
       }
       const pomX = side ? 4 : 7;
       rx(pomX, hY - 3, 3, 3, '#ffffff'); px(pomX + 2, hY - 1, '#c9d7ea'); px(pomX, hY - 3, '#ffffff');
+      }
+      drawHat();
+      // Ears flank the hat instead of disappearing underneath it.
+      const ears = animal || (outfit?.style === 5 ? ['#d77e4b','#a85a43','#ffdeb4','#ffe0b8','cat'] : null);
+      if (ears && ears[4] !== 'none') {
+        const [fur,shadow,,inside,shape] = ears;
+        for (const x of side ? [2] : [1,12]) {
+          if (shape === 'rabbit') { rx(x,hY-3,3,7,fur); rx(x+1,hY-2,1,5,inside); px(x,hY+3,shadow); }
+          else if (shape === 'round') { rx(x+1,hY-1,3,5,shadow); rx(x,hY,4,3,shadow); rx(x+1,hY,2,2,inside); }
+          else if (shape === 'deer') { rx(x,hY+1,4,3,fur); rx(x,hY+1,2,1,inside); rx(x+1,hY-3,1,5,'#745843'); px(x,hY-2,'#bc966c'); px(x+2,hY-2,'#bc966c'); }
+          else { rx(x,hY-2,2,5,shadow); rx(x+1,hY-1,2,4,fur); rx(x+1,hY,1,2,inside); }
+        }
+      }
+      const extra = outfit?.accessory;
+      if (extra === 5 && dir !== 1) {
+        for (const x of side ? [9] : [4,9]) { rx(x,hY+5,4,1,'#d19f6b'); rx(x,hY+6,1,2,'#ffdf9b'); rx(x+3,hY+6,1,2,'#ab754c'); rx(x,hY+8,4,1,'#dca975'); }
+        if (!side) px(8,hY+6,'#fff4d5');
+      } else if (extra === 6) {
+        const x=side?4:dir===1?12:3; rx(x,hY+7,1,4,'#ffc460'); rx(x-1,hY+9,3,1,'#ffef98');
+      } else if (extra === 7) {
+        if (dir !== 1) { const x=side?9:6; rx(x,bY+4,5,4,'#353747'); rx(x+1,bY+4,3,1,'#b5bad0'); rx(x+2,bY+5,2,2,'#7bd8e6'); }
+        else { rx(5,bY+2,1,5,'#4c4155'); rx(8,bY+2,1,5,'#4c4155'); }
+      } else if (extra === 8) {
+        const x=side?7+step:12, y=bY+6+(side?0:step); rx(x,y,2,2,'#dfdfef'); px(x,y,'#fdf7ce');
+      } else if (extra === 9 || extra === 11) {
+        const x=side?2:dir===1?10:11, y=bY+(extra===9?5:7);
+        rx(x+1,y-2,3,3,extra===9?'#ffd3e2':'#805744'); rx(x,y,5,4,extra===9?'#dc6a94':'#a47559');
+        rx(x+1,y+1,3,2,extra===9?'#f6a7bb':'#dfb981'); px(x+2,y+1,'#fff3be');
+      } else if (extra === 10) {
+        const x=side?4:dir===1?10:4; rx(x,hY+1,2,4,'#f8de9d'); rx(x+1,hY+3,2,2,'#f8de9d'); px(x+2,hY+4,'#fff5c5');
+      } else if (extra === 12) {
+        const x=side?9:dir===1?6:5; rx(x,bY+5,3,1,'#d6f8ff'); rx(x+1,bY+4,1,3,'#8ee9ef'); px(x+1,bY+5,'#fff');
+      }
     });
   }
 

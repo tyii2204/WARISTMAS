@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=glacier-vault">
+<link rel="stylesheet" href="/css/style.css?v=animal-wardrobe">
 </head>
 <body>
   <canvas id="bg" aria-hidden="true"></canvas>
@@ -162,7 +162,8 @@
       <button id="btn-game-menu" class="btn btn-glass" type="button" aria-haspopup="dialog"><span class="menu-lines" aria-hidden="true"></span>메뉴</button>
     </div>
     <div id="hud-left"><button type="button" class="hud-team glass" id="hud-team" aria-label="팀 상황판 열기"></button><div id="game-emotes"><button id="btn-emotes" type="button" aria-expanded="false" aria-controls="emote-options">감정표현</button><div id="emote-options" class="hidden"></div></div></div>
-    <button id="btn-battle-shop" class="btn btn-glass hidden" type="button">보급 상점 <kbd>E</kbd></button>
+    <button id="btn-battle-shop" class="btn btn-glass phase-shop hidden" type="button">보급 상점 <kbd>E</kbd></button>
+    <button id="btn-gather-shop" class="btn btn-glass phase-shop hidden" type="button">상점 <kbd>E</kbd></button>
     <div id="battle-notices" role="status" aria-live="polite"></div>
     <aside id="tutorial-guide" class="glass hidden" role="status"><b></b><span></span></aside>
     <div id="end-warning" class="end-warning hidden" role="status"></div><div id="end-count" class="end-count hidden" aria-hidden="true"></div>
@@ -191,7 +192,6 @@
     </div>
     <div class="hud-act" id="hud-act">
       <button id="btn-ult" class="act-btn ult-btn hidden" aria-label="궁극기" title="궁극기 큰 눈덩이 (Q · 오른쪽 클릭) — 우리 눈사람 회복, 적 피해+동결"><span class="bag-ring" id="ult-ring"></span><span class="ult-ico">❄</span><span class="ult-pct" id="ult-pct">0%</span><kbd>Q</kbd></button>
-      <button id="btn-gather-shop" class="btn gold-shop hidden" type="button">상점</button>
       <button id="btn-act" class="act-btn act-main hidden"><span class="act-lbl" id="act-label">파기</span><kbd>E</kbd></button>
       <button id="btn-pickup" class="act-btn act-main hidden" type="button"><span class="act-lbl">줍기</span><kbd>F</kbd></button>
       <button id="btn-tackle" class="act-btn tackle-btn hidden" aria-label="태클" title="슬라이딩 태클 (스페이스)"><span class="act-ico" aria-hidden="true">💨</span><span class="act-lbl">태클</span><kbd>␣</kbd><span id="tackle-time" aria-hidden="true"></span></button>
@@ -206,12 +206,17 @@
       <div class="sp-head"><b>팀 상황판</b><button id="btn-bigmap" class="btn btn-glass btn-sm" type="button">큰 지도</button><button class="sp-close" data-closepanel aria-label="닫기">✕</button></div>
       <div id="board-body" class="board-body"></div>
     </aside>
-    <dialog id="game-menu" class="avatar-dialog game-menu" aria-labelledby="game-menu-title">
-      <header><div><h2 id="game-menu-title">경기 메뉴</h2><p>메뉴를 열어도 경기는 계속돼요.</p></div></header>
-      <button id="btn-game-resume" class="btn btn-primary" type="button">계속하기</button>
-      <div id="game-sound-controls"></div>
-      <button id="btn-game-admin" class="btn btn-glass hidden" type="button" aria-haspopup="dialog">어드민 설정</button>
-      <button id="btn-game-leave" class="btn btn-glass" type="button">메인 화면으로 나가기</button>
+    <dialog id="game-menu" class="game-menu" aria-label="경기 메뉴">
+      <div class="game-menu-actions" id="game-menu-actions">
+        <button id="btn-game-resume" class="btn" type="button" autofocus>계속하기</button>
+        <button id="btn-game-sound" class="btn" type="button" aria-controls="game-menu-sound">소리 설정</button>
+        <button id="btn-game-admin" class="btn hidden" type="button" aria-haspopup="dialog">어드민 설정</button>
+        <button id="btn-game-leave" class="btn" type="button">메인 화면으로 나가기</button>
+      </div>
+      <div class="game-menu-actions hidden" id="game-menu-sound">
+        <button id="btn-game-sound-back" class="btn" type="button">← 경기 메뉴</button>
+        <div id="game-sound-controls"></div>
+      </div>
     </dialog>
     <dialog id="game-admin" class="avatar-dialog game-admin" aria-labelledby="game-admin-title">
       <header><h2 id="game-admin-title">경기 관리</h2><button id="btn-close-game-admin" class="btn btn-icon" type="button" aria-label="관리 메뉴 닫기">×</button></header>
@@ -406,8 +411,8 @@
 <script src="/js/worldgen.js?v=waristmas17"></script>
 <script src="/js/motion.js?v=winter9"></script>
 <script src="/js/art-core.js"></script>
-<script src="/js/avatar.js?v=winter-atelier"></script>
-<script src="/js/art.js?v=winter-atelier"></script>
+<script src="/js/avatar.js?v=animal-wardrobe"></script>
+<script src="/js/art.js?v=animal-wardrobe"></script>
 <script src="/js/boss-art.js?v=waristmas14"></script>
 <script src="/js/art-world.js?v=winter9"></script>
 <script src="/js/winter-light.js?v=winter22"></script>
@@ -415,8 +420,8 @@
 <script src="/js/scene.js?v=waristmas16"></script>
 <script src="/js/audio.js?v=waristmas18"></script>
 <script src="/js/game.js?v=winter-atelier"></script>
-<script src="/js/hud-layout.js?v=winter-atelier"></script>
+<script src="/js/hud-layout.js?v=animal-wardrobe"></script>
 <script src="/js/vault-art.js?v=glacier-vault"></script>
-<script src="/js/app.js?v=glacier-vault"></script>
+<script src="/js/app.js?v=animal-wardrobe"></script>
 </body>
 </html>
