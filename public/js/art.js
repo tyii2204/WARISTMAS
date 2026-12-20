@@ -965,7 +965,7 @@
    * hat: 경기에서 배정된 팀 색 (모자·목도리·옷의 포인트).
    */
   function character(hat = '#e5483f', dir = 0, frame = 0, outfit) {
-    if (overrides.char && outfit && Avatar.key(outfit) === '0000') outfit = null;
+    if (overrides.char && outfit && Avatar.key(outfit) === '0_0_0_0_0') outfit = null;
     const key = outfit ? `outfit_${hat}_${dir}_${frame}_${Avatar.key(outfit)}` : `char_${hat}_${dir}_${frame}`;
     return cached(key, 20, 28, (b) => {
       const ox = 2, oy = 2;                 // 외곽선 여유
@@ -981,6 +981,7 @@
       const ct = advanced ? [.45,.69,.9,1.2,1.56].map(n => shade(advanced,n)) : [P.coat, ['#14282a','#263c37','#35534c','#597164','#829882'], ['#302437','#50394a','#684c5d','#986f73','#bc9292'], ['#21203e','#363759','#494c77','#636a99','#858fba'], ['#5f3c28','#896035','#ae783a','#ce974c','#e6bd78']][outfit?.coat || 0] || P.coat;
       const scarf = ['#df688d','#6ccbe5','#448f7c','#af99eb','#f0af58'][outfit?.scarf - 5] || (outfit ? hatC[2] : '#4a5a8c'), scarfHi = outfit?.scarf >= 5 ? shade(scarf,1.4) : outfit ? hatC[0] : '#5f72aa';
       const glove = outfit ? hatC[3] : P.red[2], gloveHi = outfit ? hatC[1] : P.red[3];
+      if (outfit?.style === 5) { rx(1,17,6,4,'#ab603e'); rx(0,18,4,3,'#d7854f'); rx(0,18,2,2,'#ffdfac'); }
       // --- 다리/부츠
       if (!side) {
         const lY = step === 1 ? -1 : 0, rY = step === -1 ? -1 : 0;
@@ -1027,7 +1028,13 @@
       if (outfit?.scarf === 3) { const x = side ? 4 : dir === 1 ? 5 : 10; rx(x, bY + 1, 2, 7, scarf); rx(x, bY + 7, 2, 1, scarfHi); }
       if (outfit?.scarf === 4) { rx(4, bY - 1, 8, 3, scarf); rx(4, bY - 1, 8, 1, scarfHi); }
       if (outfit?.coat === 10) { rx(4, bY + 1, 2, 6, '#7e73cf'); rx(11, bY + 1, 2, 6, '#7e73cf'); px(6, bY + 4, '#ffefa9'); px(10, bY + 6, '#defbff'); px(5, bY + 6, '#a8eaff'); }
-      if (outfit?.scarf >= 5) { const len = outfit.scarf - 3; for (let j = 0; j < len; j++) { rx(9 + j % 2, bY + j, 3, 1, outfit.scarf === 10 ? ['#b5ffff','#6fd8ff','#8b8af4','#ead8ff'][j % 4] : outfit.scarf === 9 ? ['#ff8b8b','#ffe487','#7ce694','#8fd3ff','#dda3ff'][j % 5] : j % 2 ? scarfHi : scarf); } }
+      if (outfit?.scarf >= 5 && outfit.scarf <= 10) { const len = outfit.scarf - 3; for (let j = 0; j < len; j++) { rx(9 + j % 2, bY + j, 3, 1, outfit.scarf === 10 ? ['#b5ffff','#6fd8ff','#8b8af4','#ead8ff'][j % 4] : outfit.scarf === 9 ? ['#ff8b8b','#ffe487','#7ce694','#8fd3ff','#dda3ff'][j % 5] : j % 2 ? scarfHi : scarf); } }
+      if (outfit?.scarf === 11) {
+        const x = side ? 4 : dir === 1 ? 5 : 9;
+        rx(4,bY,8,2,'#b95b55'); rx(x,bY+1,3,6,'#d38167');
+        for (let j = 1; j < 7; j += 2) rx(x,bY+j,3,1,'#f2b17e');
+        rx(x+1,bY+1,1,6,'#884753');
+      }
       // --- 머리 (큰 머리 = 귀여운 비율)
       const hY = 2 + bob;
       if (dir === 0) {
@@ -1053,6 +1060,38 @@
         if (side) { rx(2, hY + 7, 3, 8, hr[1]); px(2, hY + 14, hr[2]); }
         else { rx(2, hY + 7, 2, 8, hr[1]); rx(12, hY + 7, 2, 8, hr[0]); px(2, hY + 14, hatC[1]); px(13, hY + 14, hatC[1]); }
       }
+      if (outfit?.style === 2) {
+        // A fur-lined explorer hood and dark skin, visible from each facing.
+        rx(2,hY+4,2,7,'#a87950'); rx(12,hY+4,2,7,'#826044');
+        rx(4,hY+6,8,4,dir === 1 ? '#583e38' : '#ae755b');
+        if (dir !== 1) { rx(side?9:5,hY+6,side?3:6,2,'#324455'); rx(side?10:5,hY+6,2,1,'#95d5dc'); }
+      } else if (outfit?.style === 3) {
+        rx(3,hY+4,10,6,'#caf0fb'); rx(4,hY+9,8,2,'#a6d7ed'); rx(4,hY+5,5,4,'#f3fcff');
+        if (dir !== 1) { if (!side) px(5,hY+6,'#294250'); px(side?11:10,hY+6,'#294250'); rx(side?11:7,hY+8,3,1,'#f49449'); }
+        rx(3,bY+7,10,2,'#a9d4db'); rx(4,bY+6,8,2,'#effaff'); rx(5,bY+9,6,1,'#91b9cb');
+      } else if (outfit?.style === 4) {
+        rx(2,hY+4,12,7,'#39566a'); rx(3,hY+4,10,5,'#bcced7'); rx(4,hY+5,8,4,'#203846');
+        if (dir !== 1) { rx(side?9:5,hY+6,2,2,'#86ffde'); if (!side) rx(9,hY+6,2,2,'#86ffde'); }
+        else rx(6,hY+6,4,2,'#79a8b6');
+        rx(5,bY+3,6,4,'#456476'); px(7,bY+5,'#86ffde');
+      } else if (outfit?.style === 5) {
+        rx(2,hY+5,12,5,'#c87345'); rx(4,hY+9,8,2,'#eea56e');
+        if (dir !== 1) { rx(side?9:6,hY+8,side?5:4,3,'#ffdeb4'); px(side?13:8,hY+9,'#322833'); px(10,hY+6,'#37262a'); if (!side) px(5,hY+6,'#37262a'); }
+        else rx(6,hY+8,4,2,'#e38b51');
+      }
+      if (outfit?.accessory === 2 && dir !== 1) {
+        rx(side?8:3,hY+5,side?5:10,3,'#473b56'); rx(side?9:4,hY+6,side?3:8,1,'#b9aefa'); if (!side) px(8,hY+6,'#f7d29a');
+      }
+      if (outfit?.accessory === 3) {
+        const x = side ? 10 : 5; rx(x,bY+3,1,3,'#eeffff'); rx(x-1,bY+4,3,1,'#9ef7f1');
+      }
+      if (outfit?.accessory === 4) {
+        if (dir === 0) { rx(4,bY+1,1,6,'#724d3d'); rx(10,bY+1,1,6,'#724d3d'); }
+        else { const x = side ? 2 : 4; rx(x,bY+1,side?4:8,8,'#513c38'); rx(x+1,bY+2,side?2:6,6,'#a87352'); rx(x+1,bY+5,side?2:6,1,'#f4c386'); }
+      }
+      if (outfit?.accessory === 1) {
+        for (const x of side ? [5] : [2,11]) { rx(x,hY+5,3,4,'#61778c'); rx(x,hY+5,2,2,'#c5edee'); }
+      }
       if (outfit?.hat === 2) {
         rx(3, hY + 1, 10, 3, hatC[1]); rx(5, hY - 1, 8, 2, hatC[2]); rx(8, hY - 2, 5, 2, hatC[1]);
         rx(2, hY + 3, 12, 2, '#f4f8fd'); rx(11, hY - 2, 3, 2, '#ffffff');
@@ -1070,6 +1109,7 @@
         }
       }
       rx(capX, hY + 3, capW, 2, '#f4f8fd'); rx(capX, hY + 4, capW, 1, '#c9d7ea');   // 하얀 접단
+      if (outfit?.style === 5) for (const x of side ? [4] : [2,11]) { rx(x,hY-2,3,4,'#d77e4b'); rx(x+1,hY-1,1,2,'#ffe0b8'); }
       if (outfit?.hat >= 4) {
         const h = outfit.hat, c = ['#cbac85','#8af2ff','#201f3b','#73ffd3','#ffdf78','#f4f8ff'][h - 4];
         if (h === 4 || h === 9) { for (let j = 0; j < 4; j++) { px(4 - j, hY + 1 - j, c); px(11 + j, hY + 1 - j, c); px(4 - j, hY - j, c); px(11 + j, hY - j, c); } }

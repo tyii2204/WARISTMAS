@@ -8,7 +8,7 @@
     chat: ['채팅', '.game-chat'], toolbar: ['도구 막대', '#hud-toolbar'], action: ['행동 버튼 기본 묶음', '#hud-act'],
     dig: ['파기·열기', '#btn-act'], tackle: ['태클', '#btn-tackle'], trap: ['덫 설치', '#btn-trap'], ult: ['궁극기', '#btn-ult'],
     pickup: ['줍기', '#btn-pickup'], gatherShop: ['채집 상점', '#btn-gather-shop'], battleShop: ['전투 상점', '#btn-battle-shop'],
-    hp: ['내 체력', '#me-hp'], stamina: ['기력', '#me-sta']
+    hp: ['내 체력', '#me-hp'], stamina: ['기력', '#me-sta'], moveStick: ['이동 조이스틱', '#joystick'], aimStick: ['조준 조이스틱', '#aimstick']
   };
   const independent = new Set(['dig', 'tackle', 'trap', 'ult', 'pickup', 'gatherShop']);
   function place(el, x, y, size) {

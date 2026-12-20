@@ -1,7 +1,7 @@
 // Run with an empty temporary DATA_DIR, local-only admin credentials and PORT=5184.
 const assert = require('node:assert/strict');
 const { chromium } = require('/usr/local/lib/node_modules/playwright');
-const Game = require('../server/game'), World = require('../public/js/worldgen'), Eco = require('../server/economy');
+const Game = require('../server/game'), World = require('../public/js/worldgen'), Eco = require('../server/economy'), Combat = require('../server/combat');
 const config = require('../server/config');
 const defaults = structuredClone(config.getConfig());
 defaults.settings.boss.items.chance.value = 0;
@@ -129,6 +129,7 @@ const shots = '/tmp/opencode/';
     await a.locator('#final-kill-banner').waitFor({ state: 'hidden' });
     Object.assign(dst, dstPos);
     await a.keyboard.press('1'); await a.waitForFunction(() => WGame.G.ballSel === 'basic');
+    await a.waitForFunction(() => performance.now() - WGame.G.confirmAt > 450);
     const previousFlash = await a.evaluate(() => WGame.G.confirmFlash);
     await aim(85, 'left');
     await a.waitForFunction(({ victim, previousFlash }) => window.qaHit?.v === victim && qaHit.b === 'basic' &&
@@ -139,6 +140,17 @@ const shots = '/tmp/opencode/';
     });
     assert.equal(await b.evaluate(() => WGame.G.confirmFlash), null);
     await b.waitForFunction(({ x, id }) => WGame.G.snaps.at(-1)?.p.some(p => p[0] === id && p[1] >= x + 41.8), { x: spot.x, id: guest.user.id });
+    await a.waitForFunction(() => performance.now() - WGame.G.confirmAt > 450);
+    const previous = await a.evaluate(() => WGame.G.confirmFlash);
+    assert.ok(Combat.spawnBoss(room, 'santa').ok);
+    const startX = spot.x + 30, boss = g.boss;
+    Object.assign(boss, { x: startX, y: spot.y, aim: { at: Date.now() + 10000, dx: 1, dy: 0 } });
+    g.bossMove.home = { x: startX, y: spot.y };
+    assert.ok(Combat.hitBoss(room, { owner: admin.user.id, type: 'basic', dx: 1, dy: 0, power: 1 }));
+    await a.waitForFunction(({ previous, startX }) => WGame.G.confirmFlash > previous && WGame.G.boss?.x > startX, { previous, startX });
+    await b.waitForFunction(() => Number.isFinite(WGame.G.bossHurt));
+    assert.equal(await b.evaluate(() => WGame.G.confirmFlash), null);
+    g.boss = g.bossMove = null;
     await a.locator('#btn-game-menu').click(); await a.locator('#btn-game-admin').click();
     await a.locator('#btn-admin-ult').click();
     await a.waitForFunction(() => WGame.G.bm?.ult === WGame.G.bm?.ultMax);
@@ -150,7 +162,7 @@ const shots = '/tmp/opencode/';
     assert.equal(await b.evaluate(() => WGame.G.waves.length), 0);
     // Final kill must be visible over the battlefield before the normal settlement.
     g.snowmen['p' + guest.user.id] = 1;
-    Object.assign(dst, { x: spot.x + 29, y: spot.y, hp: 2, knock: null });
+    Object.assign(dst, { x: spot.x + 29, y: spot.y, hp: .15, knock: null });
     await aim(85, 'left');
     const reducedShot = b.locator('#final-kill-banner').waitFor().then(async () => {
       assert.ok(await b.evaluate(() => WGame.G.projection.z === WGame.G.zoom * WGame.G.dpr && !document.querySelector('#screen-game').classList.contains('finisher-iris')));

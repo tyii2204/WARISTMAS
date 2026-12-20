@@ -48,6 +48,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     assert.equal((await emit(mate, 'room:teamName', { name: '잘못된 변경' })).ok, false);
     for (const p of [mate, enemy]) assert.ok((await emit(p, 'room:ready', { ready: true })).ok);
     room.cfg.room.startCountdownSec = 0; room.cfg.room.teamMinPerTeam = 1; room.cfg.boss.chance = 100; room.cfg.phase.tiebreakSec = 0;
+    Object.assign(room.cfg.layout, { touch_moveStickX: 12, touch_moveStickY: 54, touch_aimStickX: 83, touch_aimStickY: 64 });
     const started = await emit(host, 'room:start'); assert.ok(started.ok, started.error);
     await host.waitForFunction(() => document.body.dataset.phase === 'gather');
     const qa = { ...accounts[0].user, isAdmin: true };
@@ -71,9 +72,15 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     const open = async (p, phase, touch = false) => {
       await p.waitForFunction(ph => document.body.dataset.phase === ph, phase);
       const shop = p.locator(phase === 'battle' ? '#btn-battle-shop' : '#btn-prepare-shop');
+      if (phase === 'battle') {
+        await shop.waitFor();
+        assert.ok(await shop.evaluate(el => { const r = el.getBoundingClientRect(); return r.left > innerWidth / 2 && r.top > innerHeight / 2 && innerHeight - r.bottom < 25; }));
+      }
       if (touch) { await shop.tap(); await vaultTab(p).tap(); } else { await shop.click(); await vaultTab(p).click(); }
     };
-    await Promise.all([open(host, 'prepare'), open(mate, 'prepare', true)]);
+    await host.locator('#btn-prepare-shop').waitFor();
+    await host.locator('#btn-battle-shop').click(); await vaultTab(host).click();
+    await open(mate, 'prepare', true);
     const pile = (p, key, i) => p.locator(`[data-pile=${key}][data-value="${i}"]`);
     const transfer = (p, key, all = false) => p.locator(`[data-transfer=${key}]${all ? '[data-all]' : ':not([data-all])'}`);
     const total = (p, key) => p.locator(`[data-vault-total=${key}]`);
@@ -188,6 +195,18 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await mate.locator('#big-banner').waitFor({ state: 'hidden' });
     const aimBox = await mate.locator('#aimstick').boundingBox(), moveBox = await mate.locator('#joystick').boundingBox(), chatBox = await mate.locator('.game-chat').boundingBox();
     assert.ok(aimBox && moveBox && chatBox && moveBox.y + moveBox.height < chatBox.y);
+    assert.ok(await mate.locator('#joystick.stick-fixed').isVisible());
+    assert.ok(await mate.locator('#aimstick.stick-fixed').isVisible());
+    assert.equal(await mate.evaluate(() => document.dispatchEvent(new Event('gesturestart', { cancelable: true }))), false);
+    const scale = await mate.evaluate(() => visualViewport.scale);
+    await mate.touchscreen.tap(535, 255); await mate.touchscreen.tap(535, 255);
+    await dragSurface();
+    assert.deepEqual(await mate.evaluate(() => [visualViewport.scale, scrollY]), [scale, 0]);
+    async function dragSurface() {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 535, y: 210 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 535, y: 295 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
     const drag = async (box, dx, dy) => {
       const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -198,6 +217,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     const matePos = g.pos.get(b), beforeMove = matePos.x;
     await drag(moveBox, 45, 0);
     assert.ok(matePos.x > beforeMove + 5);
+    assert.deepEqual(await mate.locator('#joystick').boundingBox(), moveBox);
     const touchAmmo = second.ammo.basic;
     await drag(aimBox, -44, 0);
     await mate.waitForFunction(n => WGame.G.bm?.ammo.basic === n, touchAmmo - 1);

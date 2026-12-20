@@ -60,6 +60,8 @@ test('both bosses hide poise, cancel a windup on stagger and resume afterwards',
     };
     const aim = boss.aim = { at: Date.now() + 3000, dx: 1, dy: 0 };
     shot(); assert.equal(boss.aim, aim); assert.equal(m.poise, 4);
+    assert.equal(m.knock.dx, 1); assert.ok(m.knock.px > 0);
+    assert.equal(g.fx.find(f => f.k === 'hit' && f.boss)?.boss, type);
     m.poiseAt = 0;
     shot(); assert.equal(m.poise, 4, 'an idle gap replenishes poise');
     shot(); assert.equal(boss.aim, null); assert.equal(g.fx.filter(f => f.k === 'stagger').length, 1);
