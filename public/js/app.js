@@ -687,9 +687,17 @@
   // ---------------------------------------------------------- 5단계: 결과 화면 / 최종 순위
   const sideName = (r, id) => { const x = r.ranking ? r.ranking.find(t => t.id === id) : null; return x ? x.name : id; };
   const sideCol = (id) => { const b = WGame.G.world && WGame.G.world.bases.find(x => x.id === id); return b ? b.color : '#ccc'; };
+  let cinematicResultTimer;
   function renderResult() {
     const r = state.room, g = r && r.game, box = $('#result-panel');
     const show = g && (g.phase === 'result' || g.phase === 'final');
+    const delay = show && WGame.finisherMs();
+    clearTimeout(cinematicResultTimer);
+    if (delay > 0) {
+      box.classList.add('hidden');
+      cinematicResultTimer = setTimeout(renderResult, delay + 20);
+      return;
+    }
     box.classList.toggle('hidden', !show);
     if (!show) { clearTimeout(reveal.timer); cancelAnimationFrame(reveal.frame); reveal.key = ''; return; }
     const amHost = r.hostId === state.user.id, me = mySide(), last = g.round >= g.totalRounds;
@@ -1315,7 +1323,7 @@
     if (f.k === 'kill') snowNotice(f.side, f.melt);
     if (f.k === 'boss') { bigBanner(f.type === 'santa' ? '산타 출현!' : '그린치 출현!', '맵 중앙 부근에서 보스를 찾아요', 3200); Sfx.play('tiebreak'); return; }
     if (f.k === 'bossrage') { bigBanner(f.type === 'santa' ? '산타가 화났어요!' : '그린치가 화났어요!', '2페이즈 · 눈덩이가 더 세지고 빨라져요', 2500); Sfx.play('tiebreak'); return; }
-    if (f.k === 'bosswin') { if (f.type === 'santa' && f.side === mySide() && f.amt > 0) Sfx.play('coin'); toast(`${f.type === 'santa' ? '산타' : '그린치'} 처치! ${f.side === mySide() ? `우리 팀 보상 ${f.amt.toLocaleString()}G` : '다른 팀이 보상을 받았어요'}`); return; }
+    if (f.k === 'bosswin') { toast(`${f.type === 'santa' ? '산타' : '그린치'} 처치! ${f.side === mySide() ? `우리 팀 보상 ${f.amt.toLocaleString()}G` : '다른 팀이 보상을 받았어요'}`); return; }
     if (f.k === 'intrusion') { toast('침입 감지! 누군가 우리 금고를 열고 있어요', true); return; }
     if (f.k === 'cargo') { toast(`${f.amt.toLocaleString()}G를 내 본부까지 운반하세요`); return; }
     if (f.k === 'kill') {
@@ -1325,7 +1333,7 @@
       if (f.melt) d.innerHTML += ` <span class="muted">· 눈사람 -${f.melt}</span>`;
       if (byMe || meDied) d.classList.add('mine');
       if (byMe && f.gold) { d.innerHTML += ` <b style="color:#ffe37a">+${f.gold}G</b>`; toast(`처치 보상 +${f.gold}G`); }
-      Sfx.play(meDied ? 'death' : 'kill');
+      if (meDied) Sfx.play('death');
       const r = state.room, me = r && r.players.find(q => q.userId === state.user.id), vic = r && r.players.find(q => q.userId === f.v);
       if (r && r.mode === 'team' && me && vic && vic.team === me.team && !meDied) toast(`팀원 ${vic.username}님이 쓰러졌어요! 눈사람이 녹아요`, true);
     } else if (f.k === 'heal') {

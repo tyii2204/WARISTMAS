@@ -25,6 +25,65 @@ function floor(room, predicate = () => true) {
   throw new Error('no test position');
 }
 
+test('projectile knockback moves away, stops at a wall and reports applied damage only', () => {
+  const r = setup('battle'), g = r.game, s = g.pos.get(2), dx = 1;
+  r.cfg.combat.hitPushPx = 12; r.cfg.combat.hitPushMs = 130;
+  Object.assign(s, floor(r, (x, y) => [0, 4, 8, 12].every(n => !World.feetBlocked(g.world, x + n, y))));
+  const x = s.x, y = s.y;
+  s.invulnUntil = Date.now() + 1000;
+  assert.equal(Combat.damage(r, 2, 9, 1, 'basic', { dx, dy: 0 }), false);
+  assert.equal(g.fx.length, 0);
+  s.invulnUntil = 0;
+  assert.equal(Combat.damage(r, 2, 9.5, 1, 'basic', { dx, dy: 0 }), true);
+  assert.equal(g.fx.at(-1).d, 9.5);
+  for (let i = 0; i < 5; i++) Game.tick(r);
+  assert.ok(Math.abs(s.x - x - 12) < .01); assert.equal(s.y, y); assert.equal(s.knock, null);
+  Combat.damage(r, 2, 9, 1, 'basic', { dx, dy: 0 });
+  Combat.advanceKnock(s, .13, nx => nx > x + 16);
+  assert.ok(s.x > x + 12 && s.x <= x + 16); assert.equal(s.knock, null);
+  r.cfg.combat.hitPushPx = 0;
+  s.hp = 3;
+  Combat.damage(r, 2, 30, 1, 'ult', { dx, dy: 0 });
+  assert.equal(g.fx.filter(f => f.k === 'hit').at(-1).d, 3);
+});
+
+test('both bosses hide poise, cancel a windup on stagger and resume afterwards', () => {
+  for (const type of ['santa', 'grinch']) {
+    const r = setup('battle'), g = r.game;
+    r.cfg.boss.poise = 9;
+    r.cfg.tables.snowballs.find(b => b.id === 'basic').damage = 5;
+    assert.ok(Combat.spawnBoss(r, type).ok);
+    const boss = g.boss, m = g.bossMove;
+    const shot = () => {
+      g.balls.push({ x: boss.x - 3, y: boss.y - 12, dx: 1, dy: 0, v0: 100, power: 1, left: 40, range: 40, owner: 1, type: 'basic' });
+      Combat.tick(r, .03);
+    };
+    const aim = boss.aim = { at: Date.now() + 3000, dx: 1, dy: 0 };
+    shot(); assert.equal(boss.aim, aim); assert.equal(m.poise, 4);
+    m.poiseAt = 0;
+    shot(); assert.equal(m.poise, 4, 'an idle gap replenishes poise');
+    shot(); assert.equal(boss.aim, null); assert.equal(g.fx.filter(f => f.k === 'stagger').length, 1);
+    const visible = Combat.snapExtra(r, 1).boss;
+    assert.equal(visible.staggered, true); assert.equal('poise' in visible, false); assert.equal('staggerUntil' in visible, false);
+    shot(); assert.equal(g.fx.filter(f => f.k === 'stagger').length, 1, 'cannot chain stagger during recovery');
+    m.staggerUntil = 0; m.poiseAt = 0;
+    assert.equal(Combat.snapExtra(r, 2).boss.staggered, false);
+  }
+});
+
+test('final kill is sent once, only on a decisive enemy takedown', () => {
+  const r = setup('battle'), g = r.game, v = g.pos.get(2);
+  r.cfg.snowman.deathMeltPct = 10;
+  v.hp = 1; Combat.damage(r, 2, 4, 1, 'basic', { dx: 1, dy: 0 });
+  assert.equal(g.fx.some(f => f.k === 'finalkill'), false);
+  Object.assign(v, { dead: false, hp: 1 }); g.snowmen.p2 = 1;
+  Combat.damage(r, 2, 4, 1, 'basic', { dx: 1, dy: 0 });
+  assert.equal(g.fx.filter(f => f.k === 'finalkill').length, 1);
+  assert.equal(g.fx.find(f => f.k === 'finalkill').v, 2);
+  Combat.tick(r, 0);
+  assert.equal(g.fx.filter(f => f.k === 'finalkill').length, 1);
+});
+
 test('vault keeper uses configured throw speed, damage and delay', () => {
   const room = setup('battle'), g = room.game, home = g.world.bases.find(b => b.id === 'p1');
   Object.assign(room.cfg.vault, { keeperLevel: 2, keeperBallSpeed: 345, keeperDamage: 16, keeperThrowInterval: 2 });

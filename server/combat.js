@@ -44,6 +44,7 @@ function start(room, H) {
   g.dummies = new Map(); g.dummySeq = 1;
   g.elim = {}; g.lootable = Object.fromEntries(g.world.bases.map(b => [b.id, { base: b, x: (b.x - 3) * 16 + 16, y: (b.y + H.vaultRow) * 16 + 8, name: b.name, color: b.color, by: null, looted: null }])); g.lastHit = {}; g.tiebreak = null; g.lootWindow = false; g.ending = false;
   g.battleStartedAt = now();
+  g.finalKill = false;
   g.initialSides = g.world.bases.length;
   g.boss = null; g.bossUsed = false; g.bossBuff = {};
   const lastSpawn = (g.phaseEndsAt || g.battleStartedAt + room.settings.battleSec * 1000) - 90000;
@@ -69,7 +70,7 @@ function stop(room) {
   const g = room.game; if (!g) return;
   g.balls = [];   // fx 는 남겨서 마지막 탈락 알림도 화면에 도착하게
   g.dummies?.clear();
-  for (const [uid, s] of g.pos) { returnCargo(room, s); s.burn = null; s.stunUntil = s.freezeUntil = s.iceHit = 0; s.slowUntil = 0; s.loot = null; if (s.dead) { s.dead = false; s.hp = maxHp(room, uid); s.respawnAt = 0; } }
+  for (const [uid, s] of g.pos) { returnCargo(room, s); s.burn = s.knock = s.dotDamage = null; s.stunUntil = s.freezeUntil = s.iceHit = 0; s.slowUntil = 0; s.loot = null; if (s.dead) { s.dead = false; s.hp = maxHp(room, uid); s.respawnAt = 0; } }
   for (const l of Object.values(g.lootable || {})) l.by = null;
 }
 
@@ -120,7 +121,7 @@ function throwBall(room, uid, p) {
     owner: uid, type: row.id, power, ult: false
   });
   Eco.addStat(room, uid, 'throws');
-  fx(room, { k: 'launch', x: Math.round(s.x), y: Math.round(s.y - 9), by: uid, b: row.id });
+  fx(room, { k: 'launch', x: Math.round(s.x), y: Math.round(s.y - 9), by: uid, b: row.id, ...d });
   return { ok: true, ammo: inv.ammo ? inv.ammo[row.id] : null, cd: Number(row.cooldown) };
 }
 
@@ -133,7 +134,7 @@ function ultimate(room, uid, p) {
   s.ult = 0; s.dig = null; face(s, d);
   const inv = Eco.invOf(room, uid);
   g.balls.push({ id: g.ballSeq++, x: s.x + d.dx * 6, y: s.y - 9 + d.dy * 4, dx: d.dx, dy: d.dy, ox: s.x, oy: s.y, sp: c.ultSpeed, left: dist, owner: uid, type: 'ult', power: throwPower(room, uid, inv), ult: true });
-  fx(room, { k: 'launch', x: s.x, y: s.y - 9, b: 'ult', by: uid });
+  fx(room, { k: 'launch', x: s.x, y: s.y - 9, b: 'ult', by: uid, ...d });
   return { ok: true };
 }
 
@@ -148,7 +149,34 @@ function freeze(room, vid, sec) {
   fx(room, { k: 'freeze', v: vid, x: s.x, y: s.y - 10, b: 'frost' });
 }
 
-function damage(room, vid, amount, byUid, type) {
+function knock(room, target, direction, scale = 1) {
+  const d = dirOf(direction), px = (room.cfg.combat.hitPushPx ?? 8) * scale;
+  if (!d || !px || target.dead) return;
+  const time = (room.cfg.combat.hitPushMs ?? 130) / 1000;
+  target.slide = null;
+  target.knock = { ...d, px, time, remaining: time };
+}
+function advanceKnock(target, dt, blocked) {
+  const k = target.knock; if (!k) return false;
+  const next = Math.max(0, k.remaining - dt);
+  const dist = k.px * (k.remaining ** 2 - next ** 2) / k.time ** 2;
+  const steps = Math.ceil(dist / 2);
+  for (let i = 0; i < steps; i++) {
+    const x = target.x + k.dx * dist / steps, y = target.y + k.dy * dist / steps;
+    if (blocked(x, y)) { target.knock = null; return true; }
+    target.x = x; target.y = y;
+  }
+  k.remaining = next;
+  if (!next) target.knock = null;
+  return true;
+}
+const damageText = amount => +(amount.toFixed(amount < 1 ? 2 : 1));
+function flushDamage(room, v) {
+  const dot = v.dotDamage; if (!dot) return;
+  fx(room, { k: 'damage', v: dot.v, by: dot.by, b: dot.b, x: Math.round(v.x), y: Math.round(v.y - 10), d: damageText(dot.amount) });
+  v.dotDamage = null;
+}
+function damage(room, vid, amount, byUid, type, direction = null, gradual = false) {
   const g = room.game, v = g.pos.get(vid), t = now();
   if (!v || v.dead || t < v.invulnUntil || amount <= 0) return false;
   if (type !== 'frost') v.iceHit = 0;
@@ -159,7 +187,15 @@ function damage(room, vid, amount, byUid, type) {
   if (v.loot) lootCancel(room, vid, '맞아서 금고 털기가 끊겼어요');
   const by = g.pos.get(byUid);
   if (by && byUid !== vid) by.ult = Math.min(room.cfg.combat.ultChargeNeeded, by.ult + amount * room.cfg.combat.ultChargePerDamage);
+  const impact = { x: Math.round(v.x), y: Math.round(v.y - 10), b: type, v: vid, by: byUid };
+  if (gradual) {
+    if (v.dotDamage && (v.dotDamage.by !== byUid || v.dotDamage.b !== type)) flushDamage(room, v);
+    v.dotDamage ??= { v: vid, by: byUid, b: type, amount: 0, nextAt: t + 360 };
+    v.dotDamage.amount += real;
+    if (!v.hp) flushDamage(room, v);
+  } else fx(room, { k: direction ? 'hit' : 'damage', ...impact, d: damageText(real) });
   if (v.hp <= 0) kill(room, vid, byUid, type);
+  else if (direction) knock(room, v, direction, type === 'ult' ? 1.5 : 1);
   return true;
 }
 
@@ -170,10 +206,9 @@ function applyHit(room, b, vid) {
   const dmg = (Number(row && row.damage) || 0) * b.power * distFactor(room, b, v);
   const ev = Number(row && row.effectValue) || 0, es = Number(row && row.effectSec) || 0;
   Eco.addStat(room, b.owner, 'hits');
-  fx(room, { k: 'hit', x: Math.round(v.x), y: Math.round(v.y - 10), b: b.type, v: vid, by: b.owner, d: Math.round(dmg) });
   if (b.type === 'ice' && es > 0) { v.slowUntil = t + es * 1000; v.slowPct = Math.max(0, Math.min(90, ev)); }
   if (b.type === 'magma' && es > 0) v.burn = { dps: ev * b.power, until: t + es * 1000, by: b.owner };
-  const hit = damage(room, vid, dmg, b.owner, b.type);
+  const hit = damage(room, vid, dmg, b.owner, b.type, b);
   if (hit && b.type === 'frost' && !v.dead) {
     if (v.iceHit && t - v.iceHit <= (room.cfg.combat.iceWindow ?? 4) * 1000) { v.iceHit = 0; freeze(room, vid, room.cfg.combat.iceFreezeSec ?? 2); }
     else v.iceHit = t;
@@ -196,8 +231,8 @@ function explode(room, b, x, y, radius, dmg, stunSec, skip) {
     if (uid === skip || s.dead || !enemies(room, b.owner, uid)) continue;
     if (Math.hypot(s.x - x, s.y - 9 - y) > radius) continue;
     if (stunSec > 0 && t >= s.invulnUntil) { s.stunUntil = Math.max(s.stunUntil, t + stunSec * 1000); s.dig = null; }
-    fx(room, { k: 'hit', x: Math.round(s.x), y: Math.round(s.y - 10), b: b.type, v: uid, by: b.owner });
-    damage(room, uid, dmg * distFactor(room, b, s), b.owner, b.type);
+    const direction = { dx: s.x - x, dy: s.y - 9 - y };
+    damage(room, uid, dmg * distFactor(room, b, s), b.owner, b.type, dirOf(direction) || b);
   }
 }
 
@@ -214,8 +249,7 @@ function landUlt(room, b, x, y, victim, wallX, wallY) {
     const v = g.pos.get(victim);
     if (!v || t < v.invulnUntil) return;
     fx(room, { k: 'boom', x: Math.round(x), y: Math.round(y), r: 22, b: 'ult' });
-    fx(room, { k: 'hit', x: Math.round(v.x), y: Math.round(v.y - 10), b: 'ult', v: victim, by: b.owner });
-    damage(room, victim, c.ultDamage * b.power, b.owner, 'ult');
+    damage(room, victim, c.ultDamage * b.power, b.owner, 'ult', b);
     freeze(room, victim, c.ultStunSec);
     return;
   }
@@ -228,7 +262,11 @@ function landUlt(room, b, x, y, victim, wallX, wallY) {
     const diff = +(g.snowmen[sm.team] - before).toFixed(1);
     Eco.addStat(room, b.owner, mine ? 'smHeal' : 'smDmg', Math.abs(diff));
     fx(room, { k: mine ? 'heal' : 'boom', x: sm.x * 16 + 8, y: sm.y * 16 + 4, r: 22, b: 'ult', side: sm.team, amt: diff, by: b.owner });
-    if (!mine) checkElim(room);
+    if (!mine && diff < 0) {
+      const impact = { x: sm.x * 16 + 8, y: sm.y * 16 + 4, by: b.owner, b: 'ult', d: -diff, structure: true };
+      fx(room, { k: 'hit', ...impact });
+      checkElim(room);
+    }
     return;
   }
   fx(room, { k: 'splat', x: Math.round(x), y: Math.round(y), b: 'ult' });
@@ -237,7 +275,7 @@ function landUlt(room, b, x, y, victim, wallX, wallY) {
 function land(room, b, x, y, victim, wallX, wallY) {
   if (b.bossShot) {
     if (victim != null) {
-      if (damage(room, victim, b.damage, null, b.bossShot)) fx(room, { k: 'hit', x: Math.round(x), y: Math.round(y), b: b.type, v: victim, d: Math.round(b.damage) });
+      damage(room, victim, b.damage, null, b.bossShot, b);
     } else fx(room, { k: 'splat', x: Math.round(x), y: Math.round(y), b: b.type });
     if (b.bossShot === 'santa' && victim != null) fx(room, { k: 'boom', x: Math.round(x), y: Math.round(y), r: 26, b: 'santa' });
     return;
@@ -254,7 +292,8 @@ function land(room, b, x, y, victim, wallX, wallY) {
 
 function kill(room, vid, byUid, type) {
   const g = room.game, v = g.pos.get(vid), t = now();
-  v.dead = true; v.hp = 0; v.burn = null; v.dig = null; v.ix = 0; v.iy = 0; v.deaths++;
+  flushDamage(room, v);
+  v.dead = true; v.hp = 0; v.burn = v.knock = v.dotDamage = null; v.dig = null; v.ix = 0; v.iy = 0; v.deaths++;
   v.respawnAt = t + Math.max(0, Number(room.cfg.player.respawnSec) || 0) * 1000;
   const k = g.pos.get(byUid);
   let gold = 0;
@@ -275,8 +314,9 @@ function kill(room, vid, byUid, type) {
     g.snowmen[side] = Math.max(0, +(before - snowMax(room) * (Number(room.cfg.snowman.deathMeltPct) || 0) / 100).toFixed(2));
     melt = before - g.snowmen[side];
   }
-  fx(room, { k: 'kill', v: vid, by: byUid, b: type, side, melt: +melt.toFixed(1), x: Math.round(v.x), y: Math.round(v.y), gold });
-  checkElim(room);
+  const impact = { k: 'kill', v: vid, by: byUid, b: type, side, melt: +melt.toFixed(1), x: Math.round(v.x), y: Math.round(v.y), gold };
+  fx(room, impact);
+  checkElim(room, kside && kside !== side && melt > 0 ? impact : null);
 }
 
 function revive(room, uid, s) {
@@ -289,12 +329,15 @@ function revive(room, uid, s) {
 
 function sideUids(room, side) { return [...room.players.keys()].filter(uid => room.game.combatH.baseIdOf(uid) === side); }
 
-function checkElim(room) {
+function checkElim(room, finish = null) {
   const g = room.game, H = g.combatH;
   for (const b of g.world.bases) {
     if (g.elim[b.id] || g.snowmen[b.id] > 0) continue;
     g.elim[b.id] = now();
-    for (const [uid, s] of g.pos) if (H.baseIdOf(uid) === b.id) { returnCargo(room, s); lootCancel(room, uid, ''); s.dead = true; s.hp = 0; s.respawnAt = Infinity; s.burn = null; }
+    for (const [uid, s] of g.pos) if (H.baseIdOf(uid) === b.id) {
+      if (!s.dead) fx(room, { k: 'death', v: uid, x: s.x, y: s.y });
+      returnCargo(room, s); lootCancel(room, uid, ''); s.dead = true; s.hp = 0; s.respawnAt = Infinity; s.burn = s.knock = s.dotDamage = null;
+    }
     // 마지막으로 이 눈사람을 녹인 편에게 탈락 보상
     const by = g.lastHit[b.id];
     const total = Number(room.cfg.reward.eliminateRewardTotal) || 0;
@@ -303,6 +346,10 @@ function checkElim(room) {
   }
   const alive = g.world.bases.filter(b => !g.elim[b.id]);
   if (room.tutorial) return;
+  const duel = g.tiebreak?.sides.map(id => g.elim[id] ? -1 : g.snowmen[id]);
+  if (finish && !g.finalKill && !g.lootWindow && !g.ending && ((g.initialSides >= 2 && alive.length === 1) || (duel && Math.max(...duel) - Math.min(...duel) >= .05))) {
+    g.finalKill = true; fx(room, { ...finish, k: 'finalkill' });
+  }
   if (g.initialSides >= 2 && alive.length <= 1 && !g.ending && !g.lootWindow) {
     const left = Object.entries(g.lootable).some(([id, l]) => g.elim[id] && !l.looted) || [...g.pos.values()].some(s => s.cargo);
     const win = Number(room.cfg.vault.lootWindowSec) || 0;
@@ -458,8 +505,9 @@ function practiceDummy(room, uid, p) {
 
 function hitDummy(room, shot, dummy) {
   const g = room.game, dmg = (shot.ult ? room.cfg.combat.ultDamage : (ballRow(room, shot.type)?.damage || 0) * distFactor(room, shot, dummy)) * shot.power;
+  const real = Math.min(dummy.hp, dmg);
   dummy.hp = Math.max(0, dummy.hp - dmg);
-  fx(room, { k: 'hit', x: dummy.x, y: dummy.y - 10, by: shot.owner, b: shot.type, d: Math.round(dmg) });
+  fx(room, { k: 'hit', x: dummy.x, y: dummy.y - 10, by: shot.owner, b: shot.type, d: damageText(real) });
   if (!dummy.hp) {
     g.dummies.delete(dummy.id);
     if (dummy.tutorial) g.tutorialBotDown = true;
@@ -495,16 +543,18 @@ function spawnBoss(room, kind) {
   const type = ['santa', 'grinch'].includes(kind) ? kind : Math.random() * 100 < c.grinchChance ? 'grinch' : 'santa';
   const hp = c.hp * Math.max(1, g.pos.size);
   g.bossUsed = true; g.boss = { type, ...spot, hp, max: hp, dir: 1, nextAt: now() + 850, aim: null, phase: 1, moving: false };
-  g.bossMove = { home: spot, dodge: null, dodgeReady: 0 };
+  g.bossMove = { home: spot, dodge: null, dodgeReady: 0, poise: c.poise, poiseAt: 0, staggerUntil: 0 };
   fx(room, { k: 'boss', type });
   return { ok: true };
 }
 
 function moveBoss(room, t, dt) {
   const g = room.game, b = g.boss, m = g.bossMove;
-  if (!b || !m || !dt || g.lootWindow || g.tiebreak || b.aim) return;
+  if (!b || !m || !dt || g.lootWindow || g.tiebreak) return;
   const w = g.world, c = room.cfg.boss;
   const clear = (x, y) => !g.combatH.blocked(w, x, y) && !WorldGen.inWater(w, x, y) && !w.bases.some(base => WorldGen.inHQ(base, Math.floor(x / 16), Math.floor((y - 2) / 16)));
+  if (advanceKnock(m, dt, (x, y) => !clear(x, y))) { b.x = m.x; b.y = m.y; b.moving = false; return; }
+  if (t < m.staggerUntil || b.aim) return;
   if (m.dodge && t >= m.dodge.until) m.dodge = null;
   if (!m.dodge && t >= m.dodgeReady) {
     let threat, soon = .4;
@@ -542,7 +592,7 @@ function moveBoss(room, t, dt) {
 
 function bossAttack(room, t) {
   const g = room.game, b = g.boss, c = room.cfg.boss;
-  if (!b || g.lootWindow || g.tiebreak || !c.attackDamage) return;
+  if (!b || g.lootWindow || g.tiebreak || !c.attackDamage || t < (g.bossMove?.staggerUntil || 0)) return;
   if (b.aim) {
     if (t < b.aim.at) return;
     const { dx, dy, skill, zones, length } = b.aim;
@@ -566,8 +616,7 @@ function bossAttack(room, t) {
         const along = (s.x - x) * dx + (s.y - y) * dy;
         const zone = (zones || []).find(z => Math.hypot(z.x - s.x, z.y - s.y) <= z.r);
         const hit = skill === 'dash' ? along >= 0 && along <= length && Math.abs((s.y - y) * dx - (s.x - x) * dy) <= 14 : zone;
-        if (!hit || !damage(room, uid, dmg, null, skin)) continue;
-        fx(room, { k: 'hit', x: s.x, y: s.y - 9, v: uid, b: skin, d: Math.round(dmg) });
+        if (!hit || !damage(room, uid, dmg, null, skin, skill === 'dash' ? { dx, dy } : dirOf({ dx: s.x - zone.x, dy: s.y - zone.y }) || { dx, dy })) continue;
         if (skill === 'freeze') freeze(room, uid, room.cfg.combat.iceFreezeSec ?? 2);
       }
     }
@@ -612,12 +661,28 @@ function bossAttack(room, t) {
   }
 }
 function hitBoss(room, b) {
-  const g = room.game, boss = g.boss, side = sideOf(room, b.owner), c = room.cfg.boss;
+  const g = room.game, boss = g.boss, m = g.bossMove, side = sideOf(room, b.owner), c = room.cfg.boss, t = now();
   if (!side || g.elim[side]) return;
-  boss.hp -= (b.ult ? room.cfg.combat.ultDamage : ballRow(room, b.type)?.damage || 0) * b.power;
-  fx(room, { k: 'hit', x: boss.x, y: boss.y - 12, by: b.owner, b: b.type });
+  const real = Math.min(boss.hp, (b.ult ? room.cfg.combat.ultDamage : ballRow(room, b.type)?.damage || 0) * b.power);
+  if (real <= 0) return;
+  boss.hp -= real;
+  fx(room, { k: 'hit', x: boss.x, y: boss.y - 12, by: b.owner, b: b.type, d: damageText(real), boss: boss.type });
   if (boss.hp > 0) {
     if (boss.phase === 1 && boss.hp <= boss.max * .30) { boss.phase = 2; fx(room, { k: 'bossrage', type: boss.type }); }
+    if (c.poise > 0 && m && t >= m.staggerUntil) {
+      if (t >= m.poiseAt) m.poise = c.poise;
+      m.poise -= real;
+      m.poiseAt = t + c.poiseResetSec * 1000;
+      if (m.poise <= 0) {
+        m.staggerUntil = t + c.staggerSec * 1000;
+        m.poiseAt = m.staggerUntil;
+        m.dodge = null; m.dodgeReady = Math.max(m.dodgeReady, m.staggerUntil + 300);
+        boss.aim = null; boss.moving = false; boss.nextAt = m.staggerUntil + 260;
+        Object.assign(m, { x: boss.x, y: boss.y });
+        knock(room, m, b, b.ult ? .85 : .55);
+        fx(room, { k: 'stagger', x: boss.x, y: boss.y - 12, boss: boss.type });
+      }
+    }
     return;
   }
   g.boss = null;
@@ -636,6 +701,7 @@ function hitBoss(room, b) {
     }
   }
   us.forEach(u => g.combatH.sendMe?.(u));
+  fx(room, { k: 'bossDown', x: boss.x, y: boss.y, boss: boss.type, by: b.owner, gold: c.gold, b: boss.type });
   fx(room, { k: 'bosswin', type: boss.type, side, amt: c.gold });
 }
 
@@ -665,7 +731,8 @@ function tick(room, dt) {
     }
     if (s.loot) { const p = room.players.get(uid); if (!p || !p.connected || s.dead) lootCancel(room, uid, ''); else if (t >= s.loot.endsAt) lootFinish(room, uid); }
     if (s.dead) { if (t >= s.respawnAt) revive(room, uid, s); continue; }
-    if (s.burn) { if (t >= s.burn.until) s.burn = null; else damage(room, uid, s.burn.dps * dt, s.burn.by, 'magma'); }
+    if (s.burn) { if (t >= s.burn.until) s.burn = null; else damage(room, uid, s.burn.dps * dt, s.burn.by, 'magma', null, true); }
+    if (s.dotDamage && t >= s.dotDamage.nextAt) flushDamage(room, s);
     if (!s.dead) s.ult = Math.min(c.ultChargeNeeded, s.ult + c.ultChargePerSec * dt);
   }
   // 눈덩이 이동 (4px 씩 나눠서 벽·사람 판정)
@@ -706,7 +773,7 @@ function tick(room, dt) {
 }
 
 // ---------------------------------------------------------- 화면으로 보내는 것
-const FLAG = { dead: 1, stun: 2, slow: 4, burn: 8, invuln: 16, loot: 32, freeze: 2048 };
+const FLAG = { dead: 1, stun: 2, slow: 4, burn: 8, invuln: 16, loot: 32, freeze: 2048, knock: 4096 };
 function flagsOf(s, t) {
   let f = 0;
   if (s.dead) f |= FLAG.dead;
@@ -716,6 +783,7 @@ function flagsOf(s, t) {
   if (t < s.slowUntil) f |= FLAG.slow;
   if (s.burn) f |= FLAG.burn;
   if (t < s.invulnUntil) f |= FLAG.invuln;
+  if (s.knock) f |= FLAG.knock;
   return f;
 }
 function speedMult(s, t) { return t < (s.slowUntil || 0) ? 1 - (s.slowPct || 0) / 100 : 1; }
@@ -728,7 +796,7 @@ function snapExtra(room, viewerId) {
       const s = g.pos.get(viewerId), near = s && Math.hypot(l.x - s.x, l.y - s.y) <= (Number(room.cfg.vault.lootRangePx) || 30) && g.combatH?.insideHQ(viewerId, l.base);
       const v = near ? Eco.vaultOf(room, id) : null;
       return [id, l.x, l.y, l.looted || l.outstanding || (room.tutorial && !g.tutorialBotDown) ? 1 : 0, v ? Math.max(Math.round(Number(room.cfg.vault.lootMinGold) || 0), Math.floor(Math.max(0, v.gold - v.pending) * (Number(room.cfg.vault.lootPct) || 0) / 100)) : null];
-    }), boss: g.boss, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
+    }), boss: g.boss ? { ...g.boss, staggered: t < (g.bossMove?.staggerUntil || 0) } : null, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
   if (g.dummies?.size) out.dummies = [...g.dummies.values()];
   out.keepers = (g.keepers || []).map(({ x, y, dir, side }) => ({ x, y, dir, side }));
   out.alarms = Object.entries(g.alarms || {}).filter(([, a]) => t >= a.at && t < a.until).flatMap(([side, a]) => {
@@ -834,5 +902,5 @@ function finalStandings(room) {
   return { sides, players, rounds: g.round, mvp: mvp ? mvp.uid : null, roundMvps: g.mvps || [] };
 }
 
-module.exports = { maxHp, start, stop, tick, throwBall, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill,
+module.exports = { maxHp, start, stop, tick, throwBall, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill, advanceKnock,
   lootStart, lootCancel, tiedTop, finalStandings, playerRows, spawnBoss, practiceDummy, returnCargo };
