@@ -451,7 +451,6 @@ function lootStart(room, uid) {
   const other = tg.l.by && tg.l.by !== uid && g.pos.get(tg.l.by);
   if (other && other.loot) return { ok: false, error: '다른 사람이 털고 있어요' };
   const v = Eco.vaultOf(room, tg.side), security = Eco.level(v, 'security'), c = room.cfg.growth || {};
-  if (!lootOffer(room, tg.side).limit) return { ok: false, error: '가져갈 수 있는 골드가 없어요' };
   if (security >= (room.cfg.vault.intrusionLevel ?? 7)) fx(room, { k: 'intrusion', side: tg.side, v: uid });
   s.vaultTraps ||= new Set();
   if (security >= c.stunLevel && !s.vaultTraps.has(tg.side) && c.stun > 0) {
@@ -460,7 +459,7 @@ function lootStart(room, uid) {
     return { ok: false, error: '금고 보안에 잠깐 기절했어요. 풀리면 다시 시도하세요' };
   }
   const sec = Eco.vaultOpenSeconds(room.cfg, v);
-  s.loot = { side: tg.side, endsAt: now() + sec * 1000, sec, ready: false };
+  s.loot = { side: tg.side, endsAt: now() + sec * 1000, sec, ready: false, packed: {} };
   s.ix = 0; s.iy = 0; s.dig = null;
   tg.l.by = uid;
   fx(room, { k: 'lootstart', v: uid, side: tg.side });
@@ -476,8 +475,19 @@ function lootCancel(room, uid, why) {
 function lootOffer(room, side) {
   const v = Eco.vaultOf(room, side), vc = room.cfg.vault;
   const balance = Math.max(0, Math.floor(v.gold - v.pending));
-  const limit = Math.min(balance, Math.max(Math.floor(balance * (Number(vc.lootPct) || 0) / 100), Math.round(Number(vc.lootMinGold) || 0)));
-  return { balance, limit };
+  return { balance, limit: lootLimit(vc, balance) };
+}
+function lootLimit(vc, balance) {
+  return Math.min(balance, Math.max(Math.floor(balance * (Number(vc.lootPct) || 0) / 100), Math.round(Number(vc.lootMinGold) || 0)));
+}
+function lootView(room, s) {
+  const loot = s.loot; if (!loot) return null;
+  const { endsAt, sec, side, ready } = loot;
+  if (!ready) return { endsAt, sec, side };
+  const taken = s.cargo?.taken || 0, { balance } = lootOffer(room, side), v = Eco.vaultOf(room, side);
+  // Compute the live allowance as if this opener's own transfers had not reduced the balance.
+  const limit = Math.max(0, lootLimit(room.cfg.vault, balance + taken) - taken);
+  return { endsAt, sec, side, ready, limit, taken, packed: loot.packed, security: Eco.level(v, 'security'), interest: Eco.level(v, 'interest') };
 }
 function lootRemaining(room) {
   const g = room.game;
@@ -490,24 +500,30 @@ function lootAtVault(room, uid, s, l) {
 function lootTake(room, uid, payload) {
   const e = canAct(room, uid); if (e) return { ok: false, error: e };
   const g = room.game, s = g.pos.get(uid), side = s.loot?.side, l = g.lootable[side];
-  if (!s.loot?.ready || now() >= s.loot.expires || l?.by !== uid || l.looted || l.outstanding || s.cargo || !lootAtVault(room, uid, s, l)) return { ok: false, error: '금고를 다시 열어 주세요' };
-  const { limit } = lootOffer(room, side), take = payload.amount;
-  if (!Number.isSafeInteger(take) || take <= 0 || take > limit || (take % 100 !== 0 && take % 100 !== limit % 100)) return { ok: false, error: '가져갈 수 있는 금액이 달라졌어요. 다시 골라 주세요.' };
-  s.loot = null;
+  const cargo = s.cargo;
+  if (!s.loot?.ready || now() >= s.loot.expires || l?.by !== uid || l.looted || (cargo ? cargo.side !== side || cargo.recovering : l.outstanding) || !lootAtVault(room, uid, s, l)) return { ok: false, error: '금고를 다시 열어 주세요' };
+  const { limit } = lootView(room, s), take = payload.amount;
+  const bundle = take === 1000 ? limit >= 1000 : take === 500 ? limit % 1000 >= 500 : take === 100 ? limit % 500 >= 100 : Number.isSafeInteger(take) && take > 0 && take === limit % 100;
+  if (!bundle) return { ok: false, error: '남은 묶음이 달라졌어요. 다시 골라 주세요.', loot: lootView(room, s) };
   const vc = room.cfg.vault, v = Eco.vaultOf(room, side);
   l.openUntil = now() + 3600;
-  l.openCoins = Math.min(20, Math.ceil(take / 100));
   v.gold -= take;
-  const level = Eco.level(v, 'security'), siren = (room.tutorial && side === 'practice') || level >= (vc.sirenLevel ?? 4);
-  const at = now() + (room.tutorial ? 0 : (vc.alarmDelay ?? 3) * 1000);
-  g.alarms[side] = { at, until: now() + (vc.alarmDuration ?? 6) * 1000, siren };
+  if (!cargo) {
+    const level = Eco.level(v, 'security'), siren = (room.tutorial && side === 'practice') || level >= (vc.sirenLevel ?? 4);
+    const at = now() + (room.tutorial ? 0 : (vc.alarmDelay ?? 3) * 1000);
+    g.alarms[side] = { at, until: now() + (vc.alarmDuration ?? 6) * 1000, siren };
+    l.outstanding = 1;
+    s.cargo = { side, amount: 0, taken: 0 };
+  }
   const p = room.players.get(uid);
   Eco.vaultLog(v, `${p ? p.username : '?'} 님이 털어 감 (-${take}G)`);
-  l.by = null; l.outstanding = 1;
-  s.cargo = { side, amount: take, taken: take };
+  s.cargo.amount += take; s.cargo.taken += take;
+  const packed = s.loot.packed ||= {};
+  const kind = take < 100 ? 'change' : String(take), item = packed[kind] ||= { n: 0, amount: 0 };
+  item.n++; item.amount += take;
   fx(room, { k: 'cargo', v: uid, amt: take });
   sideUids(room, side).forEach(u => g.combatH.sendMe?.(u));
-  return { ok: true };
+  return { ok: true, loot: lootView(room, s) };
 }
 
 function returnCargo(room, s, delivered = false) {
@@ -533,6 +549,7 @@ function settleGroundCargo(room) {
 }
 function deliverCargo(room, uid, s, mine) {
   const { side, amount, recovering } = s.cargo, l = room.game.lootable[side];
+  if (s.loot) lootCancel(room, uid, '');
   if (recovering) {
     returnCargo(room, s, true);
     fx(room, { k: 'recovered', v: uid, amt: amount });
@@ -886,7 +903,7 @@ function tick(room, dt) {
       const l = g.lootable[s.loot.side];
       if (!room.players.get(uid)?.connected || s.dead || !lootAtVault(room, uid, s, l)) lootCancel(room, uid, '금고에서 벗어나 열기가 취소됐어요');
       else if (!s.loot.ready && t >= s.loot.endsAt) { s.loot.ready = true; s.loot.expires = t + 20000; }
-      else if (s.loot.ready && t >= s.loot.expires) lootCancel(room, uid, '선택 시간이 끝나 금고가 닫혔어요');
+      else if (s.loot.ready && t >= s.loot.expires) lootCancel(room, uid, '금고를 열어 둘 수 있는 시간이 끝났어요');
     }
     if (s.dead) { if (!g.tiebreak && g.snowmen[sideOf(room, uid)] > 0 && t >= s.respawnAt && room.players.get(uid)?.connected) revive(room, uid, s); continue; }
     if (s.burn) { if (t >= s.burn.until) s.burn = null; else damage(room, uid, s.burn.dps * dt, s.burn.by, 'magma', null, true); }
@@ -956,10 +973,9 @@ function snapExtra(room, viewerId) {
   const side = sideOf(room, viewerId);
   const out = { b: (g.balls || []).map(b => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, b.type, +b.dx.toFixed(3), +b.dy.toFixed(3), Math.round(b.sp), Math.round(b.left), b.owner, b.rage ? 1 : 0]), fx: (g.fxOut || []).filter(f => f.k === 'intrusion' ? f.side === side : ['cargo', 'lootstart', 'lootcancel', 'recovered'].includes(f.k) ? f.v === viewerId : true).map(f => f.k === 'loot' && f.to !== side ? { ...f, amt: undefined } : f), el: Object.keys(g.elim || {}),
     lt: Object.entries(g.lootable || {}).map(([id, l]) => {
-      const s = g.pos.get(viewerId), near = s && Math.hypot(l.x - s.x, l.y - s.y) <= (Number(room.cfg.vault.lootRangePx) || 30) && g.combatH?.insideHQ(viewerId, l.base);
-      const offer = near ? lootOffer(room, id) : null;
+      const s = g.pos.get(viewerId);
       const visible = s && g.combatH?.insideHQ(viewerId, l.base);
-      return [id, l.x, l.y, l.looted || l.outstanding || (offer && !offer.limit) || (room.tutorial && !g.tutorialBotDown) ? 1 : 0, null, t < l.openUntil ? (visible ? l.openCoins : -1) : null];
+      return [id, l.x, l.y, l.looted || l.outstanding || (room.tutorial && !g.tutorialBotDown) ? 1 : 0, null, visible && t < l.openUntil ? 0 : null];
     }), boss: g.boss ? { ...g.boss, staggered: t < (g.bossMove?.staggerUntil || 0) } : null, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
   if (g.dummies?.size) out.dummies = [...g.dummies.values()].map(({ knock, ...dummy }) => dummy);
   out.alarms = Object.entries(g.alarms || {}).filter(([id]) => g.lootable[id]?.outstanding > 0).map(([side, a]) => ({ side, notice: t < a.until, siren: a.siren && t >= a.at, light: t >= a.at }));
@@ -967,7 +983,7 @@ function snapExtra(room, viewerId) {
   if (s && g.phase === 'battle') {
     const inv = g.inv.get(viewerId);
     out.me = { hp: Math.round(s.hp), hpRatio: s.hp / maxHp(room, viewerId), max: maxHp(room, viewerId), ult: Math.floor(s.ult), ultMax: room.cfg.combat.ultChargeNeeded, dead: !!s.dead, frozen: !s.dead && t < s.freezeUntil, respawnIn: s.dead && isFinite(s.respawnAt) ? Math.max(0, s.respawnAt - t) : null, elim: elimOf(room, viewerId), slow: speedMult(s, t), ammo: inv ? inv.ammo : {}, k: s.kills, d: s.deaths, cargo: s.cargo?.amount || 0,
-      loot: s.loot ? { endsAt: s.loot.endsAt, sec: s.loot.sec, side: s.loot.side, ...(s.loot.ready ? { ready: true, limit: lootOffer(room, s.loot.side).limit } : {}) } : null };
+      loot: lootView(room, s) };
   }
   return out;
 }

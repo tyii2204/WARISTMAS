@@ -52,7 +52,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await host.waitForFunction(() => document.body.dataset.phase === 'gather');
     const qa = { ...accounts[0].user, isAdmin: true };
     const g = room.game, first = Eco.invOf(room, a), second = Eco.invOf(room, b), v = Eco.vaultOf(room, own);
-    first.gold = 1427; second.gold = 0; v.gold = 1350;
+    first.gold = 1827; second.gold = 0; v.gold = 1350; v.growth = { security: 4, interest: 7 };
     assert.ok(Rooms.adminSkipPhase(qa).ok);
     await host.waitForFunction(() => document.body.dataset.phase === 'prepare' && WGame.G.me);
     const clock = mate.locator('#prepare-clock');
@@ -110,21 +110,22 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     assert.equal(await pile(host, 'wd', 0).locator('.vault-picked').textContent(), '×2');
     await host.locator('[data-vault-reset]').click();
     assert.equal(await total(host, 'wd').textContent(), '0G'); assert.equal(await total(host, 'dep').textContent(), '0G');
-    assert.equal(first.gold, 1427); assert.equal(v.gold, 1350);
+    assert.equal(first.gold, 1827); assert.equal(v.gold, 1350);
+    assert.equal(await host.locator('.vault-safe .vault-shelf').getAttribute('data-steel'), 'reinforced');
     await host.locator('#shop-body').evaluate(el => { el.scrollTop = 0; });
     await host.screenshot({ path:'/tmp/opencode/v019-vault-before-drag.png' });
     await mouseDrag(host, pile(host, 'dep', 1), zone(host, 'wd'));
     await mate.waitForFunction(() => document.querySelector('.vault-safe strong')?.textContent === '1,850G');
     await host.waitForFunction(() => document.querySelector('.vault-safe strong')?.textContent === '1,850G' && document.querySelector('[data-pile=wd]')?.dataset.dragDisabled === 'false');
-    assert.equal(first.gold, 927); assert.equal(v.gold, 1850);
+    assert.equal(first.gold, 1327); assert.equal(v.gold, 1850);
     await mouseDrag(host, pile(host, 'wd', 0), zone(host, 'dep'), async () => {
       assert.ok((await emit(mate, 'game:act', { name: 'withdraw', amount: 100 })).ok);
       await mate.waitForFunction(() => document.querySelector('.vault-safe strong')?.textContent === '1,750G');
       assert.equal(await host.locator('.vault-safe strong').textContent(), '1,850G');
     });
-    await host.waitForFunction(() => document.querySelector('.vault-pocket strong')?.textContent === '1,027G');
+    await host.waitForFunction(() => document.querySelector('.vault-pocket strong')?.textContent === '1,427G');
     await mouseDrag(host, pile(host, 'dep', 0), zone(host, 'wd'));
-    await host.waitForFunction(() => document.querySelector('.vault-pocket strong')?.textContent === '927G');
+    await host.waitForFunction(() => document.querySelector('.vault-pocket strong')?.textContent === '1,327G');
     await touchDrag(pile(mate, 'dep', 0), zone(mate, 'wd'));
     await mate.waitForFunction(() => document.querySelector('.vault-safe strong')?.textContent === '1,850G');
     await touchDrag(pile(mate, 'wd', 0), zone(mate, 'dep'));
@@ -202,7 +203,9 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
 
     // Real loot action as the enemy, then simulate a fatal hit at a clear floor tile.
     const l = g.lootable[own], carrier = g.pos.get(c), picker = g.pos.get(b);
-    v.gold = 2430;
+    const gold = 4430;
+    v.gold = gold;
+    assert.equal(await enemy.locator(`#hud-snow [data-side="${own}"]`).getByText('금고', { exact: false }).count(), 0);
     Object.assign(carrier, { x: l.x, y: l.y + 11 });
     await enemy.waitForFunction(() => WGame.nearInfo()?.kind === 'loot');
     await enemy.keyboard.press('e');
@@ -210,30 +213,35 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     carrier.loot.endsAt = 0; Combat.tick(room, 0);
     await enemy.locator('#raid-vault[open]').waitFor();
     assert.equal(await host.locator('#raid-vault[open]').count(), 0);
+    assert.equal(await enemy.locator('.raid-safe .vault-shelf').getAttribute('data-steel'), 'reinforced');
+    assert.equal(await pile(enemy, 'raid', 2).getAttribute('data-count'), '2');
     await mouseDrag(enemy, pile(enemy, 'raid', 2), enemy.locator('[data-raid-bag]'));
-    assert.equal(await enemy.locator('#raid-vault .is-picked').count(), 1);
-    assert.equal(await enemy.locator('[data-raid-bag] output').textContent(), '1,000G');
+    await enemy.getByLabel('가방에 담은 금액').filter({ hasText: '1,000G' }).waitFor();
+    assert.equal(await pile(enemy, 'raid', 2).getAttribute('data-count'), '1');
+    assert.equal(v.gold, 3430);
     assert.equal(await enemy.locator('.raid-bag-item svg').count(), 1);
     assert.equal(await enemy.locator('.raid-bag-item small').textContent(), '1,000G');
     await enemy.screenshot({ path: '/tmp/opencode/waristmas-raid-desktop.png' });
-    v.gold = 156;
-    await enemy.locator('#raid-vault [role=status]').getByText('잔액이 달라졌어요.', { exact: false }).waitFor();
+    await mouseDrag(enemy, pile(enemy, 'raid', 2), enemy.locator('[data-raid-bag]'));
+    await enemy.getByLabel('가방에 담은 금액').filter({ hasText: '2,000G' }).waitFor();
+    assert.equal(await pile(enemy, 'raid', 2).count(), 0);
+    assert.equal(v.gold, 2430);
     await enemy.keyboard.press('Escape');
     await enemy.locator('#raid-vault[open]').waitFor({ state: 'hidden' });
-    assert.equal(v.gold, 156);
-    v.gold = 370; const gold = v.gold;
     await enemy.waitForFunction(() => !WGame.G.bm?.loot);
-    Object.assign(carrier, { x: l.x, y: l.y + 11 });
-    assert.ok((await emit(enemy, 'game:act', { name: 'loot' })).ok);
-    carrier.loot.endsAt = 0;
-    await pile(enemy, 'raid', 0).click(); await enemy.locator('[data-raid-take]').click();
     await enemy.locator('#cargo-hud').waitFor();
     const stolen = carrier.cargo.taken;
-    assert.equal(v.gold, gold - stolen); assert.equal(stolen, 100);
+    assert.equal(v.gold, gold - stolen); assert.equal(stolen, 2000);
     await host.locator('#vault-alert').filter({ hasText: '눈바람 팀의 금고가 털렸어요!' }).waitFor();
     const away = [4, 5, 6, 7, 8].map(n => ({ x: l.base.x * 16 + 8, y: (l.base.y + n) * 16 + 10 })).find(({ x, y }) => !World.feetBlocked(g.world, x, y) && !World.inWater(g.world, x, y));
     assert.ok(away);
     Object.assign(carrier, away); Combat.kill(room, c, a, 'basic');
+    carrier.respawnAt = Date.now() + 30000;
+    await enemy.waitForFunction(() => WGame.G.bm?.dead && WGame.nearInfo()?.kind === 'shop');
+    await enemy.keyboard.press('e');
+    await enemy.locator('#modal-shop:not(.hidden)').getByText('부활을 기다리는 동안', { exact: false }).waitFor();
+    assert.equal(await vaultTab(enemy).isVisible(), false);
+    await enemy.locator('#modal-shop [data-close]').click();
     const ground = g.drops.find(d => d.recovery); assert.ok(ground);
     Object.assign(picker, away);
     const picked = await emit(mate, 'game:act', { name: 'pickup', id: ground.id });
@@ -244,22 +252,27 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     assert.equal(v.gold, gold); assert.equal(picker.cargo, null);
     assert.equal(Eco.statOf(room, b).loot, 0); assert.equal(Eco.statOf(room, c).loot, 0);
 
-    // A touch player can choose only the change and deliver it without crediting their wallet.
+    // A touch player can move cash and change separately without crediting their wallet.
     const rival = g.lootable[other], rivalVault = Eco.vaultOf(room, other), walletBefore = second.gold;
-    rivalVault.gold = 57;
+    rivalVault.gold = 457;
     Object.assign(picker, { x: rival.x, y: rival.y + 11 });
     assert.ok((await emit(mate, 'game:act', { name: 'loot' })).ok);
     picker.loot.endsAt = 0;
-    await mate.locator('[data-pile=raid][data-value="3"]').waitFor();
+    await pile(mate, 'raid', 0).waitFor();
+    assert.equal(await pile(mate, 'raid', 0).getAttribute('data-count'), '2');
+    await touchDrag(pile(mate, 'raid', 0), mate.locator('[data-raid-bag]'));
+    await mate.getByLabel('가방에 담은 금액').filter({ hasText: '100G' }).waitFor();
+    assert.equal(rivalVault.gold, 357);
+    assert.equal(await pile(mate, 'raid', 0).getAttribute('data-count'), '1');
     await touchDrag(pile(mate, 'raid', 3), mate.locator('[data-raid-bag]'));
-    await mate.waitForFunction(() => document.querySelector('#raid-vault output')?.textContent === '57G');
-    assert.equal(await mate.locator('.raid-bag-item svg').count(), 1);
-    assert.equal(await mate.locator('.raid-bag-item small').textContent(), '57G');
+    await mate.getByLabel('가방에 담은 금액').filter({ hasText: '128G' }).waitFor();
+    assert.equal(await mate.locator('.raid-bag-item svg').count(), 2);
+    assert.deepEqual(await mate.locator('.raid-bag-item small').allTextContents(), ['100G', '28G']);
     assert.ok(await mate.locator('[data-raid-take]').evaluate(b => b.getBoundingClientRect().bottom <= b.closest('dialog').getBoundingClientRect().bottom - 4));
     await mate.screenshot({ path: '/tmp/opencode/waristmas-raid-touch.png' });
     await mate.locator('[data-raid-take]').tap(); await mate.locator('#cargo-hud').waitFor();
     Object.assign(picker, { x: l.x, y: l.y + 11 }); Combat.tick(room, 0);
-    assert.equal(v.gold, gold + 57); assert.equal(second.gold, walletBefore); assert.equal(rivalVault.gold, 0);
+    assert.equal(v.gold, gold + 128); assert.equal(second.gold, walletBefore); assert.equal(rivalVault.gold, 329);
 
     room.cfg.boss.hp = 1;
     assert.ok(Combat.spawnBoss(room, 'santa').ok);

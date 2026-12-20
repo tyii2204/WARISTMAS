@@ -566,7 +566,7 @@ function startTutorial(user, outfit) {
     if (step === 'dig' && Eco.bagCount(inv)) tutorialStep(room, 'tackle');
     if (step === 'tackle' && room.tutorial.tackled && !s?.slide) tutorialStep(room, 'bag');
     if (step === 'attack' && g.tutorialBotDown) tutorialStep(room, 'loot');
-    if (step === 'loot' && s?.cargo) tutorialStep(room, 'carry');
+    if (step === 'loot' && s?.cargo && !s.loot) tutorialStep(room, 'carry');
     if (step === 'carry' && Eco.statOf(room, user.id).loot > 0) tutorialStep(room, 'done');
     else if (step === 'carry' && !s?.cargo) tutorialStep(room, 'loot');
   };
