@@ -129,8 +129,9 @@ function throwBall(room, uid, p) {
   const charged = chargeMs > 0 ? Math.max(0, Math.min(1, (t - startedAt) / chargeMs)) : 1;
   s.throwCharge = null;
   const fullPower = throwPower(room, uid, inv), baseDamage = Number(row.damage) || 0;
-  const weakPower = baseDamage > 0 ? Math.min(fullPower, 1 / baseDamage) : 0;
-  const power = weakPower + (fullPower - weakPower) * charged;
+  const weakPower = baseDamage > 0 ? Math.min(fullPower, .25 / baseDamage) : 0;
+  // Reduce tap and short-charge damage without changing full charge or fire rate.
+  const power = weakPower + (fullPower - weakPower) * charged ** 2;
   const { range, v0 } = Motion.throwProfile(charged, minR, maxR, baseSpeed);
   g.balls.push({
     id: g.ballSeq++, x: s.x, y: s.y - 9, dx: d.dx, dy: d.dy, ox: s.x, oy: s.y,

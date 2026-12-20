@@ -7,17 +7,14 @@
   <g id="bolt"><path fill="#111a27" d="M0 1h4v4H0z"/><path fill="#a5bac7" d="M0 0h4v3H0z"/><path fill="#e2e9e8" d="M0 0h2v1H0z"/><path fill="#405463" d="M2 1h2v2H2z"/></g>
  </defs>
  <path fill="#09111b" d="M0 0h500v216H0z"/>
- <path fill="#273545" d="M18 13h464l-62 42H80z"/>
- <path fill="#223343" d="M18 13l62 42v96l-62 50zm464 0l-62 42v96l62 50z"/>
- <path fill="url(#wall)" d="M80 55h340v96H80z"/>
- <path fill="url(#floor)" d="M80 151h340l62 50H18z"/>
+ <path fill="#263746" d="M18 13h464L376 52H124z"/>
+ <path fill="#263a4a" d="M18 13l106 39v77L18 201z"/>
+ <path fill="#1a2a3b" d="M482 13L376 52v77l106 72z"/>
+ <path fill="url(#wall)" d="M124 52h252v77H124z"/>
+ <path fill="url(#floor)" d="M124 129h252l106 72H18z"/>
  <path fill="url(#marks)" d="M18 13h464v188H18z"/>
- <path fill="#172737" d="M79 54h342v3H79zm1 41h340v2H80zm0 28h340v3H80zm0 25h340v3H80zm161-91h3v65h-3zm117 40h3v26h-3zM18 76l62 12v2L18 80zm402 12l62-12v4l-62 10zM18 130l62-7v3l-62 8zm402-7l62 7v4l-62-8zM61 168h378l4 3H57zm-27 20h431l4 3H30z"/>
- <path fill="#738995" opacity=".7" d="M82 58h337v1H82zm0 39h337v1H82zm0 29h337v1H82zm101 25h2l-27 50h-3zm112 0h2l25 50h-3z"/>
- <path fill="#15202e" d="M91 140h118l17 12v20H75v-20zm223 4h77l22 14v13H295v-14z"/>
- <path fill="#566e7b" d="M91 139h118l17 13H75zm223 4h77l22 14H295z"/>
- <path fill="#88a0a7" d="M75 152h151v3H75zm220 5h118v3H295z"/>
- <path fill="#354453" d="M81 157h139v11H81zm219 5h107v7H300z"/>
+ <path fill="#152637" d="M123 51h254v3H123zm1 37h252v2H124zm0 38h252v3H124zM18 72l106 16v2L18 76zm358 16l106-16v4L376 90zM18 130l106-20v2L18 134zm358-20l106 20v4l-106-22zM103 143h294l4 2H99zm-27 18h348l5 3H71zm-39 25h426l6 4H31z"/>
+ <path fill="#9ab3bb" opacity=".42" d="M124 54h252v1H124zm0 37h252v1H124zm0 39h252v1H124zm65 0h2l-49 70h-3zm120 0h2l50 70h-3zM18 199l106-71v2L20 201zm358-71l106 71v2L376 130z"/>
  <path fill="url(#beam)" d="M212 39h76l142 158H70z"/>
  <path fill="#172326" d="M204 30h92v13h-92z"/><path fill="#9d986b" d="M207 32h86v10h-86z"/>
  <path fill="#fff5bb" d="M213 34h74v6h-74z"/><path fill="#f9ce7a" d="M216 40h68v2h-68z"/>
@@ -25,5 +22,5 @@
  <path fill="#8fa8b4" d="M1 1h498v3H1zM1 206h498v2H1zM2 11h3v193H2zm485 0h3v193h-3z"/>
  <path fill="#172431" d="M10 10h480v4H10zm0 190h480v5H10zm2-186h6v187h-6zm470 0h5v187h-5z"/>
  <path fill="#638089" d="M6 26h21v12H6zm0 148h21v12H6z"/><path fill="#243640" d="M9 29h18v4H9zm0 148h18v4H9z"/>
- <use href="#bolt" x="27" y="4"/><use href="#bolt" x="247" y="4"/><use href="#bolt" x="468" y="4"/><use href="#bolt" x="28" y="210"/><use href="#bolt" x="247" y="210"/><use href="#bolt" x="468" y="210"/><use href="#bolt" x="84" y="61"/><use href="#bolt" x="412" y="61"/><use href="#bolt" x="84" y="103"/><use href="#bolt" x="412" y="103"/>
+ <use href="#bolt" x="27" y="4"/><use href="#bolt" x="247" y="4"/><use href="#bolt" x="468" y="4"/><use href="#bolt" x="28" y="210"/><use href="#bolt" x="247" y="210"/><use href="#bolt" x="468" y="210"/><use href="#bolt" x="129" y="60"/><use href="#bolt" x="367" y="60"/><use href="#bolt" x="129" y="98"/><use href="#bolt" x="367" y="98"/>
 </svg>
