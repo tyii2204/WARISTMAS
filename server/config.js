@@ -9,10 +9,11 @@
  */
 const { db } = require('./db');
 const DEFAULTS = require('./defaultConfig');
+const Levels = require('./levels');
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // 저장된 설정의 버전. 규칙이 크게 바뀌면 올리고, 아래 migrate 에서 한 번만 고칩니다.
-const VERSION = 13;
+const VERSION = 14;
 const oldBands = (items) => [{ max: items.firstMax.value, points: items.firstPoints.value }, { max: items.secondMax.value, points: items.secondPoints.value }, { max: null, points: items.lastPoints.value }];
 function bandErrors(bands) {
   if (!Array.isArray(bands) || bands.length < 1 || bands.length > 20) return ['승점 구간은 1개부터 20개까지 설정할 수 있어요.'];
@@ -79,6 +80,13 @@ function migrate(saved) {
     if (interest?.value === '금고에 이자가 붙었어요! 상점을 닫고 전투 시작을 눌러요.') interest.value = DEFAULTS.settings.tutorial.items.interest.value;
     for (const row of saved.tables?.snowballs?.rows || []) row.cooldown = Math.min(60, Math.max(.1, Number(row.cooldown) || .5));
   }
+  if ((saved.version || 0) < 14) {
+    const rows = saved.tables?.levels?.rows;
+    if (rows?.length === 20 && rows.every((r, i) => r.level === i + 1 && r.xp === i * 100)) delete saved.tables.levels;
+    const guide = saved.settings?.tutorial?.items;
+    const old = { buy: '상점의 눈덩이 탭에서 눈덩이를 구매해요.', upgrade: '상점의 강화 탭에서 원하는 능력치를 한 번 강화해요.', deposit: '금고 탭에서 골드를 넣어 봐요. 다음 라운드에 받을 이자도 확인할 수 있어요.' };
+    for (const [key, value] of Object.entries(old)) if (guide?.[key]?.value === value) guide[key].value = DEFAULTS.settings.tutorial.items[key].value;
+  }
   saved.version = VERSION;
   return saved;
 }
@@ -116,7 +124,20 @@ function load() {
   const row = db.prepare('SELECT data FROM config WHERE id = 1').get();
   const saved = row ? JSON.parse(row.data) : null;
   cache = mergeWithDefaults(saved);
-  if (!row || (saved.version || 0) < VERSION) persist(cache);
+  if (!row || (saved.version || 0) < VERSION) db.transaction(() => {
+    const oldRows = saved?.tables?.levels?.rows ?? Array.from({ length: 20 }, (_, i) => ({ level: i + 1, xp: i * 100 }));
+    const oldStep = saved?.settings?.progression?.items?.step?.value ?? 100;
+    const next = cache.tables.levels.rows, { step, rise } = cache.settings.progression.items;
+    // Keep the old level and fraction of progress; ranking contribution is untouched.
+    const save = db.prepare('UPDATE profiles SET xp = ? WHERE user_id = ?');
+    for (const p of db.prepare('SELECT user_id, xp FROM profiles WHERE xp > 0').all()) {
+      const l = Levels.levelFor(p.xp, oldRows, oldStep);
+      const a = Levels.xpFor(l, oldRows, oldStep), b = Levels.xpFor(l + 1, oldRows, oldStep);
+      const c = Levels.xpFor(l, next, step.value, rise.value), d = Levels.xpFor(l + 1, next, step.value, rise.value);
+      save.run(c + Math.floor((p.xp - a) / (b - a) * (d - c)), p.user_id);
+    }
+    persist(cache);
+  })();
   return cache;
 }
 

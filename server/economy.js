@@ -155,6 +155,7 @@ function buyUpgrade(room, uid, p) {
 function powerOf(cfg, inv) { return 1 + bonus(cfg, inv, 'throw') / 100; }
 function buyCount(inv, p, price) {
   const n = Math.max(0, Math.min(1000, Math.floor(Number(p.n) || 1))), max = price > 0 ? Math.floor(inv.gold / price) : 1000;
+  if (p.all === true && price > 0) return Math.max(0, max);
   return p.exact && n > max ? 0 : Math.max(0, Math.min(n, max));
 }
 
@@ -262,8 +263,8 @@ function buyFromVault(room, uid, payload, buy) {
 
 function deposit(room, uid, p) {
   const inv = invOf(room, uid), pl = room.players.get(uid);
-  const amt = p.all ? inv.gold : Math.min(inv.gold, Math.floor(Number(p.amount) || 0));
-  if (amt <= 0) return no('넣을 금액을 적어 주세요');
+  const amt = p.all === true ? inv.gold : Number(p.amount);
+  if (!Number.isSafeInteger(amt) || amt <= 0) return no('입금할 금액을 골라 주세요');
   if (amt > inv.gold) return no('가진 골드보다 많이 넣을 수 없어요');
   const v = vaultOf(room, vaultIdOf(room, uid));
   inv.gold -= amt; v.gold += amt;
@@ -273,9 +274,9 @@ function deposit(room, uid, p) {
 function withdraw(room, uid, p, done) {
   const inv = invOf(room, uid), pl = room.players.get(uid);
   const v = vaultOf(room, vaultIdOf(room, uid));
-  const amt = p.all ? v.gold - v.pending : Math.min(v.gold - v.pending, Math.floor(Number(p.amount) || 0));
-  if (amt <= 0) return no('꺼낼 금액을 적어 주세요');
-  if (amt > v.gold - v.pending) return no('금고에 그만큼 없어요');
+  const amt = p.all === true ? v.gold - v.pending : Number(p.amount);
+  if (!Number.isSafeInteger(amt) || amt <= 0) return no('출금할 금액을 골라 주세요');
+  if (amt > v.gold - v.pending) return no('출금할 수 있는 금고 잔액이 줄었어요. 금액을 다시 골라 주세요');
   const delay = Number(room.cfg.vault.withdrawDelaySec) || 0;
   const finish = () => {
     v.pending -= amt;

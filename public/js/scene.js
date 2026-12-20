@@ -37,7 +37,7 @@
     cv.width = window.innerWidth; cv.height = window.innerHeight;
     snow.width = cv.width; snow.height = cv.height;
     zoom = Math.max(2, Math.round(Math.min(cv.width / 400, cv.height / 240)));
-    view.width = Math.ceil(cv.width / zoom); view.height = Math.ceil(cv.height / zoom);
+    view.width = Math.ceil(cv.width / zoom) + 2; view.height = Math.ceil(cv.height / zoom) + 2;
     floor.width = shadows.width = view.width; floor.height = shadows.height = view.height;
     dirty = true;
     flakes = Array.from({ length: Math.round(view.width * view.height / 700) }, () => fl(true));
@@ -56,8 +56,9 @@
     const t = elapsed;
     const VW = view.width, VH = view.height;
     // 맵 위를 천천히 원을 그리며 이동
-    const cx = Math.round(Math.max(0, (world.w * T - VW) * (0.5 + Math.sin(t * .055) * .38)));
-    const cy = Math.round(Math.max(0, (world.h * T - VH) * (0.53 + Math.sin(t * .036) * .34)));
+    const cameraX = Math.max(0, (world.w * T - VW + 2) * (0.5 + Math.sin(t * .055) * .38));
+    const cameraY = Math.max(0, (world.h * T - VH + 2) * (0.53 + Math.sin(t * .036) * .34));
+    const cx = Math.floor(cameraX), cy = Math.floor(cameraY);
     v.imageSmoothingEnabled = false;
     if (!VW || !VH) return;
     if (animate) walkers.forEach(w => {
@@ -125,7 +126,7 @@
     snowCtx.globalAlpha = 1;
     if (!view.width || !view.height || !cv.width || !cv.height) return;   // 창 크기가 0일 때
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(view, 0, 0, VW * zoom, VH * zoom);
+    ctx.drawImage(view, -(cameraX - cx) * zoom, -(cameraY - cy) * zoom, VW * zoom, VH * zoom);
   }
   window.addEventListener('resize', resize); resize();
   requestAnimationFrame(frame);

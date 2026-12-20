@@ -1,14 +1,13 @@
 const { db } = require('./db');
 const Avatar = require('../public/js/avatar');
 const config = require('./config');
+const Levels = require('./levels');
 
 function xpFor(level, cfg) {
-  const rows = cfg.tables.levels, last = rows.at(-1);
-  return rows[level - 1]?.xp ?? (last.xp + (level - last.level) * cfg.progression.step);
+  return Levels.xpFor(level, cfg.tables.levels, cfg.progression.step, cfg.progression.rise);
 }
 function progress(xp, cfg) {
-  const rows = cfg.tables.levels, last = rows.at(-1);
-  const level = xp >= last.xp ? last.level + Math.floor((xp - last.xp) / cfg.progression.step) : rows.findLast(r => xp >= r.xp).level;
+  const level = Levels.levelFor(xp, cfg.tables.levels, cfg.progression.step, cfg.progression.rise);
   return { xp, level, levelXP: xpFor(level, cfg), nextXP: xpFor(level + 1, cfg) };
 }
 function get(userId, rules) {
