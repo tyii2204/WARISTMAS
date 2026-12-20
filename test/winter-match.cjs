@@ -259,20 +259,24 @@ test('security stuns, notifies only the owner, and loot needs delivery', () => {
 });
 
 test('vault alarm is shared without money, and the siren still honors security level', () => {
-  for (const level of [1, 2, 4]) {
+  for (const [level, balance, expectedCoins] of [[1, 0, 0], [2, 750, 8], [4, 2900, 20]]) {
     const r = setup('battle'), g = r.game, s = g.pos.get(1), v = Eco.vaultOf(r, 'p2'), l = g.lootable.p2;
-    v.growth = { security: level }; v.gold = 750;
+    v.growth = { security: level }; v.gold = balance;
     Object.assign(s, { x: l.x, y: l.y + 11 });
     assert.ok(Combat.lootStart(r, 1).ok); s.loot.endsAt = 0; Combat.tick(r, 0);
+    const coins = id => Combat.snapExtra(r, id).lt.find(([side]) => side === 'p2')[5];
+    assert.equal(coins(1), expectedCoins, 'open gold reflects the balance before the raid');
     assert.deepEqual(Combat.snapExtra(r, 2).alarms, [], 'no alarm before the delay');
     g.alarms.p2.at = Date.now() - 1;
     Object.assign(g.pos.get(2), { x: 20, y: 20 });
+    assert.equal(coins(2), -1, 'do not reveal the stash outside headquarters');
     const publicAlarm = [{ side: 'p2', notice: true, siren: level >= 4 }];
     assert.deepEqual(Combat.snapExtra(r, 2).alarms, publicAlarm);
     assert.deepEqual(Combat.snapExtra(r, 1).alarms, publicAlarm);
     Object.assign(s, { x: 24, y: 24 });
     assert.deepEqual(Combat.snapExtra(r, 1).alarms, publicAlarm);
     g.alarms.p2.until = Date.now() - 1; assert.deepEqual(Combat.snapExtra(r, 2).alarms, []);
+    l.openUntil = Date.now() - 1; assert.equal(coins(1), null);
   }
 });
 

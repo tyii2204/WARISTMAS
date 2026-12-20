@@ -163,6 +163,16 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     const own = w.bases.find(c => c.id === 'p' + ida), targetVault = g.lootable['p' + idb];
     const rivalVault = Eco.vaultOf(room, 'p' + idb); rivalVault.gold = 400; rivalVault.growth = { security: 4 };
     Object.assign(sa(), { x: targetVault.x, y: targetVault.y + 16 });
+    Object.assign(sb(), { x: targetVault.base.x * 16 + 8, y: targetVault.base.y * 16 + 8 });
+    await b.setViewportSize({ width: 844, height: 390 });
+    await Promise.all([a, b].map(p => p.evaluate(() => {
+      window.qaIndoorPulses = [];
+      const stop = CanvasGradient.prototype.addColorStop;
+      CanvasGradient.prototype.addColorStop = function (at, color) {
+        if (color.startsWith('rgba(255,103,78,') && qaIndoorPulses.length < 60) qaIndoorPulses.push(color);
+        return stop.call(this, at, color);
+      };
+    })));
     await a.locator('#hud-snow').getByText('금고 400G', { exact: true }).waitFor();
     const tally = page => page.evaluate(id => WGame.G.scores.find(row => row[0] === id)?.[1], 'p' + ida);
     const seenScore = await tally(a);
@@ -171,10 +181,13 @@ const phase = (p, name) => p.waitForFunction(name => document.body.dataset.phase
     await a.locator('#cargo-hud').waitFor();
     assert.equal(await tally(a), seenScore, 'picking up loot is not a scored delivery');
     await Promise.all([a, b].map(p => p.locator('#vault-alert').getByText('금고 털림!', { exact: true }).waitFor()));
-    await a.waitForFunction(() => window.qaSiren === true);
+    await Promise.all([a, b].map(p => p.waitForFunction(side => WGame.G.objects.find(o => o.t === 'vault' && o.hq === side)?.openCoins === 4 && qaIndoorPulses.length > 2 && qaSirenVolume === 75, 'p' + idb)));
+    await Promise.all([a.screenshot({ path: '/tmp/opencode/vault-open-desktop.png' }), b.screenshot({ path: '/tmp/opencode/vault-open-mobile.png' })]);
     const delivery = sa().cargo.amount;
     Object.assign(sa(), { x: own.x * 16 + 8, y: own.y * 16 + 12 });
     await a.waitForFunction(() => window.qaSiren === false);
+    await b.waitForFunction(side => WGame.G.objects.find(o => o.t === 'vault' && o.hq === side)?.openCoins === null, 'p' + idb);
+    await b.setViewportSize({ width: 559, height: 618 });
     await a.waitForFunction(([id, score]) => WGame.G.scores.find(row => row[0] === id)?.[1] === score,
       ['p' + ida, seenScore + Math.round(room.cfg.score.loot + delivery * room.cfg.score.lootGold)]);
     Object.assign(sa(), spot); const ai = Eco.invOf(room, ida); ai.ammo.basic = 0;

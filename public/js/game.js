@@ -117,7 +117,7 @@
     G.vaultLooks = s.vaultLooks;
     G.keepers = s.keepers || []; G.alarms = s.alarms || []; G.alarmReceivedAt = rt;
     if ((G.charge || G.aimTouch || G.mouseDown) && (G.bm?.frozen || G.bm?.dead || G.bm?.elim)) { G.charge = G.aimTouch = null; G.mouseDown = false; aimShow(null); }
-    G.loots = (s.lt || []).map(([id, x, y, done, amount]) => ({ id, x, y, done: !!done, amount }));
+    G.loots = (s.lt || []).map(([id, x, y, done, amount, coins]) => ({ id, x, y, done: !!done, amount, coins }));
     if (G.bm?.ammo && !(G.bm.ammo[G.ballSel] > 0)) {
       const rank = ['basic', 'stone', 'ice', 'firework', 'magma', 'frost'];
       const best = (G.world?.snowballs || []).filter(b => G.bm.ammo[b.id] > 0).sort((a, b) => rank.indexOf(b.id) - rank.indexOf(a.id) || b.price - a.price)[0];
@@ -611,6 +611,7 @@
     const lit = G.world.bases.filter(b => alarms.some(a => a.siren && a.side === b.id) || b.id === demoAlarm?.side);
     const listener = G.me || { x: G.cam.x + view.width / 2, y: G.cam.y + view.height / 2 };
     const gain = demoAlarm ? 1 : Math.max(0, ...lit.map(b => {
+      if (feetInHQ(b, listener.x, listener.y)) return 1;
       const d = Math.hypot(listener.x - (b.x * T + 8), listener.y - ((b.y - 1) * T + 8));
       return Math.max(0, 1 - Math.max(0, d - 70) / 220) ** 1.6;
     }));
@@ -684,17 +685,16 @@
         const next = G.vaultLooks?.[o.hq];
         if (next && o.vaultLooks && next.some((lv, i) => lv > o.vaultLooks[i])) { o.glintAt = now; o.glintGold = next[0] > o.vaultLooks[0]; }
         o.vaultLooks = next;
+        const coins = phase === 'battle' && now - G.alarmReceivedAt < 1000 ? G.loots?.find(l => l.id === o.hq)?.coins : null;
+        const demo = demoAlarm?.event === 'vault' && demoAlarm.side === o.hq;
+        o.openCoins = demo ? Math.min(20, Math.ceil((st.me?.vault?.gold || 0) / 100)) : coins == null ? null : Math.max(0, coins);
       }
+      if (o.t === 'counter') o.keeper = G.keepers?.find(k => k.side === o.hq);
       const foot = o.t === 'tree' || o.t === 'fenceH' ? 9 : (o.t === 'cabin' || o.t === 'bigtree') ? 32 : T;
       draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o, sp: Art.objectSprite(o, t) });
     }
     const ppl = people.filter(p => p.x > cx - 20 && p.x < cx + VW + 20 && p.y > cy - 10 && p.y < cy + VH + 40);
     ppl.forEach(p => draw.push({ y: p.y, p }));
-    for (const k of ['gather', 'prepare', 'battle'].includes(phase) ? G.keepers || [] : []) {
-      if (k.x > cx - 20 && k.x < cx + VW + 20 && k.y > cy - 10 && k.y < cy + VH + 40) {
-        draw.push({ y: k.y, p: { id: `keeper-${k.side}`, ...k, keeper: true } });
-      }
-    }
     draw.sort((a, b) => a.y - b.y);
     const night = G.forceNight != null ? !!G.forceNight : !!(st.room && st.room.game && st.room.game.night);
     G.night = night;
@@ -736,8 +736,7 @@
         } else if (d.p) {
           const p = d.p, x = Math.round(p.x - cx), y = Math.round(p.y - cy);
           reflect(x, y, () => {
-            if (p.keeper) paintKeeper(p, x, y, mirror);
-            else if (p.fl & FL.dead) mirror.drawImage(Art.grave(), x - 8, y - 11, 16, 12);
+            if (p.fl & FL.dead) mirror.drawImage(Art.grave(), x - 8, y - 11, 16, 12);
             else { Art.drawCharacter(mirror, x, y, p.color, p.dir, G.anim[p.id]?.f || 0, p.bush ? .5 : 1, outfits[p.id]); if (p.fl & (FL.freeze | FL.waterIce)) iceShell(mirror, x, y); }
           });
         }
@@ -792,6 +791,7 @@
         const pad = softened ? 4 : 0;
         vctx.drawImage(softened || image, x + shk - pad, y - pad);
         vctx.globalAlpha = 1;
+        if (phase === 'battle' && o.keeper?.hp > 0 && o.keeper.hp < o.keeper.max) hpBar(x + 24, y - 3, o.keeper.hp / o.keeper.max, '#a3e4f1');
         if (o.t === 'vault' && !reduceMotion.matches && now - o.glintAt < 1000) {
           const f = (now - o.glintAt) / 1000;
           vctx.fillStyle = o.glintGold ? '#ffe985' : '#9ff4ff'; vctx.globalAlpha = 1 - f;
@@ -802,7 +802,6 @@
         if (o.t === 'snowman') hpBar(x + (sp.bar ? sp.bar[0] : 10), y + (sp.bar ? sp.bar[1] : -4), (G.snowmen[o.team] ?? smMax()) / smMax(), o.color);
       } else {
         const p = d.p;
-        if (p.keeper) { paintKeeper(p, p.x - cx, p.y - cy); continue; }
         if (p.fl & FL.dead) { const gimg = Art.grave(); vctx.drawImage(gimg, Math.round(p.x - cx - 8), Math.round(p.y - cy - 11), 16, 12); continue; }
         const a = G.anim[p.id] || (G.anim[p.id] = { f: 0, acc: 0 });
         const up = Art.levelLook(p.lv || 1);
@@ -812,7 +811,7 @@
         if ((p.fl & FL.invuln) && Math.floor(t * 10) % 2) alpha *= 0.4;
         const hurtK = G.hurt[p.id] ? (now - G.hurt[p.id]) / 350 : 1;
         const shake = !reduceMotion.matches && (p.fl & FL.stun) ? Math.round(Math.sin(t * 43) * 2) : 0;
-        const enemy = !p.keeper && !p.me && !allyOf(p.id) && !isSpec;
+        const enemy = !p.me && !allyOf(p.id) && !isSpec;
         const bounce = !reduceMotion.matches && hurtK < .73 ? 5 * Math.abs(Math.sin(hurtK * Math.PI * 2 / .73)) * (1 - hurtK / .73) : 0;
         const dx0 = p.x - cx + shake, dy0 = p.y - cy - bounce;
         if (p.fl & FL.slide) { vctx.save(); vctx.translate(Math.round(dx0), Math.round(dy0)); if (p.dir >= 2) vctx.rotate((p.dir === 2 ? 1 : -1) * .82); else { vctx.scale(1, p.dir === 0 ? .65 : .8); vctx.translate(0, p.dir === 0 ? -4 : 3); } vctx.translate(-Math.round(dx0), -Math.round(dy0)); }
@@ -926,7 +925,7 @@
       (G.fxLights || []).forEach(L => lights.push([L[0] - cx, L[1] - cy, L[2], L[3]]));
       nightLight(lights, VW, VH, t);
     } else localDayLights(lights, VW, VH, sun.dusk);
-    for (const b of lit) alarmLights(b, cx, cy, t, night);
+    for (const b of lit) alarmLights(b, cx, cy, VW, VH, now / 1000, night, roofs.some(o => o.hq === b.id && o.open));
     G.fxLights = [];
 
     // 눈 내림 + 은은한 겨울 색조
@@ -986,7 +985,7 @@
         const x0 = d.o.wx + sp.dx - cx, y0 = d.o.wy + sp.dy - cy;
         Art.castShadow(sctx, sp.img, x0, y0 + sp.cast, sp.cast, sun.x, sun.y, 1);
       } else {
-        const p = d.p; if (p.keeper || (p.fl & FL.dead) || p.bush) continue;
+        const p = d.p; if ((p.fl & FL.dead) || p.bush) continue;
         const a = G.anim[p.id] || { f: 0 }, img = Art.character(p.color, p.dir, a.f, outfits[p.id]), fr = img.height - 3;
         const X = Math.round(p.x - cx - img.width / 2), Y = Math.round(p.y - cy - img.height + 2);
         Art.castShadow(sctx, img, X, Y + fr, fr, sun.x, sun.y, 1);
@@ -1260,27 +1259,9 @@
     if (b.staggered) { c.translate(0, 3); c.rotate(-.16); }
     c.drawImage(BossArt.sprite(b.type, !!b.aim, b.phase === 2, stride, mood), -21, -42 + Math.abs(stride), 42, 42); c.restore();
   }
-  function paintKeeper(k, x, y, c = vctx) {
-    x = Math.round(x); y = Math.round(y);
-    const jacket = ['#8d4b3b', '#324d66', '#435385', '#345a54'][k.tier], trim = k.tier > 1 ? '#f5c669' : '#bdd4e9';
-    Art.shadowBlob(c, x, y, k.hp ? 9 : 14, 3);
-    const rect = (color, a, b, w, h) => { c.fillStyle = color; c.fillRect(x + a, y + b, w, h); };
-    if (!k.hp) {
-      rect('#182333', -13, -7, 25, 7); rect(jacket, -5, -8, 10, 6); rect(trim, 2, -7, 2, 5);
-      rect('#263843', -12, -6, 7, 2); rect('#263843', -12, -3, 7, 2);
-      rect('#dfaf8c', 5, -6, 6, 5); rect(k.tier ? '#223147' : jacket, 8, -8, 5, 7);
-      return;
-    }
-    rect('#142232', -8, -22, 16, 18); rect('#182333', -6, -5, 5, 5); rect('#182333', 1, -5, 5, 5);
-    rect(jacket, -9, -13, 18, 9); rect(trim, -8, -13, 4, 2); rect(trim, 4, -13, 4, 2);
-    rect('#dfaf8c', -5, -21, 10, 8); rect(k.tier ? '#27394f' : jacket, -7, -24, 14, 5);
-    rect(k.tier ? '#152438' : '#653128', -8, -20, 16, 2); rect(trim, -1, -23, 2, 2);
-    rect('#272939', k.dir === 2 ? -4 : 1, -17, 3, 1); rect('#203043', -6, -7, 12, 2); rect(trim, -1, -7, 2, 2);
-    if (k.hp < k.max) { rect('#142232', -9, -29, 18, 3); rect('#a3e4f1', -8, -28, Math.round(16 * k.hp / k.max), 1); }
-  }
-  function alarmLights(b, cx, cy, t, night) {
-    const left = (b.x + WorldGen.HQ.left) * T - cx, y = (b.y + WorldGen.HQ.bottom) * T - cy - 3;
-    if (left > view.width + 100 || left < -270 || y > view.height + 15 || y < -150) return;
+  function alarmLights(b, cx, cy, width, height, t, night, indoors) {
+    const h = WorldGen.HQ, left = (b.x + h.left) * T - cx, y = (b.y + h.bottom) * T - cy - 3;
+    if (left > width + 100 || left < -270 || y > height + 150 || y < -150) return;
     vctx.save(); vctx.globalCompositeOperation = 'screen';
     for (const [offset, dir] of [[14, -1], [162, 1]]) {
       const x = left + offset, pulse = reduceMotion.matches ? .62 : .57 + .30 * Math.sin(t * 8 + dir * 1.9);
@@ -1290,6 +1271,21 @@
       vctx.fillStyle = beam; vctx.beginPath(); vctx.moveTo(x - 3, y - 4); vctx.lineTo(x + 3, y - 4);
       vctx.lineTo(x + dir * 79 + 29, y + 113); vctx.lineTo(x + dir * 55 - 36, y + 113); vctx.closePath(); vctx.fill();
       vctx.globalAlpha = pulse; vctx.fillStyle = '#ffba9a'; vctx.fillRect(x - 2, y - 4, 4, 8); vctx.globalAlpha = 1;
+    }
+    if (indoors) {
+      const back = (b.y + h.top + 1) * T - cy - 26;
+      vctx.save(); vctx.beginPath(); vctx.rect(left + T, back + 12, (h.inR - h.inL + 1) * T, y - back - 9); vctx.clip();
+      for (const [offset, shift] of [[34, 0], [142, Math.PI]]) {
+        const x = left + offset, lamp = back + 24;
+        const pulse = reduceMotion.matches ? .63 : .54 + .37 * Math.sin(t * 10 + shift);
+        const glow = vctx.createRadialGradient(x, lamp + 20, 2, x, lamp + 20, 75);
+        glow.addColorStop(0, `rgba(255,103,78,${pulse})`);
+        glow.addColorStop(.45, `rgba(255,61,57,${pulse * .56})`);
+        glow.addColorStop(1, '#ff3d3900');
+        vctx.fillStyle = glow; vctx.fillRect(x - 75, lamp - 55, 150, 150);
+        vctx.globalAlpha = pulse; vctx.fillStyle = '#ffae85'; vctx.fillRect(x - 6, lamp - 5, 12, 9); vctx.globalAlpha = 1;
+      }
+      vctx.restore();
     }
     vctx.restore();
   }
