@@ -263,34 +263,41 @@
   //  - 원 밖으로 안 나가고 짧게 탭하면: 일반 눈덩이는 누른 곳으로 던짐, 궁극기는 버튼 켜기/끄기
   const aimEl = document.getElementById('aimstick'), aimKnob = document.getElementById('aim-knob');
   const AIM_R = 60, AIM_IN = 24;
+  const anchoredStick = el => el.classList.contains('stick-fixed');
+  const stickOrigin = (el, t, fixed) => {
+    if (!fixed) return { x: t.clientX, y: t.clientY, scale: 1 };
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, scale: (r.width || 88) / 88 };
+  };
   function aimShow(a) {
     if (!aimEl) return;
-    if (!a) { aimEl.classList.remove('live', 'cancel', 'ult'); aimKnob.style.transform = aimEl.style.left = aimEl.style.top = ''; return; }
-    aimEl.style.left = (a.sx - AIM_R) + 'px'; aimEl.style.top = (a.sy - AIM_R) + 'px';
+    if (!a) { aimEl.classList.remove('live', 'cancel', 'ult', 'floating'); aimKnob.style.transform = ''; aimEl.style.removeProperty('--floating-x'); aimEl.style.removeProperty('--floating-y'); return; }
+    aimEl.classList.toggle('floating', !a.fixed);
+    if (!a.fixed) { aimEl.style.setProperty('--floating-x', `${a.sx - AIM_R}px`); aimEl.style.setProperty('--floating-y', `${a.sy - AIM_R}px`); }
     aimEl.classList.add('live'); aimEl.classList.toggle('ult', !!a.ult);
-    let dx = a.x - a.sx, dy = a.y - a.sy; const d = Math.hypot(dx, dy);
-    if (d > AIM_R) { dx = dx / d * AIM_R; dy = dy / d * AIM_R; }
+    let dx = (a.x - a.sx) / a.scale, dy = (a.y - a.sy) / a.scale; const d = Math.hypot(dx, dy), radius = a.fixed ? 38 : AIM_R;
+    if (d > radius) { dx = dx / d * radius; dy = dy / d * radius; }
     aimKnob.style.transform = `translate(${dx}px, ${dy}px)`;
     aimEl.classList.toggle('cancel', !!(a.left && d <= AIM_IN));
   }
   {
     const isUi = (el) => el?.closest('button, input, label, select, summary, dialog, .glass, .modal, .hud-act, a, .joystick, #game-emotes');
     const scr = document.getElementById('screen-game');
-    const begin = (t, ult) => { if (!ult && !chargeStart()) return false; G.aimTouch = { id: t.identifier, sx: t.clientX, sy: t.clientY, x: t.clientX, y: t.clientY, left: false, ult }; aimShow(G.aimTouch); return true; };
+    const begin = (t, ult, fixed = false) => { if (!ult && !chargeStart()) return false; const o = stickOrigin(aimEl, t, fixed); G.aimTouch = { id: t.identifier, sx: o.x, sy: o.y, x: t.clientX, y: t.clientY, scale: o.scale, fixed, left: false, ult }; aimShow(G.aimTouch); return true; };
     scr.addEventListener('touchstart', (e) => {
       if (!active() || !battleOn() || !mayAim() || G.getState().role !== 'player' || G.aimTouch) return;
       const t = e.changedTouches[0];
       const ultBtn = e.target.closest && e.target.closest('#btn-ult');
       if (ultBtn) { const r = ultBtn.getBoundingClientRect(); begin(t, true); G.aimTouch.sx = r.left + r.width / 2; G.aimTouch.sy = r.top + r.height / 2; G.aimTouch.fromBtn = true; aimShow(G.aimTouch); e.preventDefault(); return; }
       const onStick = aimEl.contains(e.target);
-      if (!onStick && (isUi(e.target) || t.clientX <= window.innerWidth * 0.6)) return;
-      if (begin(t, G.ultMode)) e.preventDefault();
+      if (!onStick && (anchoredStick(aimEl) || isUi(e.target) || t.clientX <= window.innerWidth * 0.6)) return;
+      if (begin(t, G.ultMode, anchoredStick(aimEl))) e.preventDefault();
     }, { passive: false });
     window.addEventListener('touchmove', (e) => {
       const a = G.aimTouch; if (!a) return;
       const t = [...e.changedTouches].find(q => q.identifier === a.id); if (!t) return;
       a.x = t.clientX; a.y = t.clientY;
-      if (Math.hypot(a.x - a.sx, a.y - a.sy) > AIM_IN) a.left = true;
+      if (Math.hypot(a.x - a.sx, a.y - a.sy) > AIM_IN * a.scale) a.left = true;
       aimShow(a);
     }, { passive: true });
     const endAim = (e) => {
@@ -299,7 +306,7 @@
       const d = Math.hypot(a.x - a.sx, a.y - a.sy), aim = touchAim();
       G.aimTouch = null; aimShow(null);
       if (e.type !== 'touchend') { G.charge = null; return; }
-      if (a.left && d <= AIM_IN) { G.charge = null; if (G.hooks.onMsg) G.hooks.onMsg(a.ult ? '궁극기를 취소했어요' : '던지기를 취소했어요'); return; }
+      if (a.left && d <= AIM_IN * a.scale) { G.charge = null; if (G.hooks.onMsg) G.hooks.onMsg(a.ult ? '궁극기를 취소했어요' : '던지기를 취소했어요'); return; }
       if (!a.left) {   // 조이스틱을 밀지 않은 탭은 일반 눈덩이를 발사하지 않음
         if (a.fromBtn) { G.charge = null; document.getElementById('btn-ult').click(); return; }
         G.charge = null;
@@ -313,7 +320,7 @@
   function touchAim() {
     const a = G.aimTouch; if (!a || !G.me) return null;
     const dx = a.x - a.sx, dy = a.y - a.sy, d = Math.hypot(dx, dy);
-    if (d <= AIM_IN) return null;
+    if (d <= AIM_IN * a.scale) return null;
     return { dx: dx / d, dy: dy / d };
   }
   function currentAim() {
@@ -409,26 +416,30 @@
     const isUi = (el) => el?.closest('button, input, label, select, summary, dialog, .glass, .modal, .hud-act, a, #game-emotes, #aimstick');
     const place = (x, y) => { joyEl.style.left = (x - R) + 'px'; joyEl.style.top = (y - R) + 'px'; joyEl.style.bottom = 'auto'; };
     const start = (e) => {
-      if (G.joy || !active()) return;
+      if (G.joy || !active() || G.getState().role !== 'player') return;
       const t = e.changedTouches ? e.changedTouches[0] : e;
-      if (e.target !== joyEl && e.target !== knob && (isUi(e.target) || t.clientX > window.innerWidth * 0.6)) return;
-      G.joy = { active: true, id: t.identifier, cx: t.clientX, cy: t.clientY, x: 0, y: 0 };
-      place(t.clientX, t.clientY); joyEl.classList.add('live');
+      const fixed = anchoredStick(joyEl);
+      if (!joyEl.contains(e.target) && (fixed || isUi(e.target) || t.clientX > window.innerWidth * 0.6)) return;
+      const o = stickOrigin(joyEl, t, fixed);
+      G.joy = { active: true, id: t.identifier, cx: o.x, cy: o.y, x: 0, y: 0, fixed, scale: o.scale };
+      if (!fixed) place(t.clientX, t.clientY);
+      joyEl.classList.add('live');
       e.preventDefault();
     };
     const moveJ = (e) => {
       if (!G.joy || !G.joy.active) return;
       const list = e.changedTouches ? [...e.changedTouches] : [e];
       const t = list.find(t => t.identifier === G.joy.id) || (e.changedTouches ? null : e); if (!t) return;
-      let dx = t.clientX - G.joy.cx, dy = t.clientY - G.joy.cy; let d = Math.hypot(dx, dy);
-      if (d > limit) {
+      const { fixed, scale } = G.joy;
+      let dx = (t.clientX - G.joy.cx) / scale, dy = (t.clientY - G.joy.cy) / scale; let d = Math.hypot(dx, dy);
+      if (!fixed && d > limit) {
         G.joy.cx += dx / d * (d - limit); G.joy.cy += dy / d * (d - limit); place(G.joy.cx, G.joy.cy);
         dx = t.clientX - G.joy.cx; dy = t.clientY - G.joy.cy; d = limit;
       }
-      G.joy.x = d < 6 ? 0 : dx / Math.max(M, d); G.joy.y = d < 6 ? 0 : dy / Math.max(M, d);
-      G.joy.run = d >= sprintAt - (G.joy.run ? 4 : 0);
+      G.joy.x = d < 6 ? 0 : dx / Math.max(fixed ? 34 : M, d); G.joy.y = d < 6 ? 0 : dy / Math.max(fixed ? 34 : M, d);
+      G.joy.run = d >= (fixed ? 52 : sprintAt) - (G.joy.run ? 4 : 0);
       joyEl.classList.toggle('run', G.joy.run);
-      const inner = Math.min(1, R / (d || 1));
+      const inner = Math.min(1, (fixed ? 33 : R) / (d || 1));
       knob.style.transform = `translate(${dx * inner}px, ${dy * inner}px)`; if (e.cancelable) e.preventDefault();
     };
     const end = (e) => {
@@ -1639,7 +1650,7 @@
     const cfg = G.world.impact || {}, age = now - (G.ultGrade ?? -Infinity);
     const fade = Math.max(0, 1 - age / 180), shine = age < 100 || age > 420 ? 0 : Math.sin((age - 100) / 320 * Math.PI);
     const dark = fade * (cfg.ultDim ?? 13) / 100;
-    const flash = Math.max(0, 1 - (now - (G.confirmFlash ?? -Infinity)) / 125) * (cfg.hitFlash ?? 15) / 100;
+    const flash = Math.max(0, 1 - (now - (G.confirmFlash ?? -Infinity)) / 125) * (cfg.hitFlash ?? 15) / 100 * (G.confirmStrength ?? 1);
     vctx.save();
     if (dark) { vctx.globalAlpha = dark; vctx.fillStyle = '#101830'; vctx.fillRect(0, 0, width, height); }
     if (flash || shine) { vctx.globalAlpha = Math.max(flash, shine * (cfg.ultShine ?? 13) / 100); vctx.fillStyle = flash ? '#fff' : '#d2f0ff'; vctx.fillRect(0, 0, width, height); }
@@ -1750,7 +1761,9 @@
       G.marks.push({ x: f.x, y: f.y + 11, r: f.b === 'ult' ? 9 : 5, c: col, t0: rt, s: Math.random() * 99 });
       if (mine && !victim) {
         kick(2.55, 170);
-        if (!reduced && rt - G.confirmAt >= 420) { G.confirmAt = rt; G.confirmFlash = rt; }
+        if (!reduced && rt - G.confirmAt >= 420) { G.confirmAt = rt; G.confirmFlash = rt; G.confirmStrength = 1; }
+      } else if (f.boss && isNear && !reduced && rt - G.confirmAt >= 450) {
+        G.confirmAt = rt; G.confirmFlash = rt; G.confirmStrength = .45;
       }
       if (victim) kick(f.b === 'ult' ? 7 : 4.5, 240);
       G.fxLights.push([f.x, f.y, '#ffffff', 26]);

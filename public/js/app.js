@@ -148,7 +148,7 @@
   (function mainChar() {
     const dialog = $('#avatar-dialog'), form = $('#avatar-form'), canvas = $('#avatar-preview');
     let dir = 0, draftAccent = accent, draft = { ...outfit }, group = 'style', saving = false;
-    const labels = { style: '외형', hat: '모자', scarf: '목도리', coat: '옷', title: '칭호' };
+    const labels = { style: '외형', hat: '모자', scarf: '목도리', coat: '옷', accessory: '소품', title: '칭호' };
     const keys = Object.keys(labels), save = form.querySelector('[type="submit"]');
     const lock = (key, i) => Avatar.lockReason(state.cosmetics, key, i, state.user?.level || 1, state.user?.isAdmin);
     const readLook = () => Avatar.clean({ ...draft, accent: draftAccent });
@@ -164,6 +164,7 @@
     window.syncWaristmasAvatar = () => { outfit = Avatar.clean(state.user?.outfit || savedAvatar); accent = outfit.accent; renderMain(); };
     function renderDraft() {
       paint(canvas, readLook(), draftAccent, dir);
+      $('#avatar-current-style').textContent = Avatar.options.style[draft.style];
       const i = draft.title, title = Avatar.titleOf(state.cosmetics, i), label = $('#avatar-title-preview');
       label.textContent = i ? title.name : '선택한 칭호 없음'; label.classList.toggle('rainbow', title.color === 'rainbow'); label.style.color = title.color === 'rainbow' ? '' : title.color; label.style.setProperty('--title-border', title.color === 'rainbow' ? '#d4b0ff' : title.color);
       label.toggleAttribute('data-title', !!i);
@@ -175,6 +176,7 @@
     }
     function renderCards() {
       const names = group === 'title' ? Avatar.titles.map((_, i) => Avatar.titleOf(state.cosmetics, i).name) : Avatar.options[group];
+      $('#avatar-picker-guide').textContent = `${labels[group]} ${names.length}종 · 고르면 미리보기에 반영돼요`;
       $('#avatar-cards').replaceChildren(...names.map((name, i) => {
         const button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-glass'; button.dataset.look = i;
         if (group !== 'title') { const cv = document.createElement('canvas'); cv.width = 42; cv.height = 45; cv.setAttribute('aria-hidden', 'true'); paint(cv, { ...readLook(), [group]: i }, draftAccent, 0); button.append(cv); }
@@ -604,6 +606,7 @@
     for (const [id, [, selector]] of Object.entries(HudLayout.pieces)) {
       const el = $(selector), x = values?.[`${mode}_${id}X`], y = values?.[`${mode}_${id}Y`];
       HudLayout.place(el, x, y, values?.[`${mode}_${id}Scale`]);
+      if (id === 'moveStick' || id === 'aimStick') el.classList.toggle('stick-fixed', mode === 'touch' && (x >= 0 || y >= 0));
       const detached = HudLayout.independent.has(id) && (x >= 0 || y >= 0);
       if (HudLayout.independent.has(id)) {
         const parent = $(detached ? '#screen-game' : '#hud-act');
@@ -623,7 +626,7 @@
     placeBoss();
   }
   function placeBoss() {
-    const screen = $('#screen-game'), boss = $('#boss-hud'), shop = $('#btn-battle-shop');
+    const screen = $('#screen-game'), boss = $('#boss-hud');
     const clearanceFor = (target, keys) => {
       const { left, right } = target.getBoundingClientRect();
       return keys.reduce((max, key) => {
@@ -632,7 +635,6 @@
       }, 0);
     };
     const banners = ['#hud-snow', '#hud-left', '#map-stack', '.hud-top'];
-    if (!shop.classList.contains('hidden')) screen.style.setProperty('--shop-clearance', `${clearanceFor(shop, banners)}px`);
     if (boss.classList.contains('hidden') || boss.classList.contains('layout-y')) return;
     screen.style.setProperty('--boss-clearance', `${clearanceFor(boss, [...banners, '#btn-battle-shop'])}px`);
   }
@@ -1160,7 +1162,7 @@
     const piles = specs.map((spec, i) => {
       if (!spec.count) return '';
       const slot = VaultPixel.slot(i, !!specs[3].count, steel, bag);
-      const art = Array.from({ length: Math.min(5, spec.count) }, (_, layer) => `<span style="--layer:${layer}">${vaultIcon(i, Math.sign(slot.x - 50))}</span>`).join('');
+      const art = Array.from({ length: Math.min(5, spec.count) }, (_, layer) => `<span style="--layer:${layer}">${vaultIcon(i, slot.skew)}</span>`).join('');
       return `<button type="button" class="vault-pile" style="--slot-x:${slot.x}%;--slot-bottom:${slot.bottom}%;--slot-scale:${slot.scale}" data-pile="${key}" data-value="${i}" data-count="${spec.count}" ${spec.split ? 'data-split' : ''} aria-label="${spec.name} ${goldText(spec.value)}${spec.split ? '씩 나누기' : `, ${spec.count}묶음`}"><span class="vault-sprites">${art}</span><span class="vault-stock" aria-hidden="true">${spec.split ? '나누기' : `×${spec.count.toLocaleString('ko-KR')}`}</span><span class="vault-picked" hidden></span><span class="vault-caption">${spec.name} <b>${goldText(spec.value)}</b></span></button>`;
     }).join('');
     return `<div class="vault-shelf${specs[3].count ? ' with-change' : ''}" data-steel="${steel === 10 ? 'elite' : steel >= 7 ? 'plated' : steel >= 4 ? 'reinforced' : 'basic'}"><img class="vault-room-pixel" src="${bag ? VaultPixel.bag(true) : VaultPixel.room(steel,trim)}" width="192" height="${bag ? 49 : 86}" alt="">${piles || '<span class="vault-empty">옮길 돈이 없어요</span>'}</div>`;
@@ -1782,12 +1784,12 @@
   // 행동 버튼(파기/상점)은 서 있는 곳에 따라 바뀜
   setInterval(() => {
     if (state.screen !== 'game') return;
-    const n = WGame.nearInfo(), b = $('#btn-act'), battleSupply = battleShop() && !!canOpenBattleShop();
+    const n = WGame.nearInfo(), b = $('#btn-act');
     const shop = $('#btn-battle-shop');
-    if (shop.classList.contains('hidden') === battleSupply) {
-      shop.classList.toggle('hidden', !battleSupply);
-      placeBoss();
-    }
+    const prepareSupply = state.room?.game?.phase === 'prepare' && !$('#btn-prepare-shop').classList.contains('hidden');
+    shop.classList.toggle('hidden', !(prepareSupply || battleShop() && (hudPreview || canOpenBattleShop())));
+    const shopLabel = prepareSupply ? '상점 ' : '보급 상점 ';
+    if (shop.firstChild.textContent !== shopLabel) shop.firstChild.textContent = shopLabel;
     $('#btn-pickup').classList.add('hidden');
     b.classList.toggle('hidden', !n || n.kind === 'shop');
     $('#btn-gather-shop').classList.toggle('hidden', state.room.game.phase !== 'gather' || n?.kind !== 'shop');
@@ -1801,6 +1803,15 @@
   $('#btn-battle-shop').addEventListener('click', openShop);
   $('#btn-prepare-shop').addEventListener('click', openShop);
   $('#btn-gather-shop').addEventListener('click', openShop);
+
+  // WebKit can initiate a viewport gesture before a game control receives its next event.
+  document.addEventListener('gesturestart', e => {
+    if (state.screen === 'game' && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchmove', e => {
+    if (state.screen !== 'game' || !e.cancelable) return;
+    if (e.touches.length > 1 || !e.target.closest('.shop-body, .chat-log, .board-body, dialog, .results-col, .result-body, #bag-list')) e.preventDefault();
+  }, { passive: false });
   $('#hud-team').addEventListener('click', () => toggleBoard());
   $('#btn-remind').addEventListener('click', async () => { const r = await emit('room:remind'); toast(r.ok ? '아직 준비하지 않은 참가자에게 알렸어요' : r.error, !r.ok); });
   function openEmotes(open) { $('#btn-emotes').setAttribute('aria-expanded', String(open)); $('#emote-options').classList.toggle('hidden', !open); }

@@ -33,6 +33,11 @@
     }
     const resize = new ResizeObserver(scaleFrame);
     function syncFields(skip) {
+      for (const option of select.options) {
+        const touch = spec()[2] === 'touch';
+        option.disabled = option.value === 'moveStick' && !touch || option.value === 'aimStick' && (!touch || phase.value !== 'battle');
+      }
+      if (select.selectedOptions[0]?.disabled) select.value = 'top';
       const key = select.value, rect = ready && elOf(key)?.getBoundingClientRect(), shown = rect?.width > 0;
       for (const [i, p] of pixels.entries()) { p.disabled = !shown; if (p !== skip) p.value = shown ? Math.round(i ? rect.top : rect.left) : ''; }
       size.disabled = !ready;

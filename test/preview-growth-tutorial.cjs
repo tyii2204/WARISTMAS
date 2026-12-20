@@ -63,9 +63,15 @@ async function walk(page, player, points, stop = () => false) {
     await p.locator('[data-group=hat]').click(); await p.locator('[data-look="10"]').click();
     assert.ok(await p.locator('#avatar-dialog .avatar-save').isDisabled()); assert.equal(Profile.get(uid).outfit, null);
     await p.locator('[data-look="9"]').click(); await p.locator('[data-group=title]').click(); await p.locator('[data-look="9"]').click();
+    await p.locator('[data-group=accessory]').click(); await p.locator('[data-look="4"]').click();
+    await p.locator('[data-group=scarf]').click(); await p.locator('[data-look="11"]').click();
+    await p.locator('[data-group=style]').click(); await p.locator('[data-look="4"]').click();
+    assert.equal(await p.locator('#avatar-current-style').textContent(), '서리 로봇');
     await p.locator('#avatar-dialog').screenshot({ path:'/tmp/opencode/waristmas-wardrobe.png' });
     await p.locator('#avatar-dialog .avatar-save').click(); await p.locator('#avatar-dialog').waitFor({ state: 'hidden' });
     await p.reload(); await p.locator('#main-xp').getByText('Lv. 15').waitFor(); await p.locator('#btn-avatar').click();
+    assert.equal(await p.locator('[data-look="4"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(Profile.get(uid).outfit.accessory, 4); assert.equal(Profile.get(uid).outfit.scarf, 11);
     await p.locator('[data-group=title]').click();
     assert.equal(await p.locator('[data-look="9"]').getAttribute('aria-pressed'), 'true'); await p.locator('#avatar-close').click();
     await p.setViewportSize({ width: 390, height: 844 });

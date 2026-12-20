@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=waristmas-vault-pixel">
+<link rel="stylesheet" href="/css/style.css?v=winter-atelier">
 </head>
 <body>
   <canvas id="bg" aria-hidden="true"></canvas>
@@ -66,20 +66,21 @@
     <footer class="rank-pages"><button id="rank-prev" class="btn btn-glass" type="button">이전</button><span id="rank-page"></span><button id="rank-next" class="btn btn-glass" type="button">다음</button></footer>
   </dialog>
 
-  <dialog id="avatar-dialog" class="avatar-dialog" aria-labelledby="avatar-title">
+  <dialog id="avatar-dialog" class="avatar-dialog" aria-labelledby="avatar-title" aria-describedby="avatar-intro">
     <form id="avatar-form" autocomplete="off">
-      <header><div><h2 id="avatar-title">캐릭터 꾸미기</h2><p>눈싸움에 나갈 내 모습을 골라요.</p></div><button id="avatar-close" type="button" class="btn btn-icon" aria-label="닫기">×</button></header>
+      <header><div><h2 id="avatar-title">캐릭터 꾸미기</h2><p id="avatar-intro">눈밭에 데려갈 내 모습을 골라요.</p></div><button id="avatar-close" type="button" class="btn btn-icon" aria-label="닫기">×</button></header>
       <div class="avatar-editor">
         <div class="avatar-stage">
           <div class="avatar-showcase">
             <strong id="avatar-title-preview"></strong>
             <canvas id="avatar-preview" width="120" height="144" role="img" aria-label="선택한 캐릭터 미리보기"></canvas>
-            <button id="avatar-turn" type="button" class="btn btn-glass">↻ 방향 돌리기</button>
+            <div class="avatar-stage-controls"><strong id="avatar-current-style"></strong><button id="avatar-turn" type="button" class="btn btn-glass">↻ 방향 돌리기</button></div>
           </div>
           <fieldset class="avatar-colors"><legend>팀 색 미리보기</legend><div id="avatar-colors"></div><p>경기에서는 배정된 팀 색을 써요.</p></fieldset>
         </div>
         <div class="avatar-picker">
           <div id="avatar-tabs" role="group" aria-label="치장품 카테고리"></div>
+          <p class="avatar-picker-guide" id="avatar-picker-guide"></p>
           <div id="avatar-cards" role="group" aria-label="치장품 미리보기"></div>
         </div>
       </div>
@@ -405,17 +406,17 @@
 <script src="/js/worldgen.js?v=waristmas17"></script>
 <script src="/js/motion.js?v=winter9"></script>
 <script src="/js/art-core.js"></script>
-<script src="/js/avatar.js?v=training1"></script>
-<script src="/js/art.js?v=waristmas18"></script>
+<script src="/js/avatar.js?v=winter-atelier"></script>
+<script src="/js/art.js?v=winter-atelier"></script>
 <script src="/js/boss-art.js?v=waristmas14"></script>
 <script src="/js/art-world.js?v=winter9"></script>
 <script src="/js/winter-light.js?v=winter22"></script>
 <script src="/js/impact.js?v=waristmas13"></script>
 <script src="/js/scene.js?v=waristmas16"></script>
 <script src="/js/audio.js?v=waristmas18"></script>
-<script src="/js/game.js?v=waristmas18"></script>
-<script src="/js/hud-layout.js?v=waristmas11"></script>
-<script src="/js/vault-art.js"></script>
-<script src="/js/app.js?v=waristmas-vault-pixel"></script>
+<script src="/js/game.js?v=winter-atelier"></script>
+<script src="/js/hud-layout.js?v=winter-atelier"></script>
+<script src="/js/vault-art.js?v=winter-atelier"></script>
+<script src="/js/app.js?v=winter-atelier"></script>
 </body>
 </html>

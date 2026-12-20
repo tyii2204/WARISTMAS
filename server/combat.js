@@ -836,6 +836,11 @@ function hitBoss(room, b) {
   chargeDamage(room, b.owner, real, b.type);
   fx(room, { k: 'hit', x: boss.x, y: boss.y - 12, by: b.owner, b: b.type, d: damageText(real), boss: boss.type });
   if (boss.hp > 0) {
+    if (m && b.type !== 'tackle') {
+      // Ordinary hits push a little without interrupting the boss's attack or resetting its poise.
+      Object.assign(m, { x: boss.x, y: boss.y });
+      knock(room, m, b, b.ult ? .65 : .52);
+    }
     if (boss.phase === 1 && boss.hp <= boss.max * .30) { boss.phase = 2; fx(room, { k: 'bossrage', type: boss.type }); }
     if (c.poise > 0 && m && t >= m.staggerUntil) {
       if (t >= m.poiseAt) m.poise = c.poise;
