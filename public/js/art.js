@@ -664,8 +664,8 @@
       b.r(v ? 14 : 0, 0, 2, 96, P.snow[2]);
     });
   }
-  function vault(color, interest = 1, security = 1) {
-    const key = `${color}_${interest}_${security}`;
+  function vault(color, interest = 1, security = 1, coins = null) {
+    const key = `${color}_${interest}_${security}_${coins}`;
     const local = cached(`vault_${key}`, 32, 30, (b) => {
       b.r(1, 2, 30, 26, '#3a3f56'); b.r(1, 2, 30, 4, '#5b6280'); b.r(27, 6, 4, 22, '#2a2e3e');
       b.r(4, 8, 22, 18, '#4a5068'); b.r(4, 8, 22, 2, '#6c7392');
@@ -687,15 +687,28 @@
         if (security >= 7) { b.r(19, 16, 8, 5, '#263752'); b.r(19, 16, 8, 1, steel); b.r(22, 17, 3, 2, '#80f5ff'); b.r(23, 4, 6, 3, '#a3374d'); b.r(24, 3, 4, 2, '#ff6268'); }
         if (security === 10) { b.r(24, 1, 3, 2, '#fff1df'); b.r(1, 10, 1, 11, '#8dfaff'); b.r(30, 10, 1, 11, '#8dfaff'); }
       }
+      if (coins != null) {
+        b.r(4, 8, 22, 18, '#131624'); b.r(5, 9, 19, 14, '#24253a');
+        b.r(5, 23, 19, 2, '#55506a'); b.r(24, 8, 2, 18, '#787f9b');
+        for (let j = 0; j < coins; j++) {
+          const row = Math.floor(j / 5), x = 6 + ((j * 3 + row) % 5) * 3, y = 22 - row * 3;
+          b.r(x, y, 3, 1, '#a86822'); b.r(x, y - 1, 3, 1, '#ffd668'); b.p(x + 1, y - 2, '#fff4b8');
+        }
+        // Door swung to the right, with its dial still visible on the edge.
+        b.r(25, 6, 6, 21, '#2d3147'); b.r(26, 7, 5, 18, '#616e8b'); b.r(30, 6, 1, 21, '#a0aac4');
+        b.r(27, 14, 2, 6, '#3d465e'); b.r(27, 16, 2, 2, P.gold[2]);
+      }
     });
     return cached(`large_vault_${key}`, 42, 39, (_, ctx) => { ctx.imageSmoothingEnabled = false; ctx.drawImage(local, 0, 0, 42, 39); }, false);
   }
-  function counter() {
-    return cached('counter', 48, 40, (b) => {
+  function counter(down = false) {
+    return cached(`counter_${down}`, 48, 40, (b) => {
       // 상점 주인 (뿔 모자 요정)
-      b.r(20, 4, 8, 7, P.skin[0]); b.r(20, 9, 8, 2, P.skin[1]); b.r(22, 7, 1, 1, '#1d1f2b'); b.r(25, 7, 1, 1, '#1d1f2b'); b.r(23, 9, 2, 1, P.red[2]);
-      b.r(19, 2, 10, 3, '#3f8a52'); b.r(21, 0, 6, 2, '#3f8a52'); b.r(26, -1, 3, 2, '#3f8a52'); b.p(29, 0, '#ffffff'); b.r(19, 4, 10, 1, '#ffffff');
-      b.r(18, 11, 12, 6, P.red[2]); b.r(18, 11, 12, 1, '#ffffff');
+      if (!down) {
+        b.r(20, 4, 8, 7, P.skin[0]); b.r(20, 9, 8, 2, P.skin[1]); b.r(22, 7, 1, 1, '#1d1f2b'); b.r(25, 7, 1, 1, '#1d1f2b'); b.r(23, 9, 2, 1, P.red[2]);
+        b.r(19, 2, 10, 3, '#3f8a52'); b.r(21, 0, 6, 2, '#3f8a52'); b.r(26, -1, 3, 2, '#3f8a52'); b.p(29, 0, '#ffffff'); b.r(19, 4, 10, 1, '#ffffff');
+        b.r(18, 11, 12, 6, P.red[2]); b.r(18, 11, 12, 1, '#ffffff');
+      }
       // 계산대
       b.r(0, 16, 48, 6, P.wood[3]); b.r(0, 16, 48, 2, P.wood[4]); b.r(0, 22, 48, 16, P.wood[2]);
       for (let x = 4; x < 48; x += 8) b.r(x, 22, 1, 16, P.wood[1]);
@@ -706,6 +719,11 @@
       b.r(10, 13, 4, 3, '#ffffff'); b.r(13, 12, 3, 3, P.snow[2]);
       // 간판 ("상점" 대신 동전 그림)
       b.r(17, 26, 14, 9, P.wood[0]); b.r(18, 27, 12, 7, P.gold[2]); b.r(22, 28, 4, 5, P.gold[3]); b.r(23, 29, 2, 3, P.gold[1]);
+      if (down) {
+        b.r(18, 11, 19, 7, '#623535'); b.r(26, 11, 10, 6, P.red[2]); b.r(27, 11, 1, 6, '#ffffff');
+        b.r(21, 12, 6, 5, P.skin[0]); b.r(22, 14, 3, 1, '#1d1f2b');
+        b.r(17, 10, 4, 7, '#3f8a52'); b.r(20, 11, 1, 6, '#ffffff'); b.p(17, 9, '#ffffff');
+      }
     });
   }
   function maptable() {
@@ -1069,8 +1087,8 @@
       case 'hqfront': return { img: hqFront(o.color), dx: 0, dy: -32, foot: 16 };
       case 'hqback': return { img: hqBack(o.color), dx: 0, dy: -26, foot: 16 };
       case 'hqside': return { img: hqSide(o.v || 0), dx: 0, dy: 0, foot: 0 };
-      case 'vault': return { img: vault(o.color, ...(o.vaultLooks || [])), dx: -5, dy: -23, shadow: [21, 36, 18, 2] };
-      case 'counter': return { img: counter(), dx: 0, dy: -24 };
+      case 'vault': return { img: vault(o.color, o.vaultLooks?.[0], o.vaultLooks?.[1], o.openCoins), dx: -5, dy: -23, shadow: [21, 36, 18, 2] };
+      case 'counter': return { img: counter(o.keeper?.hp === 0), dx: 0, dy: -24 };
       case 'maptable': return { img: maptable(), dx: 0, dy: -8, shadow: [16, 22, 14, 2] };
       case 'crate': return { img: crate(o.v || 0), dx: 0, dy: -2 };
       default: return null;

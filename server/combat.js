@@ -414,6 +414,8 @@ function lootFinish(room, uid) {
   s.loot = null;
   if (!l || l.looted) return;
   const vc = room.cfg.vault, v = Eco.vaultOf(room, side);
+  l.openUntil = now() + 3600;
+  l.openCoins = Math.min(20, Math.ceil(v.gold / 100));
   const take = Math.floor(Math.max(0, v.gold - v.pending) * (Number(vc.lootPct) || 0) / 100);
   v.gold -= take;
   const total = Math.max(take, Math.round(Number(vc.lootMinGold) || 0));
@@ -469,7 +471,8 @@ function syncKeepers(room, reset = false) {
   const g = room.game;
   g.keeperRanks ||= {};
   if (reset || !g.keepers) g.keepers = g.world.bases.map(base => {
-    const x = (base.x + 2) * 16 + 8, y = (base.y + WorldGen.HQ.inT + 1) * 16 + 12;
+    // Keep the hit point and dropped gold on the playable floor at the counter lip.
+    const x = (base.x + 2) * 16 + 8, y = (base.y + WorldGen.HQ.inT + 1) * 16 + 4;
     const tier = g.keeperRanks[base.id] || Math.min(1, keeperTier(room, base.id));
     return { side: base.id, base, x, y, dir: 3, nextAt: 0, tier, hp: keeperHP(tier) };
   });
@@ -851,7 +854,8 @@ function snapExtra(room, viewerId) {
     lt: Object.entries(g.lootable || {}).map(([id, l]) => {
       const s = g.pos.get(viewerId), near = s && Math.hypot(l.x - s.x, l.y - s.y) <= (Number(room.cfg.vault.lootRangePx) || 30) && g.combatH?.insideHQ(viewerId, l.base);
       const v = near ? Eco.vaultOf(room, id) : null;
-      return [id, l.x, l.y, l.looted || l.outstanding || (room.tutorial && !g.tutorialBotDown) ? 1 : 0, v ? Math.max(Math.round(Number(room.cfg.vault.lootMinGold) || 0), Math.floor(Math.max(0, v.gold - v.pending) * (Number(room.cfg.vault.lootPct) || 0) / 100)) : null];
+      const visible = s && g.combatH?.insideHQ(viewerId, l.base);
+      return [id, l.x, l.y, l.looted || l.outstanding || (room.tutorial && !g.tutorialBotDown) ? 1 : 0, v ? Math.max(Math.round(Number(room.cfg.vault.lootMinGold) || 0), Math.floor(Math.max(0, v.gold - v.pending) * (Number(room.cfg.vault.lootPct) || 0) / 100)) : null, t < l.openUntil ? (visible ? l.openCoins : -1) : null];
     }), boss: g.boss ? { ...g.boss, staggered: t < (g.bossMove?.staggerUntil || 0) } : null, tb: g.tiebreak ? g.tiebreak.sides : null, lw: g.lootWindow ? 1 : 0 };
   if (g.dummies?.size) out.dummies = [...g.dummies.values()].map(({ knock, ...dummy }) => dummy);
   out.alarms = Object.entries(g.alarms || {}).filter(([, a]) => t >= a.at && t < a.until).map(([side, { notice, siren }]) => ({ side, notice, siren }));
