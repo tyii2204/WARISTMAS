@@ -45,6 +45,7 @@
     </div>
     <aside id="main-rank" aria-labelledby="main-rank-title">
       <div class="rank-head"><h2 id="main-rank-title">랭킹</h2><span>정식 경기 평균 기여도</span></div>
+      <div class="rank-modes" role="group" aria-label="메인 랭킹 경기 유형"></div>
       <div id="rank-summary" aria-live="polite">순위를 불러오는 중…</div>
       <button id="btn-ranking" class="btn btn-glass" type="button">전체 순위 보기</button>
     </aside>
@@ -61,7 +62,8 @@
   </section>
 
   <dialog id="ranking-dialog" class="avatar-dialog" aria-labelledby="ranking-title">
-    <header class="rank-head"><div><h2 id="ranking-title">전체 순위</h2><p>새 랭킹 시작 후 완료한 정식 경기의 평균 기여도예요.</p></div><form method="dialog"><button class="btn btn-icon" aria-label="순위 닫기">×</button></form></header>
+    <header class="rank-head"><div><h2 id="ranking-title">전체 순위</h2><p id="rank-description">정식 경기의 평균 기여도예요.</p></div><form method="dialog"><button class="btn btn-icon" aria-label="순위 닫기">×</button></form></header>
+    <div class="rank-modes" role="group" aria-label="전체 순위 경기 유형"></div>
     <div id="rank-full" aria-live="polite"></div>
     <footer class="rank-pages"><button id="rank-prev" class="btn btn-glass" type="button">이전</button><span id="rank-page"></span><button id="rank-next" class="btn btn-glass" type="button">다음</button></footer>
   </dialog>
@@ -165,7 +167,12 @@
     <button id="btn-battle-shop" class="btn btn-glass phase-shop hidden" type="button">보급 상점 <kbd>E</kbd></button>
     <button id="btn-gather-shop" class="btn btn-glass phase-shop hidden" type="button">상점 <kbd>E</kbd></button>
     <div id="battle-notices" role="status" aria-live="polite"></div>
-    <aside id="tutorial-guide" class="glass hidden"><div role="status"><b></b><span></span></div><button id="tutorial-next" class="btn btn-glass hidden" type="button">계속하기</button></aside>
+    <div id="training-stack" class="hidden">
+      <aside id="tutorial-guide" class="glass" aria-label="훈련 안내">
+        <div role="status"><div class="training-heading"><b></b><span id="training-step"></span></div><p id="training-task"></p><p id="training-tip" class="hidden"></p></div>
+        <div class="training-actions"><button id="tutorial-next" class="btn btn-glass hidden" type="button">계속하기</button></div>
+      </aside>
+    </div>
     <div id="end-warning" class="end-warning hidden" role="status"></div><div id="end-count" class="end-count hidden" aria-hidden="true"></div>
     <div id="boss-hud" class="boss-hud glass hidden"><b id="boss-name"></b><span id="boss-hp"></span><progress id="boss-progress" aria-label="보스 체력"></progress></div>
     <div id="cargo-hud" class="cargo-hud glass hidden" role="status"></div>

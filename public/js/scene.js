@@ -91,9 +91,12 @@
       if (cast) Art.castShadow(sc, d.img, d.x, d.y + cast, cast, sun.x, sun.y, 1);
       for (const [x, y, color, r] of d.sp?.lights || []) lights.push([d.x + x, d.y + y, color, r]);
     }
-    if (shader === undefined) { shader = light?.make() || null; materials = light?.materials(world); }
     fc.fillStyle = '#a7bdd5'; fc.fillRect(0, 0, VW, VH); fc.drawImage(ground, cx, cy, VW, VH, 0, 0, VW, VH);
-    if (!shader?.(v, floor, shadows, materials, cx, cy, sun, animate ? t : 0, .5, .43, .14)) v.drawImage(floor, 0, 0);
+    v.drawImage(floor, 0, 0);
+    try {
+      if (shader === undefined) { shader = light?.make() || null; materials = light?.materials(world); }
+      if (shader && !shader(v, floor, shadows, materials, cx, cy, sun, animate ? t : 0, .5, .43, .14)) shader = null;
+    } catch { shader = null; }
     v.globalAlpha = .36; v.drawImage(shadows, 0, 0); v.globalAlpha = 1;
     light?.reflections(v, world, lights, cx, cy, VW, VH, false, t, sun, mirror => {
       for (const d of layers) {

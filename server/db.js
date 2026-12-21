@@ -97,6 +97,21 @@ CREATE TABLE IF NOT EXISTS ranking_archive (
   matches INTEGER NOT NULL,
   PRIMARY KEY (season, user_id)
 );
+CREATE TABLE IF NOT EXISTS ranking_mode_stats (
+  mode TEXT NOT NULL CHECK (mode IN ('solo', 'team')),
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  points INTEGER NOT NULL,
+  matches INTEGER NOT NULL CHECK (matches > 0),
+  PRIMARY KEY (mode, user_id)
+);
+CREATE TABLE IF NOT EXISTS ranking_mode_archive (
+  season INTEGER NOT NULL REFERENCES ranking_seasons(id),
+  mode TEXT NOT NULL CHECK (mode IN ('solo', 'team')),
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  points INTEGER NOT NULL,
+  matches INTEGER NOT NULL,
+  PRIMARY KEY (season, mode, user_id)
+);
 `);
 
 if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'display_name')) {

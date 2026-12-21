@@ -49,7 +49,7 @@ app.get('/api/me', (req, res) => {
 });
 app.get('/api/leaderboard', (req, res) => {
   const page = Math.max(0, Math.floor(Number(req.query.page) || 0));
-  res.json({ ok: true, ...require('./profile').leaderboard(page, req.query.compact === '1' ? 5 : 30) });
+  res.json({ ok: true, ...require('./profile').leaderboard(page, req.query.compact === '1' ? 5 : 30, req.query.mode) });
 });
 app.post('/api/profile', (req, res) => {
   const user = auth.userFromToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
@@ -133,7 +133,6 @@ io.on('connection', (socket) => {
   on('room:ready', (p) => rooms.setReady(user, !!p.ready));
   on('room:switchTeam', (p) => rooms.switchTeam(user, String(p.team)));
   on('room:color', (p) => rooms.setColor(user, p));
-  on('room:teamLeader', (p) => rooms.setTeamLeader(user, String(p.team), Number(p.userId)));
   on('room:teamName', (p) => rooms.renameTeam(user, p.name));
   on('room:shuffle', () => rooms.shuffleTeams(user));
   on('room:addEmptyTeam', () => rooms.addEmptyTeam(auth.userFromToken(socket.handshake.auth.token)));

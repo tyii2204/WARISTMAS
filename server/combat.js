@@ -1036,7 +1036,7 @@ function result(room) {
   for (const r of rows) {
     const win = winners.includes(r.id);
     r.win = win;
-    r.pts = Scoring.victoryPoints(r.score);
+    r.pts = Scoring.victoryPoints(r.score, room.settings.mode);
     g.scoreSum[r.id] = (g.scoreSum[r.id] || 0) + r.score;
     g.points[r.id] = (g.points[r.id] || 0) + r.pts;
     if (!g.wins) g.wins = {};
@@ -1059,7 +1059,7 @@ function result(room) {
     else if (p.worst && p.score <= 0) p.roundTitle = '눈밭 산책 전문가';
     else if (p.worst) p.roundTitle = '다음 라운드의 복병';
   }
-  return g.roundResult = { round: g.round, ranking: rows, winners, winner: draw ? null : winners[0] || null, draw, tiebreak: !!g.tiebreak, players,
+  return g.roundResult = { round: g.round, ranking: rows, victoryStep: Scoring.victoryStep(room.settings.mode), scoreFields: Scoring.enabledFields(cfg.score, room.settings.mode), winners, winner: draw ? null : winners[0] || null, draw, tiebreak: !!g.tiebreak, players,
     mvp: mvp ? mvp.uid : null, worst: worst && worst !== mvp ? worst.uid : null };
 }
 
@@ -1101,7 +1101,7 @@ function finalStandings(room) {
   sides.forEach((s, i) => { const p = sides[i - 1]; s.place = p?.points === s.points && p.score === s.score ? p.place : i + 1; });
   const top = players.filter(p => !p.left);
   const mvp = top.length ? top.reduce((a, b) => (b.score > a.score ? b : a)) : null;
-  return { sides, players, rounds: g.round, mvp: mvp ? mvp.uid : null, roundMvps: g.mvps || [] };
+  return { sides, players, scoreFields: Scoring.enabledFields(room.cfg.score, room.settings.mode), rounds: g.round, mvp: mvp ? mvp.uid : null, roundMvps: g.mvps || [] };
 }
 
 module.exports = { maxHp, start, startDuel, stop, tick, throwBall, chargeStart, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill, advanceKnock,

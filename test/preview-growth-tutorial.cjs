@@ -48,7 +48,7 @@ async function walk(page, player, points, stop = () => false) {
   const account = await post('register', { username: 'TutorialQA', password: 'fixture-password' });
   const uid = account.user.id;
   assert.equal((await post('profile', { title: 9, version: 2 }, account.token)).ok, false);
-  Profile.award('fixture-1', [{ uid, score: 1400 }]); Profile.award('fixture-1', [{ uid, score: 1400 }]);
+  Profile.award('fixture-1', [{ uid, score: 1400 }], 'solo'); Profile.award('fixture-1', [{ uid, score: 1400 }], 'solo');
   assert.equal(Profile.get(uid).xp, 1400);
   Profile.setLevel(uid, 15);
   const originalXp = Profile.get(uid).xp;
@@ -139,6 +139,18 @@ async function walk(page, player, points, stop = () => false) {
     const step = name => p.waitForFunction(name => document.querySelector('#screen-game').dataset.training === name, name);
     await step('move'); assert.equal(Rooms.listRooms().length, 0);
     assert.deepEqual(await p.locator('#tutorial-guide kbd').allTextContents(), ['WASD', '방향키']);
+    const checkTrainingLayout = async () => {
+      await p.waitForFunction(() => {
+        const box = s => document.querySelector(s).getBoundingClientRect();
+        const guide = box('#tutorial-guide'), teams = box('#hud-snow');
+        const overlaps = (a,b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        return teams.width > 0 && guide.bottom < teams.top && ['#hud-top','#hud-left','#map-stack', ...(innerHeight <= 500 && document.querySelector('#toast.show') ? ['#toast'] : [])].every(s => !overlaps(guide, box(s)));
+      });
+    };
+    await p.setViewportSize({ width: 602, height: 624 });
+    await checkTrainingLayout();
+    await p.screenshot({ path: '/tmp/opencode/war-guide-602.png' });
+    await p.setViewportSize({ width: 1280, height: 800 });
     assert.deepEqual(await p.evaluate(uid => {
       const {style,hat,scarf,coat,accessory} = WGame.G.getState().room.players.find(p => p.userId === uid).outfit;
       return [style,hat,scarf,coat,accessory];
@@ -194,11 +206,8 @@ async function walk(page, player, points, stop = () => false) {
     assert.equal((await emit(p, 'game:act', { name: 'withdraw', all: true })).ok, false);
     await p.keyboard.press('e'); await p.locator('#btn-prepare-ready').click(); await step('snowman');
     await p.setViewportSize({ width: 844, height: 390 });
-    await p.waitForFunction(() => {
-      const guide = document.querySelector('#tutorial-guide').getBoundingClientRect();
-      const teams = document.querySelector('#hud-snow').getBoundingClientRect();
-      return teams.width > 0 && guide.bottom < teams.top;
-    });
+    await checkTrainingLayout();
+    await p.screenshot({ path: '/tmp/opencode/war-guide-landscape.png' });
     await p.setViewportSize({ width: 1280, height: 800 });
     await p.locator('#tutorial-next').click(); await step('attack');
     const s = g.pos.get(uid), bot = [...g.dummies.values()].find(d => d.tutorial);
@@ -238,7 +247,8 @@ async function walk(page, player, points, stop = () => false) {
     assert.equal(g.alarms.practice, undefined);
     assert.equal(inv.gold, beforeLoot); assert.equal(homeVault.gold, beforeDelivery + amount);
     assert.equal(Profile.get(uid).xp, originalXp);
-    await p.locator('#btn-game-menu').click(); await p.locator('#btn-game-leave').click(); await p.locator('#btn-tutorial').waitFor();
+    assert.equal(await p.locator('#tutorial-next').textContent(), '메인으로 돌아가기');
+    await p.locator('#tutorial-next').click(); await p.locator('#btn-tutorial').waitFor();
     assert.deepEqual(errors, []);
     console.log('locked outfit rejected; profile survives reload; full private morning tutorial, vault spending and no XP verified');
   } finally { await browser.close(); }

@@ -91,6 +91,14 @@
   // ---------------------------------------------------------- 효과음
   const SFX = {
     goldCount: (t, o) => { const f = o.pitch || 520; tone('triangle', f, t, .075, .12, null, f * 1.24); bell(f * 1.98, t + .012, .065, .047); noise(t, .025, .026, 'bandpass', 2800); },
+    victoryStep: (t, o) => {
+      const count = Math.min(8, o.to - o.from);
+      for (let i = 0; i < count; i++) {
+        const f = [988, 1175, 1319, 1568][(o.from + i) % 4];
+        bell(f, t + i * .037, .20, .17);
+        bell(f * 2, t + i * .037 + .012, .14, .06);
+      }
+    },
     vaultAlarm: (t) => arp(['G5', 'D5', 'G5'], t, .14, .22, .15),
     click: (t) => tone('square', 880, t, 0.05, 0.05),
     settlement: (t) => { bell(780, t, .11, .11); bell(1040, t + .044, .13, .06); },

@@ -138,18 +138,20 @@
   function mountRanking() {
     const editor = $('#ranking-editor');
     editor.parentElement.prepend(editor);
-    editor.insertAdjacentHTML('beforeend', `<p>라운드 점수는 천 점당 1승점이에요. 천 점 미만은 0승점이에요.</p>
+    editor.insertAdjacentHTML('beforeend', `<p>개인전은 250점당, 팀전은 1,000점당 1승점이에요.</p>
+      <label for="rank-trial-mode">시험할 경기 유형</label><select id="rank-trial-mode"><option value="1000">팀전</option><option value="250">개인전</option></select>
       <div class="rank-check"><label for="rank-score">라운드 점수로 시험</label><input type="number" id="rank-score" step="1" value="1000"><output id="rank-result" for="rank-score" aria-live="polite"></output></div>
       <p>시즌을 새로 시작해도 계정·경험치·꾸미기는 그대로예요.</p><button type="button" class="btn btn-danger" id="reset-ranking">랭킹 초기화…</button>`);
     const trial = $('#rank-score'), button = $('#reset-ranking');
-    const calculate = () => { $('#rank-result').textContent = Number.isSafeInteger(trial.valueAsNumber) ? `${Math.max(0, Math.floor(trial.valueAsNumber / 1000))} 승점` : '정수 점수를 입력해 주세요.'; };
-    trial.addEventListener('input', calculate); calculate();
+    const mode = $('#rank-trial-mode');
+    const calculate = () => { $('#rank-result').textContent = Number.isSafeInteger(trial.valueAsNumber) ? `${Math.max(0, Math.floor(trial.valueAsNumber / Number(mode.value)))} 승점` : '정수 점수를 입력해 주세요.'; };
+    trial.addEventListener('input', calculate); mode.addEventListener('change', calculate); calculate();
     button.addEventListener('click', async () => {
       button.disabled = true;
       try {
         const r = await api('/admin/ranking');
         if (!r.ok) return toast(r.error, true);
-        if (!confirm(`현재 랭킹 ${r.count.toLocaleString('ko-KR')}명의 기록을 이전 시즌으로 보관하고 빈 순위에서 다시 시작할까요? 계정·경험치·꾸미기는 유지돼요.`)) return;
+        if (!confirm(`현재 개인전·팀전 랭킹 ${r.count.toLocaleString('ko-KR')}개 기록을 이전 시즌으로 보관하고 빈 순위에서 다시 시작할까요? 이전 통합 기록과 계정·경험치·꾸미기는 유지돼요.`)) return;
         const done = await api('/admin/ranking/reset', { season: r.season, count: r.count, confirmed: true });
         if (!done.ok) return toast(done.error, true);
         toast('랭킹을 초기화했어요. 이제 완료하는 정식 경기부터 새로 집계해요.');

@@ -37,6 +37,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     Object.assign(room.cfg.room, { startCountdownSec: 0, teamMinPerTeam: 1 });
     room.settings.rounds = 2;
     Object.assign(room.cfg.snowman, { meltTotalPct: 0, deathMeltPct: 0 });
+    room.cfg.score.damage = 0;
     room.cfg.player.respawnSec = 45;
     room.cfg.boss.chance = 0; room.cfg.phase.tiebreakSec = 0;
     for (const p of [one, two, rival]) assert.ok((await emit(p, 'room:ready', { ready: true })).ok);
@@ -121,8 +122,13 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     Eco.addStat(room, d, 'sold', 60000);
     assert.ok(Rooms.adminSkipPhase(qa).ok);
     await watch.locator('.round-team:not(.hidden)').first().waitFor();
+    assert.equal(await watch.locator('[data-line=damage]').count(), 0);
+    assert.ok((await watch.locator('[data-line=kill] dd').allTextContents()).includes('0'));
     assert.equal(await watch.locator('#score-finale').isVisible(), false);
     const ranks = g.results[0].ranking;
+    assert.equal(g.results[0].victoryStep, 1000);
+    const pts = ranks.find(r => r.id === away).pts, format = n => n.toLocaleString('ko-KR');
+    await watch.getByText(`${format(pts * 1000)}~${format((pts + 1) * 1000 - 1)}점 → ${pts}승점`, { exact: true }).waitFor();
     assert.equal(ranks.find(r => r.id === home).breakdown.melt, -room.cfg.score.meltPenalty);
     assert.equal(ranks.find(r => r.id === away).breakdown.finalKill, room.cfg.score.finalKill);
     assert.equal(await lead.locator('#result-personal-section').isVisible(), false);
@@ -132,16 +138,17 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await lead.locator('#score-finale').waitFor();
     const scores = lead.locator('#score-finale strong');
     assert.deepEqual(await scores.allTextContents(), g.world.bases.map(side => { const r = ranks.find(r => r.id === side.id); return String(r.total - r.pts); }));
-    await lead.locator('#score-finale.score-landed').waitFor();
+    await lead.locator('#score-finale.score-landed').waitFor({ state: 'attached' });
     assert.deepEqual(await scores.allTextContents(), g.world.bases.map(side => String(ranks.find(r => r.id === side.id).total)));
     await watch.screenshot({ path: '/tmp/opencode/war-match-result-mobile.png' });
-    for (const p of [lead, one, two, rival]) await p.locator('#btn-result-next').click();
+    await lead.waitForFunction(() => document.body.dataset.phase === 'gather', null, { timeout: 12500 });
     assert.equal(g.round, 2);
     for (const name of ['prepare', 'battle', 'result']) {
       assert.ok(Rooms.adminSkipPhase(qa).ok); assert.equal(g.phase, name);
     }
     await lead.locator('#btn-result-next').click();
     await lead.locator('#result-personal-section .mvp-card.mvp').waitFor();
+    assert.equal(await lead.locator('#result-teams .rt-meta').getByText(/공격 피해 점수/).count(), 0);
 
     const admin = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: process.env.ADMIN_USERNAME, password: process.env.ADMIN_PASSWORD }) }).then(r => r.json());
     assert.ok(admin.ok, admin.error);
@@ -156,6 +163,11 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
       await settings.locator('#rank-score').fill(String(score));
       await settings.locator('#rank-result').getByText(`${points} 승점`, { exact: true }).waitFor();
     }
+    await settings.locator('#rank-trial-mode').selectOption('250');
+    for (const [score, points] of [[249, 0], [250, 1], [499, 1], [500, 2]]) {
+      await settings.locator('#rank-score').fill(String(score));
+      await settings.locator('#rank-result').getByText(`${points} 승점`, { exact: true }).waitFor();
+    }
     await settings.screenshot({ path: '/tmp/opencode/war-match-admin.png' });
     const before = Profile.rankingStatus(), profile = Profile.get(d), reset = settings.locator('#reset-ranking');
     assert.equal(before.count, 4);
@@ -164,11 +176,11 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     let message;
     settings.once('dialog', async d => { message = d.message(); await d.dismiss(); });
     await reset.click(); await settings.waitForFunction(() => !document.querySelector('#reset-ranking').disabled);
-    assert.match(message, /4명/); assert.deepEqual(Profile.rankingStatus(), before);
+    assert.match(message, /4개/); assert.deepEqual(Profile.rankingStatus(), before);
     settings.once('dialog', d => d.accept());
     await reset.click(); await settings.getByText(/랭킹을 초기화했어요/).waitFor();
     assert.deepEqual(Profile.rankingStatus(), { season: before.season + 1, count: 0 });
-    assert.equal(db.prepare('SELECT count(*) AS n FROM ranking_archive WHERE season = ?').get(before.season).n, before.count);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM ranking_mode_archive WHERE season = ?').get(before.season).n, before.count);
     assert.deepEqual(Profile.get(d), profile);
     assert.deepEqual(errors, []);
     console.log('spectating, respawn shop, final loot and delivery, round and final results, reduced motion and ranking reset verified');

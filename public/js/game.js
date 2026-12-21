@@ -687,11 +687,12 @@
   function resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1), W = window.innerWidth, Hh = window.innerHeight;
     G.dpr = dpr;
-    cv.width = Math.round(W * dpr); cv.height = Math.round(Hh * dpr);
+    if (!W || !Hh) return; // Keep the last valid surface during viewport transitions.
+    fit(cv, Math.round(W * dpr), Math.round(Hh * dpr));
     // 화면에 가로 약 420px(=타일 26칸) 정도 보이도록 정수 배율
     G.pixelZoom = Math.round(dpr * Math.max(2, Math.round(Math.min(W / 420, Hh / 250))));
     G.zoom = G.pixelZoom / dpr;
-    view.width = Math.ceil(cv.width / G.pixelZoom) + 2; view.height = Math.ceil(cv.height / G.pixelZoom) + 2;
+    fit(view, Math.ceil(cv.width / G.pixelZoom) + 2, Math.ceil(cv.height / G.pixelZoom) + 2);
   }
   window.addEventListener('resize', resize); resize();
 
@@ -850,11 +851,21 @@
     terrainCtx.imageSmoothingEnabled = false;
     terrainCtx.fillStyle = '#9fb3cc'; terrainCtx.fillRect(0, 0, VW, VH);
     terrainCtx.drawImage(G.ground, cx, cy, VW, VH, 0, 0, VW, VH);
-    if (worldShader === undefined) worldShader = WinterLight.make();
     const focusX = myPos ? (myPos.x - cx) / VW : .5, focusY = myPos ? (myPos.y - cy) / VH : .5;
     const depth = Math.max(0, Math.min(1, (w.depth ?? 10) / 100));
-    G.shaderActive = !!worldShader?.(vctx, terrainCv, shadowCv, G.lightMap, cx, cy, sun, reduceMotion.matches ? 0 : t, focusX, focusY, depth);
-    if (!G.shaderActive) { vctx.drawImage(terrainCv, 0, 0); if (sun) dayGrade(VW, VH, sun, cx, cy); }
+    vctx.drawImage(terrainCv, 0, 0);
+    G.shaderActive = false;
+    try {
+      if (worldShader === undefined) worldShader = WinterLight.make();
+      if (worldShader) {
+        G.shaderActive = worldShader(vctx, terrainCv, shadowCv, G.lightMap, cx, cy, sun, reduceMotion.matches ? 0 : t, focusX, focusY, depth);
+        if (!G.shaderActive) worldShader = null;
+      }
+    } catch {
+      // A lost/invalid graphics surface must never stop the 2D world and actors.
+      worldShader = null;
+    }
+    if (!G.shaderActive && sun) dayGrade(VW, VH, sun, cx, cy);
     if (sun) { vctx.globalAlpha = 0.42 - sun.elevation * .08; vctx.drawImage(shadowCv, 0, 0); vctx.globalAlpha = 1; }
     const bx = G.boss && Math.round(G.boss.x - cx), by = G.boss && Math.round(G.boss.y - cy);
     WinterLight.reflections(vctx, w, lights, cx, cy, VW, VH, night, reduceMotion.matches ? 0 : t, sun, mirror => {
