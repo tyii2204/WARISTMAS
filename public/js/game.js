@@ -130,7 +130,7 @@
     const near = (f) => f.x == null || (G.me ? Math.hypot(f.x - G.me.x, f.y - G.me.y) < 270 : f.x >= G.cam.x - 48 && f.x <= G.cam.x + view.width + 48 && f.y >= G.cam.y - 48 && f.y <= G.cam.y + view.height + 48);
     const decisive = (s.fx || []).findLast(f => f.k === 'finalkill' || f.k === 'treeComplete');
     if (decisive) {
-      const reduced = reduceMotion.matches;
+      const reduced = reduceMotion.matches || decisive.k === 'treeComplete';
       G.finisher = { ...decisive, tree:decisive.k === 'treeComplete', at: rt, until: rt + (reduced ? 1250 : finishTotalMs), reduced, deferred: [],
         cam: { ...G.cam }, balls: G.balls };
       document.getElementById('streak-banner')?.classList.remove('show');
@@ -734,7 +734,7 @@
     fit(cv, Math.round(W * dpr), Math.round(Hh * dpr));
     // 화면에 가로 약 420px(=타일 26칸) 정도 보이도록 정수 배율
     const usual = Math.max(2, Math.round(Math.min(W / 420, Hh / 250)));
-    G.pixelZoom = G.world?.capture ? dpr * Math.min(usual, Math.max(1, Hh / 270)) : Math.round(dpr * usual);
+    G.pixelZoom = G.world?.capture ? dpr * Math.min(usual, Math.max(1, Hh / 330)) : Math.round(dpr * usual);
     G.zoom = G.pixelZoom / dpr;
     fit(view, Math.ceil(cv.width / G.pixelZoom) + 2, Math.ceil(cv.height / G.pixelZoom) + 2);
   }
@@ -827,10 +827,7 @@
     const w = G.world, VW = view.width, VH = view.height, sw = VW - 2, sh = VH - 2;
     G.keyHints = [];
     if (target) {
-      const tree=w.capture?.trees.find(t=>t.id==='center');
-      const closeness=tree ? Math.min(1,Math.max(0,(150-Math.hypot(tree.x-target.x,tree.y-target.y))/108)) : 0;
-      const lookY=target.y-12+(tree ? (tree.y-89-(target.y-12))*closeness : 0);
-      const tx = target.x - sw / 2, ty = lookY - sh / 2;
+      const tx = target.x - sw / 2, ty = target.y - 12 - sh / 2;
       G.cam.x += (tx - G.cam.x) * Math.min(1, dt * 10); G.cam.y += (ty - G.cam.y) * Math.min(1, dt * 10);
     }
     G.cam.x = Math.max(0, Math.min(w.w * T - sw, G.cam.x)); G.cam.y = Math.max(0, Math.min(w.h * T - sh, G.cam.y));
@@ -849,7 +846,7 @@
     };
     const shakeWeight = cinema && age < finishHitMs ? 0 : 1;
     const cameraX = (cinema ? focus(G.cam.x, cinema.cam.x, cinema.x, sw, w.w * T) : G.cam.x) + shx * shakeWeight;
-    const cameraY = (cinema ? focus(G.cam.y, cinema.cam.y, cinema.y - (cinema.tree ? 64 : 10), sh, w.h * T) : G.cam.y) + shy * shakeWeight;
+    const cameraY = (cinema ? focus(G.cam.y, cinema.cam.y, cinema.y - 10, sh, w.h * T) : G.cam.y) + shy * shakeWeight;
     const cx = Math.floor(cameraX), cy = Math.floor(cameraY);
 
     // 바닥
@@ -871,8 +868,9 @@
         o.openCoins = demo ? Math.min(20, Math.ceil((st.me?.vault?.gold || 0) / 100)) : coins == null ? null : Math.max(0, coins);
       }
       if (o.t === 'counter') o.keeper = G.keepers?.find(k => k.side === o.hq);
-      const foot = o.t === 'tree' || o.t === 'fenceH' ? 9 : (o.t === 'cabin' || o.t === 'bigtree') ? 32 : T;
-      draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o, sp: o.t.startsWith('capture') ? null : Art.objectSprite(o, t) });
+      const foot = o.t === 'tree' || o.t === 'fenceH' ? 9 : (o.t === 'cabin' || o.t === 'bigtree') ? 32 : o.t === 'captureTree' || o.t === 'captureStall' ? 12 : T;
+      const sp = o.t === 'captureTree' ? null : o.t === 'captureStall' ? CaptureArt.stall(o) : Art.objectSprite(o,t);
+      draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o, sp });
     }
     const ppl = people.filter(p => p.x > cx - 20 && p.x < cx + VW + 20 && p.y > cy - 10 && p.y < cy + VH + 40);
     ppl.forEach(p => { if (p.id !== cinema?.v) draw.push({ y: p.y, p }); });
@@ -986,7 +984,6 @@
           }
           continue;
         }
-        if (o.t === 'captureStall') { CaptureArt.stall(vctx,o.wx+8-cx,o.wy+12-cy,o); continue; }
         if (!sp) continue;
         const x = o.wx + sp.dx - cx, y = o.wy + sp.dy - cy;
         if (sp.shadow && (night || !sp.cast)) Art.shadowBlob(vctx, x + sp.shadow[0], y + sp.shadow[1], sp.shadow[2], sp.shadow[3]);
@@ -1168,7 +1165,7 @@
     // 확대해서 실제 화면에
     ctx.imageSmoothingEnabled = false;
     screenImpact(cx, cy, now, VW, VH);
-    const scale = 1 + (cinema?.tree ? Math.max(.04,Math.min(.55,VH/152-1)) : .78) * blend, Z = G.pixelZoom * scale;
+    const scale = 1 + .78 * blend, Z = G.pixelZoom * scale;
     const ox = (1 - scale) * cv.width / 2 - (cameraX - cx) * Z, oy = (1 - scale) * cv.height / 2 - (cameraY - cy) * Z;
     G.projection = { cx, cy, z: Z, ox, oy };
     ctx.save(); ctx.translate(ox, oy);
@@ -1253,6 +1250,16 @@
     }
     for (const d of draw) {
       if (d.o) {
+        if (d.o.t === 'captureTree') {
+          const id=d.o.team||'center', img=Art.snowyFir();
+          const s=CaptureArt.size(id==='center',G.capture?.trees.find(t=>t.id===id));
+          sctx.save();
+          sctx.translate(d.o.wx+8-cx,d.o.wy+12-cy);
+          sctx.scale(s,s);
+          Art.castShadow(sctx,img,-62,0,151,sun.x,sun.y,1);
+          sctx.restore();
+          continue;
+        }
         const sp = d.sp; if (!sp || !sp.cast) continue;
         const x0 = d.o.wx + sp.dx - cx, y0 = d.o.wy + sp.dy - cy;
         Art.castShadow(sctx, sp.img, x0, y0 + sp.cast, sp.cast, sun.x, sun.y, 1);

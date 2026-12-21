@@ -27,44 +27,28 @@
     c.restore();
   }
 
-  const size = (center, tree) => center ? 1.36 : .72 + .007 * ((tree?.levels?.[0] ?? 1) + (tree?.levels?.[1] ?? 1) - 2) + .011 * Math.min(15, Math.max(0, (tree?.items?.length ?? 9) - 9));
+  const size = (center, tree) => center ? .93 : .58 + .010 * ((tree?.levels?.[0] ?? 1) + (tree?.levels?.[1] ?? 1) - 2) + .015 * Math.min(15,tree?.items?.length ?? 0);
   function locate(item, center = false) {
     const [star,,slot] = item;
-    if (star && (center || slot===0)) return [0,-148,1.28];
+    if (star && (center || slot===0)) return [0,-151,1.13];
     const i=slot||0, [x,y]=slots[i%slots.length];
     const layer=Math.floor(i/slots.length), dx=layer ? ((layer*5)%11)-5 : 0, dy=layer ? 4+((layer*7)%13) : 0;
     return [x+dx,y+dy,star ? .6 : layer ? .65 : 1];
   }
 
   function makeTree(c,color,value,guard,center) {
-    poly(c,'#143b41',[[-49,-4],[-39,-15],[37,-15],[48,-4],[41,5],[-41,5]]);
-    poly(c,'#78afaf',[[-42,-5],[-33,-13],[32,-13],[41,-5],[33,2],[-34,2]]);
-    rect(c,'#5c3c31',-9,-42,18,36); rect(c,'#b37b49',-6,-42,6,36);
-    rect(c,guard>=6?'#d8bd78':'#3f6670',-18,-12,36,12);
-    rect(c,center?'#ffe58c':color,-16,-10,32,4); rect(c,'#173849',-18,-3,36,3);
-    const green=center ? ['#061f33','#075645','#00866b','#11b382','#3ce3a7'] : ['#0a3040','#09674d','#0c9464','#1eb781','#5be1ac'];
-    if (value>=7) green[4]='#95f1c0';
-    for (const [top,w,h] of [[-97,61,74],[-111,49,68],[-126,36,65],[-139,23,56]]) {
-      const tip=top, bot=top+h, a=Math.round(w*.55), b=Math.round(w*.80);
-      poly(c,green[0],[[0,tip],[-a,tip+h*.53],[-b,bot-13],[-w,bot-5],[-w+6,bot+1],[-a,bot+1],[-a+9,bot-3],[-6,bot+1],[15,bot+1],[23,bot-4],[b,bot],[w,bot-5],[b,bot-16],[a,tip+h*.54]]);
-      poly(c,green[1],[[0,tip+3],[-a,tip+h*.57],[-w+5,bot-6],[-a-2,bot-4],[-a+8,bot-9],[6,bot-4],[24,bot-10],[b,bot-5],[w-5,bot-7],[a,tip+h*.58]]);
-      poly(c,green[2],[[0,tip+3],[-6,tip+h*.47],[-a,bot-17],[-w+12,bot-9],[-a,bot-12],[-6,bot-9],[10,bot-16],[29,bot-15],[b,bot-10],[a,tip+h*.53]]);
-      poly(c,green[3],[[0,tip+4],[-a,tip+h*.60],[-a-7,bot-14],[-8,bot-20],[5,bot-24],[14,bot-21],[a-3,bot-25],[11,tip+h*.34]]);
-      for (let k=0;k<5;k++) {
-        const dx=Math.round((k-2)*w*.35), yy=bot-13-((k*7+w)%11);
-        if (k!==2) { rect(c,green[4],dx,yy,5+(w+k)%5,2); rect(c,'#dafff1',dx,yy,3,1); }
-      }
+    c.drawImage(Art.pile(1),-29,-12,42,17);
+    c.drawImage(Art.pile(0),7,-10,30,14);
+    c.drawImage(Art.snowyFir(),-62,-151);
+    if (!center) {
+      const { P, shade }=window.__art;
+      const w=19+guard, h=5+Math.floor(value/3);
+      rect(c,P.wood[1],-w/2,-h-2,w,h+2);
+      rect(c,P.wood[3],-w/2+2,-h-1,w-4,h);
+      rect(c,shade(color,.82),-w/2+3,-h,w-6,Math.max(2,h-3));
+      rect(c,P.snow[4],-w/2,-h-3,w-2,2);
+      if (guard>=4) for (const x of [-w/2+1,w/2-3]) rect(c,P.gold[guard>=7?4:2],x,-h,2,h);
     }
-    for (let k=0;k<Math.max(center?18:2,value*2);k++) {
-      const y=-37-(k*13)%89, span=(y+140)*.39, x=Math.round(Math.sin(k*2.37)*span);
-      const ink=center || value>=5 ? ['#fff5c7','#66f4dc','#83f2ff'][k%3] : color;
-      rect(c,ink,x,y,2+(k%3===0),2); if (value>=4 || center) rect(c,'#fffce7',x,y,1,1);
-    }
-    for (let k=1;k<guard;k++) {
-      const x=(k%2?1:-1)*(22 + (k-1)*2), y=-7-(k%3)*2;
-      pixel(c,guard>6?'#ffdb85':'#ace7ec',x,y,2);
-    }
-    if (center) for (const [x,y] of [[-23,-117],[24,-104],[-45,-78],[46,-58],[-54,-33],[51,-28]]) pixel(c,'#fff2a2',x,y,2);
   }
 
   function draw(c, x, y, tree, opt = {}) {
@@ -74,12 +58,12 @@
     const key=[color,value,guard,center].join(':');
     if (!grove.has(key)) {
       if (grove.size>90) grove.clear();
-      const cv=document.createElement('canvas'); cv.width=130; cv.height=170;
-      const p=cv.getContext('2d'); p.translate(65,162); makeTree(p,color,value,guard,center); grove.set(key,cv);
+      const cv=document.createElement('canvas'); cv.width=130; cv.height=182;
+      const p=cv.getContext('2d'); p.translate(65,174); makeTree(p,color,value,guard,center); grove.set(key,cv);
     }
     c.save(); c.translate(Math.round(x),Math.round(y)); c.scale(s,s); c.imageSmoothingEnabled=false;
     if (opt.sway) c.rotate(opt.sway);
-    c.drawImage(grove.get(key),-65,-162);
+    c.drawImage(grove.get(key),-65,-174);
     for (const [i,item] of (tree.items||[]).entries()) {
       if (item[0] && !center && !tree.complete) continue;
       const [dx,dy,r]=locate(item,center), active=i===opt.active;
@@ -106,31 +90,41 @@
     c.restore();
   }
 
-  function stall(c,x,y,o) {
+  function stall(o) {
     const key=[o.color,o.fx,o.fy].join(':');
     if (!stands.has(key)) {
       if (stands.size>64) stands.clear();
       const cv=document.createElement('canvas'); cv.width=84; cv.height=75;
       const p=cv.getContext('2d'); p.translate(42,57);
       const vx=Math.round(o.fx*8), vy=Math.round(o.fy*6), awayX=-vx*.5, awayY=-vy*.5;
-      poly(p,'#aedbdc',[[-26,1],[-19,-9],[19,-9],[25,1],[19,7],[-17,7]]);
-      poly(p,o.color,[[vx-7,vy+6],[vx+7,vy+6],[vx+o.fx*15,vy+6+o.fy*12]]);
-      rect(p,'#63402e',-18,-39,3,41); rect(p,'#67402e',15,-39,3,41);
+      const { P, H, ramp, shade }=window.__art;
+      for (const x of [-20,17]) { rect(p,P.wood[1],x,-41,4,44); rect(p,P.wood[4],x+1,-40,1,41); }
       rect(p,'#14574f',awayX-6,awayY-20,12,13); rect(p,'#ffd3ad',awayX-5,awayY-28,10,9);
       rect(p,'#593348',awayX-6,awayY-30,12,5); rect(p,'#fff19a',awayX-8,awayY-30,16,2);
       rect(p,'#382c38',awayX-3,awayY-24,1,1); rect(p,'#382c38',awayX+2,awayY-24,1,1);
-      rect(p,'#704832',vx-17,vy-11,34,13); rect(p,'#b97b4d',vx-15,vy-8,30,8); rect(p,'#ffe1aa',vx-18,vy-12,36,4);
+      for(let y=-10;y<=3;y++) for(let x=-18;x<18;x++) {
+        rect(p,ramp(P.wood,.63-x*.011+(H(x>>2,y,17)-.5)*.25-(y%4===0?.30:0),x,y),vx+x,vy+y,1,1);
+      }
+      rect(p,P.wood[1],vx-19,vy-13,38,3); rect(p,P.wood[5],vx-18,vy-14,36,2);
       rect(p,'#59412d',vx-7,vy-7,14,7); rect(p,'#ffef87',vx-5,vy-6,10,5);
       rect(p,'#69cde5',vx+8,vy-21,6,9); rect(p,'#ffe384',vx+9,vy-18,4,5); rect(p,'#dbf8fe',vx+8,vy-22,6,2);
       rect(p,'#ffcf4b',vx-14,vy-16,5,4);
-      poly(p,'#453449',[[-22,-37],[-14,-49],[14,-49],[22,-37],[22,-33],[-22,-33]]);
-      for (let k=0;k<8;k++) {
-        const a=-22+k*5.5, b=-14+k*3.5;
-        poly(p,k%2?'#fff1ce':o.color,[[a,-37],[b,-49],[b+3.5,-49],[a+5.5,-37],[a+5.5,-34-k%2],[a,-34-k%2]]);
+      // Snow over overlapping shingles, with the team fabric showing below the eave.
+      for(let y=-52;y<=-33;y++) {
+        const half=Math.min(25,15+(y+52)*.68)|0;
+        for(let x=-half;x<=half;x++) {
+          const snow=-42+Math.round(Math.cos(x*.45)*2+Math.sin(x*.79));
+          const grain=H(x+35,y+60,7)-.5;
+          const ink=y<snow ? ramp(P.snow,.78-x*.008+grain*.22,x,y) : y<-37
+            ? ramp(P.wood,.48+grain*.24-(y%3===0?.2:0),x,y)
+            : shade((Math.floor((x+25)/6)%2?P.snow[4]:o.color)||P.wood[3],y===-33?.63:.89+grain*.12);
+          rect(p,ink,x,y,1,1);
+        }
       }
+      for(const x of [-19,-12,-5,3,11,19]) { rect(p,P.wood[1],x,-33,1,3); rect(p,'#ffc27a',x,-31,2,2); rect(p,'#fff4ba',x,-31,1,1); }
       stands.set(key,cv);
     }
-    c.drawImage(stands.get(key),Math.round(x-42),Math.round(y-57));
+    return {img:stands.get(key),dx:-34,dy:-45,foot:12,cast:57,lights:[[29,27,'#ffc27a',38],[53,27,'#ffc27a',35]]};
   }
 
   window.CaptureArt={ draw, jewel, locate, size, stall, carried };
