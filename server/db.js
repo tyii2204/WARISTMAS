@@ -84,6 +84,19 @@ CREATE TABLE IF NOT EXISTS ranking_stats (
   points INTEGER NOT NULL,
   matches INTEGER NOT NULL CHECK (matches > 0)
 );
+CREATE TABLE IF NOT EXISTS ranking_seasons (
+  id INTEGER PRIMARY KEY,
+  started_at INTEGER NOT NULL,
+  started_by INTEGER
+);
+INSERT OR IGNORE INTO ranking_seasons (id, started_at) VALUES (1, 0);
+CREATE TABLE IF NOT EXISTS ranking_archive (
+  season INTEGER NOT NULL REFERENCES ranking_seasons(id),
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  points INTEGER NOT NULL,
+  matches INTEGER NOT NULL,
+  PRIMARY KEY (season, user_id)
+);
 `);
 
 if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'display_name')) {

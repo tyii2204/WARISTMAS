@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=animal-wardrobe">
+<link rel="stylesheet" href="/css/style.css?v=match-finale">
 </head>
 <body>
   <canvas id="bg" aria-hidden="true"></canvas>
@@ -165,13 +165,20 @@
     <button id="btn-battle-shop" class="btn btn-glass phase-shop hidden" type="button">보급 상점 <kbd>E</kbd></button>
     <button id="btn-gather-shop" class="btn btn-glass phase-shop hidden" type="button">상점 <kbd>E</kbd></button>
     <div id="battle-notices" role="status" aria-live="polite"></div>
-    <aside id="tutorial-guide" class="glass hidden" role="status"><b></b><span></span></aside>
+    <aside id="tutorial-guide" class="glass hidden"><div role="status"><b></b><span></span></div><button id="tutorial-next" class="btn btn-glass hidden" type="button">계속하기</button></aside>
     <div id="end-warning" class="end-warning hidden" role="status"></div><div id="end-count" class="end-count hidden" aria-hidden="true"></div>
     <div id="boss-hud" class="boss-hud glass hidden"><b id="boss-name"></b><span id="boss-hp"></span><progress id="boss-progress" aria-label="보스 체력"></progress></div>
     <div id="cargo-hud" class="cargo-hud glass hidden" role="status"></div>
     <div class="kill-feed" id="kill-feed" aria-live="polite"></div>
     <div class="elim-banner hidden" id="elim-banner"></div>
-    <div class="dead-overlay hidden" id="dead-overlay"><b id="dead-title">쓰러졌어요!</b><span id="dead-sub"></span></div>
+    <output class="respawn-count hidden" id="dead-overlay" aria-label="부활까지 남은 초"></output>
+    <div id="last-life" class="hidden" role="status">부활 불가 · 마지막 생존자가 쓰러지면 팀 탈락이에요</div>
+    <div id="spectate-controls" class="spectate-controls hidden" role="group" aria-label="관전 시점">
+      <button id="spectate-prev" class="btn btn-glass" type="button" aria-label="이전 선수">‹</button>
+      <output id="spectate-name">관전</output>
+      <button id="spectate-next" class="btn btn-glass" type="button" aria-label="다음 선수">›</button>
+      <button id="spectate-map" class="btn btn-glass" type="button" aria-pressed="false">전체 맵</button>
+    </div>
     <div class="me-sta" id="me-sta"><span class="me-sta-lbl" id="me-sta-label">기력</span><b id="me-sta-num" aria-hidden="true">100</b><div class="me-sta-bar" role="meter" aria-labelledby="me-sta-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i id="me-sta-fill"></i></div><b id="me-sta-ice" hidden></b></div>
     <div class="me-hp hidden" id="me-hp"><span class="me-hp-lbl">체력</span><div class="me-hp-bar"><i id="me-hp-fill"></i></div><b id="me-hp-num">100</b></div>
     <div id="map-stack"><button type="button" class="hud-minimap glass" id="hud-minimap" aria-label="큰 지도 열기" aria-pressed="false"><canvas id="minimap-cv" aria-hidden="true"></canvas><span class="mm-label">큰 지도</span></button></div>
@@ -266,11 +273,11 @@
         <div class="result-foot">
           <span id="result-wait" class="muted small"></span>
           <button id="btn-result-skip" type="button" class="btn btn-glass hidden">연출 건너뛰기</button>
-          <button id="btn-result-personal" type="button" class="btn btn-primary btn-lg hidden">다음 · 개인 시상</button>
           <button id="btn-result-next" class="btn btn-primary btn-lg hidden">다음 라운드</button>
         </div>
       </div>
     </div>
+    <div id="score-finale" class="score-finale hidden" aria-hidden="true"></div>
     <div class="game-chat glass">
       <div id="game-chat-log" class="chat-log"></div>
       <form id="game-chat-form" class="chat-form"><input id="game-chat-input" name="message" aria-label="게임 채팅" maxlength="120" placeholder="채팅…" autocomplete="off"><button type="submit" class="btn btn-glass">보내기</button></form>
@@ -419,9 +426,9 @@
 <script src="/js/impact.js?v=waristmas13"></script>
 <script src="/js/scene.js?v=waristmas16"></script>
 <script src="/js/audio.js?v=waristmas18"></script>
-<script src="/js/game.js?v=winter-atelier"></script>
+<script src="/js/game.js?v=match-finale"></script>
 <script src="/js/hud-layout.js?v=animal-wardrobe"></script>
 <script src="/js/vault-art.js?v=glacier-vault"></script>
-<script src="/js/app.js?v=average-ranking"></script>
+<script src="/js/app.js?v=match-finale"></script>
 </body>
 </html>

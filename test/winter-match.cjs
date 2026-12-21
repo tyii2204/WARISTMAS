@@ -176,9 +176,11 @@ test('digging is refused in either headquarters during gathering and battle', ()
 
 test('frost needs two uninterrupted hits, ultimate freezes rather than stunning', () => {
   const r = setup('battle'), g = r.game, s = g.pos.get(2);
-  Object.assign(s, floor(r, (x, y) => !World.solidAt(g.world, x, y)));
+  const pos = floor(r, (x, y) => !World.solidAt(g.world, x, y));
+  r.cfg.player.healPerSec = 0;
   s.hp = 10000;
   const hit = (type) => {
+    Object.assign(s, pos, { knock: null }); g.balls.length = 0;
     g.balls.push({ x: s.x - 1, y: s.y - 9, dx: 1, dy: 0, type, owner: 1, power: 1, sp: 100, v0: 100, left: 100, range: 100, ult: type === 'ult' });
     Combat.tick(r, .03);
   };
@@ -186,6 +188,10 @@ test('frost needs two uninterrupted hits, ultimate freezes rather than stunning'
   s.iceHit -= 5000; hit('frost'); assert.equal(Combat.frozen(s, Date.now()), false);
   hit('basic'); assert.equal(s.iceHit, 0); hit('frost'); assert.equal(Combat.frozen(s, Date.now()), false);
   hit('frost'); assert.ok(Combat.frozen(s, Date.now())); assert.equal(s.stunUntil, 0);
+  const until = s.freezeUntil;
+  hit('frost'); hit('ult'); hit('frost');
+  assert.equal(s.freezeUntil, until); assert.equal(s.iceHit, 0);
+  s.freezeUntil = Date.now() - 1; hit('frost'); assert.equal(Combat.frozen(s, Date.now()), false);
   s.freezeUntil = 0; hit('ult'); assert.ok(Combat.frozen(s, Date.now())); assert.equal(s.stunUntil, 0);
   assert.equal(Game.action(r, 2, 'throw', { dx: 1 }).ok, false);
 });
@@ -355,7 +361,7 @@ test('throwing has no cooldown; server charge alone sets range, speed and power'
   assert.ok(Combat.throwBall(r, 1, { dx: 10, strength: 1, dist: 600, chargeId: 2 }).ok);
   assert.ok(g.balls[0].range < g.balls[1].range && g.balls[0].sp < g.balls[1].sp);
   assert.ok(g.balls[0].power < g.balls[1].power);
-  assert.equal(g.balls[0].power * r.cfg.tables.snowballs.find(b => b.id === 'basic').damage, .25);
+  assert.equal(g.balls[0].power * r.cfg.tables.snowballs.find(b => b.id === 'basic').damage, .1);
   assert.equal(g.balls[1].power, Eco.meView(r, 1).power);
   assert.equal(inv.ammo.basic, 7);
   assert.deepEqual(g.balls.slice(1).map(b => [b.range, b.sp, b.power, b.dx]), Array(2).fill([g.balls[1].range, g.balls[1].sp, g.balls[1].power, 1]));
@@ -374,8 +380,8 @@ test('consecutive short charges deal less than half the former damage', () => {
   }
   assert.equal(g.balls.length, 3);
   for (const ball of g.balls) {
-    assert.ok(ball.power * base >= .25 + (full - .25) * .19 ** 2);
-    assert.ok(ball.power * base < (1 + (full - 1) * .2) / 2);
+    assert.ok(ball.power * base > .1);
+    assert.ok(ball.power * base < .25 + (full - .25) * .2 ** 2);
   }
 });
 
@@ -542,6 +548,24 @@ test('admin can allow opening a vault through hits and hire with unlimited gold 
   assert.equal(v.gold, 0);
 });
 
+test('keepers can be hired at security level two and upgraded with shared funds', () => {
+  const r = setup('battle'), v = Eco.vaultOf(r, 'p1');
+  v.gold = 1500;
+  const initial = Combat.keeperView(r, 1);
+  assert.equal(initial.offer, null); assert.equal(initial.next.required, 2);
+  v.growth = { security: 2 };
+  const { offer, down } = Combat.keeperView(r, 1);
+  assert.ok(Combat.hireKeeper(r, 1, { tier: offer.tier, down }).ok);
+  assert.equal(v.gold, 1500 - offer.cost);
+  assert.equal(Combat.keeperView(r, 1).tier, 1);
+  assert.equal(Combat.keeperView(r, 1).offer, null);
+  v.growth.security = 10;
+  const next = Combat.keeperView(r, 1).offer;
+  assert.ok(Combat.hireKeeper(r, 1, { tier: next.tier, down: false }).ok);
+  assert.equal(Combat.keeperView(r, 1).tier, 2);
+  assert.equal(v.gold, 1500 - offer.cost - next.cost);
+});
+
 test('keeper fires at enemy intruders only, drops gold once, and can be replaced or rehired', () => {
   const r = setup('battle'), g = r.game, a = g.pos.get(1), b = g.pos.get(2), base = g.lootable.p2.base;
   Eco.vaultOf(r, 'p2').growth = { security: 10 };
@@ -595,11 +619,11 @@ test('settlement counts team earnings, not support or duplicate loot conversion'
 });
 
 test('score edges, one vault per team, support and final ties', () => {
-  assert.deepEqual([0, 100, 101, 1000, 1001].map(s => Scoring.victoryPoints(s)), [0, 0, 1, 1, 2]);
+  assert.deepEqual([-300, 0, 999, 1000, 1999, 2000, 3999].map(s => Scoring.victoryPoints(s)), [0, 0, 0, 1, 1, 2, 3]);
   const r = setup('battle'), g = r.game; r.settings.rounds = 2;
   r.settings.mode = 'team'; r.players.get(1).team = 'p1'; r.players.get(2).team = 'p1';
   Eco.addStat(r, 1, 'kills', 2); Eco.addStat(r, 2, 'dmg', 50); Eco.vaultOf(r, 'p1').gold = 200;
-  assert.deepEqual(Scoring.sides(r).find(t => t.id === 'p1').breakdown, { kill: 2 * r.cfg.score.kill, damage: Math.round(50 * r.cfg.score.damage), death: 0, snowman: 0, loot: 0, earned: 0, vault: 10 });
+  assert.deepEqual(Scoring.sides(r).find(t => t.id === 'p1').breakdown, { kill: 2 * r.cfg.score.kill, finalKill: 0, damage: Math.round(50 * r.cfg.score.damage), death: 0, snowman: 0, melt: 0, loot: 0, earned: 0, vault: 10 });
   r.players.get(2).team = 'p2';
   const result = Combat.result(r); g.results = [result];
   assert.strictEqual(Combat.result(r), result);

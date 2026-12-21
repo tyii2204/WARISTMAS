@@ -305,7 +305,7 @@ function withdraw(room, uid, p, done) {
 }
 
 // ---------------------------------------------------------- 5단계: 기록 · 보상 분배 · 라운드 사이 이어가기
-const STAT_KEYS = ['kills', 'deaths', 'dug', 'sold', 'loot', 'reward', 'support', 'killGold', 'lootN', 'throws', 'hits', 'dmg', 'taken', 'smDmg', 'smHeal', 'tackles', 'trapHits', 'digValue', 'interest', 'lost', 'flipProfit'];
+const STAT_KEYS = ['kills', 'finalKills', 'deaths', 'dug', 'sold', 'loot', 'reward', 'support', 'killGold', 'lootN', 'throws', 'hits', 'dmg', 'taken', 'smDmg', 'smHeal', 'tackles', 'trapHits', 'digValue', 'interest', 'lost', 'flipProfit'];
 function credit(inv, amt, earned) {
   if (!(amt > 0)) return;
   inv.gold += amt;

@@ -13,7 +13,7 @@ const Levels = require('./levels');
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // 저장된 설정의 버전. 규칙이 크게 바뀌면 올리고, 아래 migrate 에서 한 번만 고칩니다.
-const VERSION = 14;
+const VERSION = 15;
 const oldBands = (items) => [{ max: items.firstMax.value, points: items.firstPoints.value }, { max: items.secondMax.value, points: items.secondPoints.value }, { max: null, points: items.lastPoints.value }];
 function bandErrors(bands) {
   if (!Array.isArray(bands) || bands.length < 1 || bands.length > 20) return ['승점 구간은 1개부터 20개까지 설정할 수 있어요.'];
@@ -87,6 +87,7 @@ function migrate(saved) {
     const old = { buy: '상점의 눈덩이 탭에서 눈덩이를 구매해요.', upgrade: '상점의 강화 탭에서 원하는 능력치를 한 번 강화해요.', deposit: '금고 탭에서 골드를 넣어 봐요. 다음 라운드에 받을 이자도 확인할 수 있어요.' };
     for (const [key, value] of Object.entries(old)) if (guide?.[key]?.value === value) guide[key].value = DEFAULTS.settings.tutorial.items[key].value;
   }
+  if ((saved.version || 0) < 15 && saved.settings?.vault?.items?.lootWindowSec) saved.settings.vault.items.lootWindowSec.value = 30;
   saved.version = VERSION;
   return saved;
 }
