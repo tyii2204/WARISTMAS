@@ -2,6 +2,8 @@ const Eco = require('./economy');
 
 const fields = ['kill', 'finalKill', 'death', 'damage', 'snowman', 'melt', 'loot', 'earned', 'vault'];
 const weight = (w, k) => Number(w[k]) || 0;
+const settingFor = { melt: 'meltPenalty', earned: 'gold', vault: 'vaultGold' };
+const enabledFields = (w = {}, mode) => fields.filter(k => !(mode === 'solo' && (k === 'melt' || k === 'vault')) && (weight(w, settingFor[k] || k) !== 0 || (k === 'loot' && weight(w, 'lootGold') !== 0)));
 const income = (s, includeLoot = false) => ['sold', 'reward', 'killGold', 'flipProfit', 'interest', ...(includeLoot ? ['loot'] : [])].reduce((n, k) => n + (s[k] || 0), 0);
 function contribution(stats, w = {}) {
   return {
@@ -16,6 +18,7 @@ const totalOf = parts => Math.round(Object.values(parts).reduce((sum, n) => sum 
 
 function sides(room) {
   const g = room.game, w = room.cfg.score || {}, parts = Object.fromEntries(g.world.bases.map(b => [b.id, Object.fromEntries(fields.map(k => [k, 0]))]));
+  const team = room.settings.mode === 'team';
   const earned = {};
   const playerSides = new Map(Object.entries(g.sideOfLeft || {}));
   for (const [uid, p] of room.players) playerSides.set(String(uid), room.settings.mode === 'team' ? p.team : 'p' + uid);
@@ -30,16 +33,22 @@ function sides(room) {
   }
   return g.world.bases.map(b => {
     const v = g.vaults?.[b.id], balance = Math.max(0, (v?.gold || 0) - (v?.pending || 0));
-    const all = parts[b.id]; all.vault = balance * weight(w, 'vaultGold');
+    const all = parts[b.id]; all.vault = team ? balance * weight(w, 'vaultGold') : 0;
     all.earned /= teamSize[b.id] || 1;
-    all.melt = g.snowmen?.[b.id] === 0 ? -weight(w, 'meltPenalty') : 0;
+    all.melt = team && g.snowmen?.[b.id] === 0 ? -weight(w, 'meltPenalty') : 0;
     const breakdown = Object.fromEntries(Object.entries(all).map(([k, n]) => [k, Math.round(n)]));
+    if (!team) {
+      // The displayed categories must sum to the same rounded contribution as the player record.
+      const largest = fields.reduce((a, k) => Math.abs(all[k]) > Math.abs(all[a]) ? k : a);
+      breakdown[largest] += totalOf(all) - totalOf(breakdown);
+    }
     return { id: b.id, score: totalOf(breakdown), breakdown, balance, earned: earned[b.id] || 0,
       vaultStatus: g.phase !== 'battle' ? 'safe' : g.lootable?.[b.id]?.outstanding ? 'carried' : g.lootable?.[b.id]?.looted ? 'looted' : g.lootable?.[b.id]?.by != null ? 'opening' : 'safe' };
   });
 }
 
-const victoryPoints = score => Math.max(0, Math.floor(score / 1000));
+const victoryStep = mode => mode === 'solo' ? 250 : 1000;
+const victoryPoints = (score, mode) => Math.max(0, Math.floor(score / victoryStep(mode)));
 
 function giveSupport(room) {
   const g = room.game, rows = g.results?.at(-1)?.ranking || [];
@@ -52,4 +61,4 @@ function giveSupport(room) {
   }
 }
 
-module.exports = { sides, victoryPoints, giveSupport, contribution, totalOf, income };
+module.exports = { sides, victoryStep, victoryPoints, giveSupport, contribution, totalOf, income, enabledFields };

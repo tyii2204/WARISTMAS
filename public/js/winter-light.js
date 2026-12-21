@@ -71,7 +71,7 @@
     let tiles;
     function upload(i, pixels) { gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pixels); }
     return function shade(ctx, image, shadow, map, cx, cy, sun, time, fx = .5, fy = .5, depth = .1) {
-      if (gl.isContextLost()) return false;
+      if (gl.isContextLost() || !image.width || !image.height || !map?.width || !map.height) return false;
       if (tiles !== map) { upload(2, map); tiles = map; }
       if (canvas.width !== image.width || canvas.height !== image.height) { canvas.width = image.width; canvas.height = image.height; gl.viewport(0, 0, canvas.width, canvas.height); }
       // The shadow alpha is sampled independently from the terrain material map.
@@ -85,6 +85,7 @@
       gl.uniform1f(u.time, time % 2048); gl.uniform1f(u.dusk, sun?.dusk || 0);
       gl.uniform1f(u.daylight, sun ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) return false;
       ctx.drawImage(canvas, 0, 0);
       return true;
     };

@@ -33,19 +33,25 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     // Ensure both browsers with the shared vault are on the same team.
     if (room.players.get(c).team === own) assert.ok(Rooms.switchTeam(accounts[2].user, other).ok);
     if (room.players.get(b).team !== own) assert.ok(Rooms.switchTeam(accounts[1].user, own).ok);
-    assert.equal((await emit(mate, 'room:teamLeader', { team: own, userId: b })).ok, false);
-    assert.equal((await emit(host, 'room:teamLeader', { team: own, userId: c })).ok, false);
-    await host.locator(`[data-team-leader=${own}]`).selectOption(String(a));
-    await host.locator('[data-team-name]').waitFor();
-    await host.locator(`[data-team-leader=${own}]`).selectOption(String(b));
-    assert.equal((await emit(host, 'room:teamName', { name: '잘못된 변경' })).ok, false);
-    await mate.locator('[data-team-name] input').fill('눈바람');
-    await mate.locator('[data-team-name] button').tap();
+    const leaderOf = id => Rooms.fullState(room).teams.find(t => t.id === id).leaderId;
+    const leader = leaderOf(own);
+    assert.ok([a, b].includes(leader));
+    assert.equal(await host.locator('[data-team-leader]').count(), 0);
+    const leadPage = leader === a ? host : mate, nonLeader = leader === a ? mate : host;
+    assert.equal((await emit(nonLeader, 'room:teamName', { name: '잘못된 변경' })).ok, false);
+    const teamName = leadPage.locator('[data-team-name] input');
+    await teamName.fill('눈바람');
+    assert.deepEqual(await teamName.evaluate(el => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]), ['rgb(255, 255, 255)', 'rgb(13, 27, 48)']);
+    await leadPage.locator('[data-team-name] button').click();
     await host.getByText('눈바람 팀', { exact: true }).waitFor();
+    assert.equal(leaderOf(own), leader);
     assert.ok(Rooms.switchTeam(accounts[1].user, other).ok);
-    assert.equal(Rooms.fullState(room).teams.find(t => t.id === own).leaderId, null);
+    assert.equal(leaderOf(own), a);
     assert.ok(Rooms.switchTeam(accounts[1].user, own).ok);
-    assert.equal((await emit(mate, 'room:teamName', { name: '잘못된 변경' })).ok, false);
+    assert.ok([a,b].includes(leaderOf(own)));
+    assert.equal(leaderOf(other), c);
+    assert.ok(Rooms.switchTeam(accounts[2].user, other).ok);
+    assert.equal(leaderOf(other), c);
     for (const p of [mate, enemy]) assert.ok((await emit(p, 'room:ready', { ready: true })).ok);
     room.cfg.room.startCountdownSec = 0; room.cfg.room.teamMinPerTeam = 1; room.cfg.boss.chance = 100; room.cfg.phase.tiebreakSec = 0;
     Object.assign(room.cfg.layout, { touch_moveStickX: 12, touch_moveStickY: 54, touch_aimStickX: 83, touch_aimStickY: 64 });
@@ -368,8 +374,10 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await host.locator('#big-banner').getByText('단판 생존전!').waitFor();
     Combat.kill(room, b, c, 'basic');
     await enemy.waitForFunction(() => !!WGame.G.finisher);
-    assert.equal(g.roundResult.winner, other);
     assert.equal(g.elim[own] > 0, true);
+    if (g.phase === 'battle') assert.ok(Rooms.adminSkipPhase(qa).ok);
+    assert.equal(g.roundResult.round, 2);
+    assert.equal(g.roundResult.winner, other);
     assert.deepEqual(errors, []);
     console.log('verified prepare clock and gate, mouse and touch vault transfers, sale hotkey, raid delivery and recovery, and survival tiebreak with final kill');
   } finally { await browser.close(); }

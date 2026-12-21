@@ -35,10 +35,16 @@ const roomTeams = room => TEAMS.slice(0, room.settings.teamCount).map(t => {
   const lead = room.teamLeaders?.[t.id], color = SOLO_HATS.find(h => h.id === room.teamColors?.[t.id]);
   return { ...t, name: room.teamNames?.[t.id] || color?.name || t.name, color: color?.color || t.color, leaderId: room.players.get(lead)?.team === t.id ? lead : null };
 });
-function pruneLeaders(room) {
-  for (const [team, uid] of Object.entries(room.teamLeaders || {})) {
-    if (room.settings.mode !== 'team' || !TEAMS.slice(0, room.settings.teamCount).some(t => t.id === team) || room.players.get(uid)?.team !== team) delete room.teamLeaders[team];
+function drawTeamLeaders(room) {
+  const previous = room.teamRosters || {}, rosters = {}, leaders = {};
+  if (room.settings.mode === 'team') for (const { id } of TEAMS.slice(0, room.settings.teamCount)) {
+    const members = [...room.players.values()].filter(p => p.team === id).map(p => p.userId).sort((a, b) => a - b);
+    if (!members.length) continue;
+    rosters[id] = members.join(',');
+    leaders[id] = previous[id] === rosters[id] ? room.teamLeaders[id] : members[crypto.randomInt(members.length)];
   }
+  room.teamRosters = rosters;
+  room.teamLeaders = leaders;
 }
 
 const rooms = new Map();        // roomId -> room
@@ -206,6 +212,7 @@ function joinRoom(user, roomId, outfit) {
   const player = { userId: user.id, username: user.username, team: null, hat: null, outfit: look, level: profile.level, title: look.title ? Avatar.titleOf(room.cfg.cosmetics, look.title) : null, ready: false, connected: true, graceUntil: 0 };
   assignTeamFor(room, player);
   room.players.set(user.id, player);
+  drawTeamLeaders(room);
   membership.set(user.id, { roomId, role: 'player' });
   const s = socketOf(user.id); if (s) attachSocket(s, room);
   systemChat(room, `${user.username} 님이 들어왔습니다`);
@@ -245,7 +252,7 @@ function removePlayer(room, userId, why) {
   if (!p) return;
   clearTimeout(p.graceTimer);
   room.players.delete(userId);
-  pruneLeaders(room);
+  drawTeamLeaders(room);
   membership.delete(userId);
   if (room.game && room.game.names) { room.game.names[userId] = p.username; room.game.sideOfLeft[userId] = room.settings.mode === 'team' ? p.team : 'p' + userId; }
   systemChat(room, `${p.username} 님이 ${why}`);
@@ -379,7 +386,7 @@ function switchTeam(user, teamId) {
   if (n >= room.settings.teamSize) return { ok: false, error: '그 팀은 꽉 찼습니다' };
   const p = room.players.get(user.id);
   p.team = teamId; p.hat = teamId; p.ready = false;
-  pruneLeaders(room);
+  drawTeamLeaders(room);
   broadcastRoom(room);
   return { ok: true };
 }
@@ -398,15 +405,6 @@ function setColor(user, p) {
     room.players.get(user.id).hat = color.id;
   }
   broadcastRoom(room); return { ok: true };
-}
-
-function setTeamLeader(user, team, uid) {
-  const { room, error } = hostOnly(user);
-  if (error) return { ok: false, error };
-  if (room.status !== 'lobby' || room.settings.mode !== 'team' || !roomTeams(room).some(t => t.id === team) || room.players.get(uid)?.team !== team) return { ok: false, error: '대기실에서 그 팀에 속한 플레이어를 골라 주세요' };
-  (room.teamLeaders ||= {})[team] = uid;
-  broadcastRoom(room);
-  return { ok: true };
 }
 
 function renameTeam(user, name) {
@@ -430,7 +428,7 @@ function shuffleTeams(user) {
   const { room, error } = hostOnly(user); if (error) return { ok: false, error };
   if (room.status !== 'lobby') return { ok: false, error: '대기실에서만 가능합니다' };
   reassignAll(room);
-  pruneLeaders(room);
+  drawTeamLeaders(room);
   room.players.forEach(p => { if (p.userId !== room.hostId) p.ready = false; });
   systemChat(room, '방장이 팀(모자 색)을 다시 랜덤 배정했습니다');
   broadcastRoom(room);
@@ -447,7 +445,7 @@ function updateSettings(user, input) {
   const modeChanged = next.mode !== room.settings.mode || next.teamCount !== room.settings.teamCount || next.teamSize !== room.settings.teamSize;
   room.settings = next;
   if (modeChanged) reassignAll(room);
-  pruneLeaders(room);
+  drawTeamLeaders(room);
   room.players.forEach(p => { if (p.userId !== room.hostId) p.ready = false; });
   broadcastRoom(room);
   return { ok: true };
@@ -616,7 +614,7 @@ function onPhaseEnd(room) {
     if (g.round >= room.settings.rounds) {
       g.final = Game.finalStandings(room);
       if (!room.tutorial) {
-        Profile.award(g.matchId, g.final.players.filter(p => room.players.get(p.uid)?.connected));
+        Profile.award(g.matchId, g.final.players.filter(p => room.players.get(p.uid)?.connected), room.settings.mode);
         for (const p of room.players.values()) {
           const profile = Profile.get(p.userId, room.cfg.cosmetics); p.level = profile.level;
           socketOf(p.userId)?.emit('profile:xp', profile);
@@ -805,6 +803,6 @@ function accountChanged(uid, { displayName, isAdmin, reset, levelChanged }) {
 
 module.exports = {
   init, TEAMS, SOLO_HATS, listRooms, createRoom, startTutorial, joinRoom, spectate, leave, rejoin,
-  onConnect, onDisconnect, setReady, switchTeam, setColor, setTeamLeader, renameTeam, shuffleTeams, addEmptyTeam, updateSettings, kick, start,
+  onConnect, onDisconnect, setReady, switchTeam, setColor, renameTeam, shuffleTeams, addEmptyTeam, updateSettings, kick, start,
   adminSkipPhase, adminGame, adminCloseRoom, hostNext, remind, chat, gameInput, gameAction, membership, rooms, fullState, summary, accountChanged
 };

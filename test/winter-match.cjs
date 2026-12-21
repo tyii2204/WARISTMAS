@@ -56,6 +56,16 @@ test('team gold score divides by all team members, including zero earners and le
   assert.equal(Scoring.sides(r).find(x => x.id === 'p1').breakdown.earned, 300);
 });
 
+test('settlement display omits disabled weights, but keeps loot if either setting is active', () => {
+  const r = setup('battle');
+  Object.assign(r.cfg.score, { damage: 0, gold: 0, meltPenalty: 0, vaultGold: 0, loot: 0, lootGold: 0.3 });
+  const expected = ['kill', 'finalKill', 'death', 'snowman', 'loot'];
+  assert.deepEqual(Combat.result(r).scoreFields, expected);
+  assert.deepEqual(Combat.finalStandings(r).scoreFields, expected);
+  r.cfg.score.lootGold = 0;
+  assert.deepEqual(Scoring.enabledFields(r.cfg.score), expected.slice(0, -1));
+});
+
 test('projectile knockback moves away, stops at a wall and reports applied damage only', () => {
   const r = setup('battle'), g = r.game, s = g.pos.get(2), dx = 1;
   r.cfg.combat.hitPushPx = 12; r.cfg.combat.hitPushMs = 130;
@@ -516,7 +526,7 @@ test('raid transfers one bundle at a time and hides the balance and upgrades fro
   v.gold = 2430; v.growth = { interest: 6, security: 3 };
   const rivalRow = id => Game.snapshotFor(r, id, false).scores.find(row => row[0] === 'p2');
   assert.deepEqual(rivalRow(1).slice(1, 3), [0, null]);
-  assert.deepEqual(rivalRow(2).slice(1, 3), [2430, 2430]);
+  assert.deepEqual(rivalRow(2).slice(1, 3), [0, 2430]); // Solo score excludes vault points; own balance is still visible.
   assert.equal(Game.snapshotFor(r, 1, false).vaultLooks.p2, undefined);
   Object.assign(s, { x: l.x, y: l.y + 11 });
   assert.ok(Combat.lootStart(r, 1).ok);
@@ -666,6 +676,21 @@ test('score edges, one vault per team, support and final ties', () => {
   g.points = { p1: 1, p2: 1 }; g.scoreSum = { p1: 100, p2: 101 };
   assert.equal(Combat.finalStandings(r).sides[0].id, 'p2');
   g.scoreSum.p1 = 101; assert.deepEqual(Combat.finalStandings(r).sides.map(t => t.place), [1, 1]);
+});
+
+test('solo grants one victory point per 250 contribution and excludes team-only adjustments', () => {
+  assert.deepEqual([-250, 0, 249, 250, 499, 500].map(s => Scoring.victoryPoints(s, 'solo')), [0, 0, 0, 1, 1, 2]);
+  const r = setup('battle');
+  Eco.addStat(r, 1, 'dmg', 249.3);
+  Eco.addStat(r, 1, 'sold', 3);
+  Eco.addStat(r, 2, 'dmg', 499);
+  Eco.vaultOf(r, 'p1').gold = 20000;
+  r.game.snowmen.p2 = 0;
+  const result = Combat.result(r);
+  assert.equal(result.victoryStep, 250);
+  assert.deepEqual(result.ranking.map(t => [t.score, t.pts]), [[499, 1], [250, 1]]);
+  assert.deepEqual(result.players.map(p => p.score), [499, 250]);
+  assert.ok(!result.scoreFields.includes('vault') && !result.scoreFields.includes('melt'));
 });
 
 test('special ammo is only sold in packs of six, from wallet and vault', () => {
