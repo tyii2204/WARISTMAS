@@ -1058,7 +1058,7 @@ function result(room) {
   if (g.roundResult?.round === g.round) return g.roundResult;
   const capture = Capture.enabled(room), survival = survivalOn(room);
   if (capture || survival) {
-    const rows = capture ? Capture.rows(room) : g.world.bases.filter(b => g.survivalSides.has(b.id)).map(b => ({ id:b.id, name:b.name, color:b.color, score:0, melted:g.meltTick[b.id] })).sort((a,b) => b.melted - a.melted);
+    const rows = capture ? Capture.rows(room,true) : g.world.bases.filter(b => g.survivalSides.has(b.id)).map(b => ({ id:b.id, name:b.name, color:b.color, score:0, melted:g.meltTick[b.id] })).sort((a,b) => b.melted - a.melted);
     const metric = r => capture ? r.score : r.melted + (g.tiebreak?.melt && g.tiebreak.sides.includes(r.id) && !g.elim[r.id] ? 1 : 0);
     if (g.tiebreak?.melt) rows.sort((a,b) => metric(b) - metric(a));
     const leaders = rows.filter(r => metric(r) === metric(rows[0]));
@@ -1157,6 +1157,7 @@ function finalStandings(room) {
       rounds: (g.results || []).map(r => ({ round: r.round, pts: r.ranking.find(row => row.id === b.id)?.pts ?? 0 })), wins: (g.wins || {})[b.id] || 0, hpSum: (g.hpSum || {})[b.id] || 0,
       kills: mine.reduce((a, p) => a + p.kills, 0), earned: mine.reduce((a, p) => a + p.earned, 0), gold: mine.reduce((a, p) => a + p.gold, 0) + ((g.vaults || {})[b.id] ? g.vaults[b.id].gold : 0) };
   });
+  if (Capture.enabled(room)) for (const row of sides) row.tree = g.results?.at(-1)?.ranking.find(r=>r.id===row.id)?.tree;
   sides.sort((a, b) => b.points - a.points || b.score - a.score);
   sides.forEach((s, i) => { const p = sides[i - 1]; s.place = p?.points === s.points && p.score === s.score ? p.place : i + 1; });
   const top = players.filter(p => !p.left);

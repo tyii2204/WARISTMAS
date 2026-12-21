@@ -78,7 +78,7 @@
 
   function onWorld(w) {
     G.world = w; G.colors = w.colors || {}; G.speed = w.speed || 80; G.me = null; G.snaps = [];
-    G.follow = null; G.overview = false; G.capture = null;
+    G.follow = null; G.overview = false; G.capture = null; G.treeShakes = new Map();
     G.tracks.clear(); G.meCorrection = null;
     G.ackSlide = false; G.slideUntil = 0; G.slideDir = null;
     resize();
@@ -128,20 +128,34 @@
       if (best) selectBall(best.id, true);
     }
     const near = (f) => f.x == null || (G.me ? Math.hypot(f.x - G.me.x, f.y - G.me.y) < 270 : f.x >= G.cam.x - 48 && f.x <= G.cam.x + view.width + 48 && f.y >= G.cam.y - 48 && f.y <= G.cam.y + view.height + 48);
-    const decisive = (s.fx || []).findLast(f => f.k === 'finalkill');
+    const decisive = (s.fx || []).findLast(f => f.k === 'finalkill' || f.k === 'treeComplete');
     if (decisive) {
       const reduced = reduceMotion.matches;
-      G.finisher = { ...decisive, at: rt, until: rt + (reduced ? 750 : finishTotalMs), reduced, deferred: [],
+      G.finisher = { ...decisive, tree:decisive.k === 'treeComplete', at: rt, until: rt + (reduced ? 1250 : finishTotalMs), reduced, deferred: [],
         cam: { ...G.cam }, balls: G.balls };
       document.getElementById('streak-banner')?.classList.remove('show');
-      if (reduced) Sfx.play('finalKill');
+      finalBanner.querySelector('span').textContent = G.finisher.tree ? `트리 완성!${decisive.name ? ` · ${decisive.name}` : ''}` : '파이널 킬';
+      finalBanner.classList.toggle('tree-finale', G.finisher.tree);
+      if (G.finisher.tree) Sfx.play('win');
+      else if (reduced) Sfx.play('finalKill');
     }
     (s.fx || []).forEach(f => {
-      if (decisive && !G.finisher.reduced && f.v === decisive.v && f.by === decisive.by && f.b === decisive.b && ['hit', 'damage', 'kill', 'death'].includes(f.k)) {
+      if (decisive && !G.finisher.tree && !G.finisher.reduced && f.v === decisive.v && f.by === decisive.by && f.b === decisive.b && ['hit', 'damage', 'kill', 'death'].includes(f.k)) {
         G.finisher.deferred.push(f); return;
       }
       f.t0 = rt;
       const isNear = near(f);
+      if (f.k === 'treeChange' || f.k === 'treeComplete') {
+        const central = f.side === 'center', [dx,dy] = f.item ? CaptureArt.locate(f.item,central) : [0,-145];
+        const z=CaptureArt.size(central,G.capture?.trees.find(t=>t.id===f.side)), complete=f.k==='treeComplete';
+        G.treeShakes.set(f.side,{ at:rt, op:f.op, complete });
+        if (!reduceMotion.matches && (isNear || complete)) {
+          burst(f.x+dx*z,f.y+dy*z,complete ? 32 : 8,f.item?.[1] || '#ffe67d',complete ? 1.65 : .85,1.4);
+          burst(f.x+dx*z,f.y+dy*z,complete ? 17 : 3,'#fff4c8',1,1);
+        }
+        if (isNear && !complete) Sfx.play(f.op==='attach' ? 'goldCount' : 'snowLand',{ count:true,pitch:660 });
+        return;
+      }
       feel(f, meId, isNear, rt, decisive?.v === f.v && decisive?.by === f.by && !!decisive);
       if (window.Sfx) {
         if (f.k === 'hit' && !f.structure && (isNear || f.by === meId || f.v === meId)) Sfx.play('crunch');
@@ -478,6 +492,7 @@
     const b = myBase(); if (!b || !G.me) return false;
     const tx = Math.floor(G.me.x / T), ty = Math.floor((G.me.y - 2) / T), r = G.world.shopRange || 3;
     if (WorldGen.inHQ(b, tx, ty)) return true;
+    if (b.shop) return false;
     return Math.abs(tx - b.door.x) <= r && ty >= b.door.y && ty <= b.door.y + r;
   }
   /** 본부 안쪽 (팔기는 여기서만) */
@@ -718,7 +733,8 @@
     if (!W || !Hh) return; // Keep the last valid surface during viewport transitions.
     fit(cv, Math.round(W * dpr), Math.round(Hh * dpr));
     // 화면에 가로 약 420px(=타일 26칸) 정도 보이도록 정수 배율
-    G.pixelZoom = Math.round(dpr * Math.max(2, Math.round(Math.min(W / 420, Hh / 250))));
+    const usual = Math.max(2, Math.round(Math.min(W / 420, Hh / 250)));
+    G.pixelZoom = G.world?.capture ? dpr * Math.min(usual, Math.max(1, Hh / 270)) : Math.round(dpr * usual);
     G.zoom = G.pixelZoom / dpr;
     fit(view, Math.ceil(cv.width / G.pixelZoom) + 2, Math.ceil(cv.height / G.pixelZoom) + 2);
   }
@@ -740,7 +756,7 @@
     finalBanner.classList.toggle('hidden', !sequence || !!cinema && age < finishHitMs);
     gameScreen.classList.toggle('finisher-active', !!cinema);
     gameScreen.classList.toggle('finisher-iris', !!cinema && age < finishHitMs);
-    if (G.finisher && !G.finisher.reduced && !G.finisher.hitShown && (!cinema || age >= finishHitMs)) showFinisherHit(G.finisher, meId, now, !!cinema);
+    if (G.finisher && !G.finisher.tree && !G.finisher.reduced && !G.finisher.hitShown && (!cinema || age >= finishHitMs)) showFinisherHit(G.finisher, meId, now, !!cinema);
     if (G.finisher?.hitShown && !G.finisher.fallShown && (!cinema || age >= finishHitMs + 225)) {
       G.finisher.fallShown = true;
       for (const f of G.finisher.deferred) if (f.k === 'death' || f.k === 'kill') {
@@ -811,7 +827,10 @@
     const w = G.world, VW = view.width, VH = view.height, sw = VW - 2, sh = VH - 2;
     G.keyHints = [];
     if (target) {
-      const tx = target.x - sw / 2, ty = target.y - 12 - sh / 2;
+      const tree=w.capture?.trees.find(t=>t.id==='center');
+      const closeness=tree ? Math.min(1,Math.max(0,(150-Math.hypot(tree.x-target.x,tree.y-target.y))/108)) : 0;
+      const lookY=target.y-12+(tree ? (tree.y-89-(target.y-12))*closeness : 0);
+      const tx = target.x - sw / 2, ty = lookY - sh / 2;
       G.cam.x += (tx - G.cam.x) * Math.min(1, dt * 10); G.cam.y += (ty - G.cam.y) * Math.min(1, dt * 10);
     }
     G.cam.x = Math.max(0, Math.min(w.w * T - sw, G.cam.x)); G.cam.y = Math.max(0, Math.min(w.h * T - sh, G.cam.y));
@@ -830,7 +849,7 @@
     };
     const shakeWeight = cinema && age < finishHitMs ? 0 : 1;
     const cameraX = (cinema ? focus(G.cam.x, cinema.cam.x, cinema.x, sw, w.w * T) : G.cam.x) + shx * shakeWeight;
-    const cameraY = (cinema ? focus(G.cam.y, cinema.cam.y, cinema.y - 10, sh, w.h * T) : G.cam.y) + shy * shakeWeight;
+    const cameraY = (cinema ? focus(G.cam.y, cinema.cam.y, cinema.y - (cinema.tree ? 64 : 10), sh, w.h * T) : G.cam.y) + shy * shakeWeight;
     const cx = Math.floor(cameraX), cy = Math.floor(cameraY);
 
     // 바닥
@@ -838,7 +857,7 @@
 
     // 화면 안 오브젝트 + 사람을 y 순서로
     const t = G.actorTime / 1000;
-    const r0 = Math.max(0, Math.floor(cy / T) - 7), r1 = Math.min(w.h - 1, Math.floor((cy + VH) / T) + 7);
+    const r0 = Math.max(0, Math.floor(cy / T) - 7), r1 = Math.min(w.h - 1, Math.floor((cy + VH) / T) + (w.capture ? 15 : 7));
     const draw = [];
     for (let r = r0; r <= r1; r++) for (const o of G.rows[r]) {
       if (o.wx < cx - 130 || o.wx > cx + VW + 130) continue;
@@ -853,7 +872,7 @@
       }
       if (o.t === 'counter') o.keeper = G.keepers?.find(k => k.side === o.hq);
       const foot = o.t === 'tree' || o.t === 'fenceH' ? 9 : (o.t === 'cabin' || o.t === 'bigtree') ? 32 : T;
-      draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o, sp: Art.objectSprite(o, t) });
+      draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o, sp: o.t.startsWith('capture') ? null : Art.objectSprite(o, t) });
     }
     const ppl = people.filter(p => p.x > cx - 20 && p.x < cx + VW + 20 && p.y > cy - 10 && p.y < cy + VH + 40);
     ppl.forEach(p => { if (p.id !== cinema?.v) draw.push({ y: p.y, p }); });
@@ -953,7 +972,22 @@
 
     for (const d of draw) {
       if (d.o) {
-        const o = d.o, sp = d.sp; if (!sp) continue;
+        const o = d.o, sp = d.sp;
+        if (o.t === 'captureTree') {
+          const id=o.team||'center', tree=G.capture?.trees.find(t=>t.id===id) || w.capture.trees.find(t=>t.id===id);
+          const fx=G.treeShakes.get(id), elapsed=now-(fx?.at??-Infinity), ttl=fx?.complete ? 1100 : 440;
+          const sway=!reduceMotion.matches && elapsed<ttl ? Math.sin(elapsed/(fx.complete?85:38))*(1-elapsed/ttl)**2*(fx.op==='detach'?.10:.065) : 0;
+          if (tree) {
+            const z=CaptureArt.size(id==='center',tree), distance=myPos && tree.y-myPos.y;
+            Art.shadowBlob(vctx,tree.x-cx,tree.y-cy,id==='center'?65:42,8,.24);
+            vctx.save();
+            if (!cinema && myPos && distance>0 && distance<146*z && Math.abs(tree.x-myPos.x)<(60-distance*.34)*z) vctx.globalAlpha=.48;
+            CaptureArt.draw(vctx,tree.x-cx,tree.y-cy,tree,{sway}); vctx.restore();
+          }
+          continue;
+        }
+        if (o.t === 'captureStall') { CaptureArt.stall(vctx,o.wx+8-cx,o.wy+12-cy,o); continue; }
+        if (!sp) continue;
         const x = o.wx + sp.dx - cx, y = o.wy + sp.dy - cy;
         if (sp.shadow && (night || !sp.cast)) Art.shadowBlob(vctx, x + sp.shadow[0], y + sp.shadow[1], sp.shadow[2], sp.shadow[3]);
         if (sp.cast && (o.t === 'tree' || o.t === 'lamp' || o.t === 'fenceH' || o.t === 'fenceV')) Art.shadowBlob(vctx, o.wx + 8 - cx, d.y - cy, o.t === 'fenceH' ? 9 : 6, 3, .19);
@@ -964,16 +998,6 @@
         if (behind.has(o)) vctx.globalAlpha = 0.45;
         const pad = softened ? 4 : 0;
         vctx.drawImage(softened || image, x + shk - pad, y - pad);
-        if (o.t === 'captureTree') {
-          const tree = G.capture?.trees.find(tree => tree.id === (o.team || 'center'));
-          let j = 0, stars = 0;
-          for (const [star, color, slot] of tree?.items || []) {
-            if (star) { const s = stars++; drawOrnament(x + 26 + (s ? (s % 2 ? 1 : -1) * Math.ceil(s / 2) * 6 : 0), y + 3 + s * 2, star, color, true); continue; }
-            const i = (slot ?? j++) % 42, row = Math.floor(i / 7), col = i % 7;
-            drawOrnament(x + 26 + (col - 3) * (6 - row * .48), y + 68 - row * 8 + col % 2 * 3, false, color, false);
-          }
-          if (tree && o.team) { vctx.fillStyle = tree.color; vctx.fillRect(Math.round(x + 17), Math.round(y + 80), 18, 4); }
-        }
         vctx.globalAlpha = 1;
         if (phase === 'battle' && o.keeper?.hp > 0 && o.keeper.hp < o.keeper.max) hpBar(x + 24, y - 3, o.keeper.hp / o.keeper.max, '#a3e4f1');
         if (o.t === 'vault' && !reduceMotion.matches && now - o.glintAt < 1000) {
@@ -1009,6 +1033,7 @@
         else if (enemy && phase !== 'prepare') Art.drawOutlined(vctx, dx0, dy0, p.color, p.dir, a.f, p.color, alpha, outfits[p.id]);
         else Art.drawCharacter(vctx, dx0, dy0, p.color, p.dir, a.f, alpha, outfits[p.id]);
         if (hurtK < .65) Art.tintOver(vctx, dx0, dy0, p.color, p.dir, a.f, '#e8f6ff', .72 * (1 - hurtK / .65), outfits[p.id]);
+        if (ornaments?.length) CaptureArt.carried(vctx,dx0,dy0,p.color,ornaments,a.f);
         if (recoil) vctx.restore();
         if (p.fl & FL.slide) vctx.restore();
         if (up.angel && !p.bush) {
@@ -1054,7 +1079,7 @@
       if (b.staggered) keyHint(bx, by - 58, '휘청!');
       else if (b.aim) keyHint(bx, by - 58, '!');
     }
-    for (const [, x, y, star, color] of G.capture?.drops || []) drawOrnament(x - cx, y - cy, star, color, true);
+    for (const [, x, y, star, color, cut] of G.capture?.drops || []) { Art.shadowBlob(vctx,x-cx,y-cy+4,8,3,.45); CaptureArt.jewel(vctx,x-cx,y-cy,star,color,cut,.8); }
     drawBalls(cx, cy, cinema ? cinema.at + age * .012 : now, t, cinema?.balls);
     if (cinema) drawFinisher(cinema, age, cx, cy, outfits);
     drawFx(cx, cy, now);
@@ -1103,12 +1128,11 @@
     }
     ppl.forEach(p => {
       if ((p.fl & FL.dead) || p.id === cinema?.v) return;
-      const x = Math.round(p.x - cx), y = Math.round(p.y - cy - 30);
+      const x = Math.round(p.x - cx), y = Math.round(p.y - cy - (G.capture?.carrying[p.id]?.length ? 49 : 30));
       const shake = now - (G.hurt[p.id] || -1000) < 250 && !reduceMotion.matches ? Math.sin(now * .12) * 3 : 0;
       if (['battle', 'gather'].includes(phase)) { playerHp(x + shake, y + 3, p.hp / 100, p.color); tags.push({ x: x + 14, y: y + 4, name: String(Math.max(0, p.hpValue ?? 100)), small: true }); }
       if (!p.me && !allyOf(p.id) && !isSpec && phase === 'gather') { playerHp(x, y - 16, Math.min(1, (p.bagValue || 0) / 500), '#ffd166'); tags.push({ x, y: y - 22, name: `약 ${(p.bagValue || 0).toLocaleString()}G`, color: '#ffd166', ink: '#ffe5a5' }); }
       if (p.cargo) { tags.push({ x, y: y - 28, name: p.cargo > 0 ? `◆ 금고 운반 · ${p.cargo.toLocaleString()}G` : '◆ 금고 운반', color: '#ffbd46', ink: '#ffe096' }); vctx.drawImage(Art.coin('front'), x + 9, y + 14, 9, 9); }
-      G.capture?.carrying[p.id]?.forEach(([star, color], i) => drawOrnament(x + (i % 2 ? 2 : -2), y - 13 - i * 5, star, color, i < 2));
       const em = G.emotes?.[p.id]; if (em?.until > now) tags.push({ x: x + 14, y: y + 1, name: em.emoji, emote: true });
       const title = titles[p.id]; if (title) tags.push({ x, y: y - 11, name: title.name, title: true, color: title.color === 'rainbow' ? '#f3aefc' : title.color, ink: title.color });
       if (p.fl & FL.loot && !p.me) { vctx.fillStyle = '#ffe37a'; for (let i = 0; i < 3; i++) if (Math.floor(t * 4) % 3 >= i) vctx.fillRect(x - 4 + i * 3, y - 14, 2, 2); }
@@ -1144,7 +1168,7 @@
     // 확대해서 실제 화면에
     ctx.imageSmoothingEnabled = false;
     screenImpact(cx, cy, now, VW, VH);
-    const scale = 1 + .78 * blend, Z = G.pixelZoom * scale;
+    const scale = 1 + (cinema?.tree ? Math.max(.04,Math.min(.55,VH/152-1)) : .78) * blend, Z = G.pixelZoom * scale;
     const ox = (1 - scale) * cv.width / 2 - (cameraX - cx) * Z, oy = (1 - scale) * cv.height / 2 - (cameraY - cy) * Z;
     G.projection = { cx, cy, z: Z, ox, oy };
     ctx.save(); ctx.translate(ox, oy);
@@ -1158,7 +1182,7 @@
       drawTutorialSpotlight(st.room.game.tutorial.step);
       drawTutorialDirection(st.room.game.tutorial.step);
     }
-    if (cinema) drawFinishIris(cinema, age, pushIn, G.projection);
+    if (cinema && !cinema.tree) drawFinishIris(cinema, age, pushIn, G.projection);
     drawMini(people);
   }
 
@@ -2011,15 +2035,6 @@
     }
     const aim = best ? aimFrom(best[1], best[2] - 9) : { ...faceDir(), dist: range };
     throwAt(aim);
-  }
-  function drawOrnament(x, y, star, color, glow) {
-    x = Math.round(x); y = Math.round(y);
-    if (glow) { vctx.fillStyle = '#ffed9a55'; vctx.fillRect(x-5,y-4,11,9); }
-    vctx.fillStyle = '#182d39'; vctx.fillRect(x-3,y-2,7,6);
-    vctx.fillStyle = color;
-    if (star) { vctx.fillRect(x-1,y-4,3,8); vctx.fillRect(x-4,y-1,9,3); vctx.fillRect(x-2,y+1,5,3); }
-    else { vctx.fillRect(x-2,y-2,5,5); vctx.fillRect(x-3,y-1,7,3); }
-    vctx.fillStyle = '#fff9dd'; vctx.fillRect(x-1,y-1,2,1);
   }
   window.WGame = { bind, onWorld, G, finisherMs, toggleBigMap, interact, nearInfo, nearDrop, pickup, digSnow, canDigAmmo, inShopZone, insideHQ, selectBall, toggleUlt, ballRow, throwFacing, tackle, placeTrap };
 })();

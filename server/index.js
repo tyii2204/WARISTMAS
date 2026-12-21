@@ -71,7 +71,7 @@ app.post('/api/feedback', (req, res) => {
 app.get('/api/public-config', (req, res) => {
   const v = config.getValues();
   res.json({ ok: true, cosmetics: v.cosmetics, teams: rooms.TEAMS, hats: rooms.SOLO_HATS, grades: v.tables.grades, items: v.tables.items, junk: v.tables.junk, shovels: v.tables.shovels, upgrades: v.tables.upgrades, coinflip: v.coinflip, upgradeMultiplier: v.combat.upgradeMultiplier,
-    phase: { gatherSec: v.phase.gatherSec, battleSec: v.phase.battleSec, prepareSec: v.phase.prepareSec }, home: v.home,
+    phase: { gatherSec: v.phase.gatherSec, battleSec: v.phase.battleSec, prepareSec: v.phase.prepareSec }, home: v.home, captureEnabled:Number(v.capture.enabled)!==0,
     audio: { sfx: Number(v.audio.sfxEnabled) !== 0, bgm: Number(v.audio.bgmEnabled) !== 0, volume: Number(v.audio.defaultVolume) } });
 });
 
@@ -122,7 +122,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  on('rooms:list', () => ({ ok: true, rooms: rooms.listRooms() }));
+  on('rooms:list', () => ({ ok: true, rooms: rooms.listRooms(), captureEnabled:Number(config.getConfig().settings.capture.items.enabled.value)!==0 }));
   on('room:create', (p) => rooms.createRoom(user, p));
   on('room:tutorial', (p) => rooms.startTutorial(user, p.outfit));
   on('room:join', (p) => rooms.joinRoom(user, String(p.roomId), p.outfit));
