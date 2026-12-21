@@ -78,6 +78,7 @@ module.exports = {
       items: {
         gatherSec: S('채집 단계 시간', 180, 30, 900, 10, '초'),
         battleSec: S('전투 단계 시간', 150, 30, 900, 10, '초'),
+        snowmanSurvival: S('눈사람 생존 승점 (1=켬, 0=끔)', 0, 0, 1, 1, '', '새 오리지널 팀전에만 적용해요. 가장 늦게 녹은 팀(동시라면 단판 생존전 승리 팀)이 1승점을 얻어요.'),
         prepareSec: S('기본 준비 시간', 60, 10, 600, 5, '초'),
         warning: { label: '종료 15초 전 안내', value: '시간이 얼마 남지 않았어요!', type: 'text' },
         battleIntro: { label: '전투 시작 안내', value: '상대 눈사람을 녹여라!', type: 'text' },
@@ -86,6 +87,10 @@ module.exports = {
         tiebreakSec: S('단판 생존전 시간', 60, 0, 300, 5, '초', '눈사람 HP가 같은 선두 팀끼리 생존전. 한 명이 쓰러지면 팀 탈락. 끝까지 남은 팀은 공동 승리')
       }
     },
+    capture: { label: '쟁탈전', items: {
+      battleSec: S('쟁탈전 제한 시간', 150, 30, 900, 1, '초'),
+      pickupKey: S('장식 줍기 키', 0, 0, 3, 1, '', '0 = E, 1 = F, 2 = G, 3 = H. 트리에서 장식 떼기는 E예요.')
+    } },
     snowman: {
       label: '눈사람',
       items: {

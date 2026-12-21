@@ -922,8 +922,8 @@
   }
 
   // ----------------------------------------------------------- 광장 트리 (48x84)
-  function bigTree(frame = 0) {
-    return cached(`bigtree_${frame}`, 52, 86, (b) => {
+  function bigTree(frame = 0, bare = false) {
+    return cached(`bigtree_${bare ? 'bare' : frame}`, 52, 86, (b) => {
       b.r(22, 72, 8, 10, P.bark[1]); b.r(22, 72, 3, 10, P.bark[2]);
       // 화분/받침
       b.r(16, 78, 20, 7, P.red[1]); b.r(16, 78, 20, 2, P.red[2]); b.r(16, 80, 20, 1, P.gold[2]);
@@ -943,6 +943,7 @@
         // 가랜드 (금색 사선)
         for (let x = -hm + 3; x < hm - 2; x++) { const y = y1 - 6 + Math.round(x * 0.25); b.p(26 + x, y, P.gold[(x + k) % 2 ? 2 : 3]); }
       }
+      if (bare) return;
       // 반짝이 전구 (프레임마다 색이 돎)
       const cols = [P.red[2], P.gold[3], '#5ab0ff', '#ff8ad0', '#7dff9a'];
       const R = seeded(77);
@@ -1268,6 +1269,7 @@
       case 'safe': return { img: safe(o.color), dx: 0, dy: -2 };
       case 'snowman': return { img: snowman(o.color, o.melt || 0), dx: -2, dy: -12, shadow: [10, 28, 7, 2] };
       case 'bigtree': return { img: bigTree(Math.floor(t * 2) % 5), dx: -2, dy: -53, foot: 32, shadow: [26, 82, 22, 4] };
+      case 'captureTree': return { img: bigTree(0, true), dx: o.team ? -10 : -2, dy: o.team ? -69 : -53, foot: o.team ? 16 : 32, shadow: [26, 82, 22, 4] };
       case 'hqroof': return { img: hqRoof(o.color), dx: -4, dy: -30, foot: 145, roof: true };
       case 'hqfront': return { img: hqFront(o.color), dx: 0, dy: -32, foot: 16 };
       case 'hqback': return { img: hqBack(o.color), dx: 0, dy: -26, foot: 16 };

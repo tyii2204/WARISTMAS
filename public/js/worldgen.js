@@ -112,7 +112,8 @@
     const scene = scenes.includes(opt.scene) ? opt.scene : null;
     const creek = scene === 'creek', grove = scene === 'grove';
     const mx = Math.floor(W / 2), my = Math.floor(H / 2);
-    const cx = mx + (creek ? 10 : grove ? 8 : 0), cy = my - (creek ? 7 : grove ? 5 : 0);
+    const capture = !!opt.capture;
+    const cx = mx + (capture ? (creek ? 6 : 0) : creek ? 10 : grove ? 8 : 0), cy = my - (capture ? (scene === 'plaza' ? 1 : 6) : creek ? 7 : grove ? 5 : 0);
 
     // 2) 기지(본부) 자리
     const order = SLOT_ORDER[Math.min(8, Math.max(1, bases.length))] || SLOT_ORDER[8];
@@ -265,7 +266,7 @@
       objects.push({ t: 'hqback', x: L, y: Tp + 1, ...own });
       objects.push({ t: 'hqside', x: L, y: b.y + HQ.inT, ...own });
       objects.push({ t: 'hqside', x: b.x + HQ.right, y: b.y + HQ.inT, ...own, v: 1 });
-      objects.push({ t: 'vault', x: b.x - 3, y: b.y + HQ.inT, ...own }); addSolid(b.x - 3, b.y + HQ.inT, 2, 1);
+      if (!capture) { objects.push({ t: 'vault', x: b.x - 3, y: b.y + HQ.inT, ...own }); addSolid(b.x - 3, b.y + HQ.inT, 2, 1); }
       objects.push({ t: 'counter', x: b.x + 1, y: b.y + HQ.inT, ...own }); addSolid(b.x + 1, b.y + HQ.inT, 3, 1);
       objects.push({ t: 'maptable', x: b.x - 4, y: b.y, ...own }); addSolid(b.x - 4, b.y, 2, 1);
       objects.push({ t: 'crate', x: b.x + 4, y: b.y, v: 0, ...own }); addSolid(b.x + 4, b.y);
@@ -274,7 +275,7 @@
       objects.push({ t: 'hqroof', x: L, y: Tp, ...own });
       // 바깥: 눈사람, 깃발, 장작
       // 큰 팀 눈사람: 2x2 칸 (x~x+1, y-1~y)
-      objects.push({ t: 'snowman', x: b.snowman.x, y: b.snowman.y, team: b.id, color: b.color });
+      objects.push({ t: capture ? 'captureTree' : 'snowman', x: b.snowman.x, y: b.snowman.y, team: b.id, color: b.color });
       addSolid(b.snowman.x, b.snowman.y - 1, 2, 2);
       // 마당 장식: 가로등 · 울타리 · 선물 상자 (7단계)
       objects.push({ t: 'lamp', x: b.x - 2, y: b.y + 6 }); addSolid(b.x - 2, b.y + 6);
@@ -289,11 +290,13 @@
     baseInfo.forEach(placeHQ);
 
     // 6) 광장 한가운데 큰 크리스마스트리 + 둘레 울타리 + 선물
-    objects.push({ t: 'bigtree', x: cx - 1, y: cy - 1 });
+    objects.push({ t: capture ? 'captureTree' : 'bigtree', x: cx - 1, y: cy - 1 });
     addSolid(cx - 1, cy - 1, 3, 2);
+    if (!capture) {
     for (let x = -3; x <= 3; x++) { objects.push({ t: 'fenceH', x: cx + x, y: cy - 3, ring: 1 }); objects.push({ t: 'fenceH', x: cx + x, y: cy + 2, ring: 1 }); addSolid(cx + x, cy - 3); addSolid(cx + x, cy + 2); }
     for (let y = -2; y <= 1; y++) { objects.push({ t: 'fenceV', x: cx - 3, y: cy + y, ring: 1 }); objects.push({ t: 'fenceV', x: cx + 3, y: cy + y, ring: 1 }); addSolid(cx - 3, cy + y); addSolid(cx + 3, cy + y); }
     [[-2, 1, 0], [2, 1, 1], [-2, 0, 2], [2, 0, 0], [-1, 1, 1], [1, 1, 2]].forEach(([x, y, v]) => { objects.push({ t: 'gift', x: cx + x, y: cy + y, v, color: ['#e5483f', '#3f88c4', '#e9b949'][v] }); addSolid(cx + x, cy + y); });
+    }
 
     // 7) 테두리 숲 (밖으로 못 나가게)
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -364,7 +367,7 @@
     }
     // 눈더미는 서버가 파고/다시 쌓으므로 objects 가 아니라 piles 로 따로 돌려줍니다
     const piles = [];
-    const wantPiles = opt.piles || Math.round(W * H / 85);
+    const wantPiles = opt.piles ?? Math.round(W * H / 85);
     const start = baseInfo[0]?.spawn || { x: mx, y: my };
     const queue = [idx(start.x, start.y)], seen = new Set(queue);
     for (let i = 0; i < queue.length; i++) for (const n of [queue[i] - 1, queue[i] + 1, queue[i] - W, queue[i] + W]) {
@@ -413,5 +416,16 @@
     }
   }
 
-  return { generate, scenes, winterSize, solidAt, feetBlocked, feetAtGate, inWater, TILE, hash, noise, HQ, inHQ };
+  const captureMaps = [
+    { seed: 54191, scene: 'plaza', name: '눈꽃 광장', w: 58, h: 50 },
+    { seed: 17317, scene: 'creek', name: '별빛 다리', w: 62, h: 50 },
+    { seed: 7819, scene: 'grove', name: '전나무 숲', w: 60, h: 51 }
+  ];
+  function generateCapture(index, bases) {
+    const spec = captureMaps[index % captureMaps.length];
+    const w = generate(spec.seed, bases, { ...spec, capture: true, piles: 0 });
+    const trees = w.objects.filter(o => o.t === 'captureTree').map(o => ({ id: o.team || 'center', x: o.x * TILE + (o.team ? 16 : 24), y: (o.y + (o.team ? 1 : 2)) * TILE, color: o.color || '#ffe09a' }));
+    return { ...w, captureMap: spec.name, trees };
+  }
+  return { generate, generateCapture, captureMaps, scenes, winterSize, solidAt, feetBlocked, feetAtGate, inWater, TILE, hash, noise, HQ, inHQ };
 });

@@ -21,6 +21,7 @@ const Game = require('./game');
 const Avatar = require('../public/js/avatar');
 const Profile = require('./profile');
 const Eco = require('./economy');
+const Capture = require('./capture');
 
 const TEAMS = [
   { id: 'yellow', name: '옐로', color: '#f5c542' },
@@ -65,7 +66,7 @@ function maxPlayersOf(room) {
 function summary(room) {
   const host = room.players.get(room.hostId);
   return {
-    id: room.id, name: room.name, mode: room.settings.mode, rounds: room.settings.rounds,
+    id: room.id, name: room.name, mode: room.settings.mode, variant: room.settings.variant, rounds: room.settings.rounds,
     players: room.players.size, maxPlayers: maxPlayersOf(room),
     spectators: room.spectators.size, maxSpectators: room.cfg.room.maxSpectators,
     status: room.status, hostName: host ? host.username : '-',
@@ -90,7 +91,7 @@ function fullState(room) {
     game: room.game ? {
       round: room.game.round, totalRounds: room.settings.rounds, phase: room.game.phase, night: !!room.game.night,
       phaseEndsAt: room.game.phaseEndsAt, sunriseAt: room.game.sunriseAt, sunSpan: room.game.sunSpan, prepareReady: [...room.game.prepareReady],
-      results: room.game.results, nextReady: [...(room.game.nextReady || [])], final: room.game.final || null, tiebreak: room.game.phase === 'battle' && !!room.game.tiebreak, duelSides: room.game.phase === 'battle' ? room.game.tiebreak?.sides : undefined,
+      results: room.game.results, nextReady: [...(room.game.nextReady || [])], final: room.game.final || null, tiebreak: room.game.phase === 'battle' && !!room.game.tiebreak, meltDuel: room.game.phase === 'battle' && !!room.game.tiebreak?.melt, duelSides: room.game.phase === 'battle' ? room.game.tiebreak?.sides : undefined,
       tutorial: room.tutorial ? { step: room.tutorial.step, n: GUIDE.indexOf(room.tutorial.step) + 1, total: GUIDE.length - 1, text: room.cfg.tutorial[room.tutorial.step] } : null
     } : null,
     serverNow: now()
@@ -121,6 +122,9 @@ function sanitizeSettings(input, cfg, prev) {
   };
   const s = { ...base };
   if (input.mode === 'solo' || input.mode === 'team') s.mode = input.mode;
+  s.variant = prev?.variant || (input.variant === 'capture' ? 'capture' : 'original');
+  s.survival = prev?.survival ?? !!cfg.phase.snowmanSurvival;
+  if (s.variant === 'capture') s.mode = 'team';
   if ([3, 5, 7].includes(Number(input.rounds))) s.rounds = Number(input.rounds);
   if (input.maxPlayers !== undefined) s.maxPlayers = clampInt(input.maxPlayers, r.soloMinPlayers, r.soloMaxPlayers, s.maxPlayers);
   if (input.teamCount !== undefined) s.teamCount = clampInt(input.teamCount, r.teamMinCount, r.teamMaxCount, s.teamCount);
@@ -128,6 +132,7 @@ function sanitizeSettings(input, cfg, prev) {
   if (input.gatherSec !== undefined) s.gatherSec = clampInt(input.gatherSec, 30, 900, s.gatherSec);
   if (input.battleSec !== undefined) s.battleSec = clampInt(input.battleSec, 30, 900, s.battleSec);
   if (input.prepareSec !== undefined) s.prepareSec = clampInt(input.prepareSec, 10, 600, s.prepareSec);
+  if (s.variant === 'capture') { s.gatherSec = 0; s.battleSec = Math.round(cfg.capture.battleSec); }
   return s;
 }
 
@@ -517,6 +522,11 @@ function beginGame(room) {
   Game.create(room, io, roomTeams(room), SOLO_HATS);
   // 눈사람이 한 팀만 남으면 시간 전에 전투 끝
   room.endBattle = () => { if (rooms.has(room.id) && room.game && room.game.phase === 'battle') { clearTimeout(room.timers.phase); onPhaseEnd(room); } };
+  room.onMeltDuel = () => {
+    clearTimeout(room.timers.phase);
+    systemChat(room, '눈사람이 동시에 녹았어요! 모두 체력을 회복하고, 마지막까지 살아남은 팀이 이겨요. 부활은 없어요.');
+    broadcastRoom(room);
+  };
   // 한 팀만 남았지만 털 금고가 있을 때: 남은 전투 시간을 줄임
   room.shortenBattle = (sec) => {
     const g = room.game; if (!rooms.has(room.id) || !g || g.phase !== 'battle') return;
@@ -583,6 +593,7 @@ function nextRound(room) {
   room.game.prepareReady = new Set();
   room.game.sunriseAt = now();
   room.game.sunSpan = (room.settings.gatherSec + room.settings.battleSec + 30) * 1000;
+  if (Capture.enabled(room)) { Game.prepareCaptureRound(room); return setPhase(room, 'prepare', room.settings.prepareSec); }
   setPhase(room, 'gather', room.settings.gatherSec);
 }
 
@@ -592,8 +603,14 @@ function onPhaseEnd(room) {
   if (g.phase === 'gather') return setPhase(room, 'prepare', room.settings.prepareSec);
   if (g.phase === 'prepare') return setPhase(room, 'battle', room.settings.battleSec);
   if (g.phase === 'battle') {
+    if (g.tiebreak?.melt && g.tiebreak.sides.filter(id => !g.elim[id]).length > 1) return;
     // 1등 눈사람 HP가 같았던 팀만 생존전에 참가
-    const tied = !g.tiebreak && !g.lootWindow && Game.tiedTop(room);
+    if (Game.survivalOn(room) && !Game.survivalComplete(room)) {
+      g.phaseEndsAt = null;
+      broadcastRoom(room);
+      return;
+    }
+    const tied = !Capture.enabled(room) && !Game.survivalOn(room) && !g.tiebreak && !g.lootWindow && Game.tiedTop(room);
     const tb = Number(room.cfg.phase.tiebreakSec) || 0;
     if (tied && tb > 0) {
       Game.startDuel(room, tied);
@@ -607,14 +624,14 @@ function onPhaseEnd(room) {
     }
     const r = Game.battleResult(room); g.results.push(r);
     const name = (id) => (r.ranking.find(x => x.id === id) || {}).name;
-    systemChat(room, r.draw ? `${r.round}라운드 공동 승리: ${r.winners.map(name).join(', ')}` : r.winner ? `${r.round}라운드 승리: ${name(r.winner)}` : `${r.round}라운드 종료`);
+    systemChat(room, r.draw ? (r.winners.length ? `${r.round}라운드 공동 승리: ${r.winners.map(name).join(', ')}` : `${r.round}라운드 무승부`) : r.winner ? `${r.round}라운드 승리: ${name(r.winner)}` : `${r.round}라운드 종료`);
     return setPhase(room, 'result', g.round >= room.settings.rounds ? room.cfg.phase.resultAutoSec : 10);
   }
   if (g.phase === 'result') {
     if (g.round >= room.settings.rounds) {
       g.final = Game.finalStandings(room);
       if (!room.tutorial) {
-        Profile.award(g.matchId, g.final.players.filter(p => room.players.get(p.uid)?.connected), room.settings.mode);
+        Profile.award(g.matchId, g.final.players.filter(p => room.players.get(p.uid)?.connected), Capture.enabled(room) ? 'capture' : room.settings.mode);
         for (const p of room.players.values()) {
           const profile = Profile.get(p.userId, room.cfg.cosmetics); p.level = profile.level;
           socketOf(p.userId)?.emit('profile:xp', profile);

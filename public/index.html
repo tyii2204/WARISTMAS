@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=match-finale">
+<link rel="stylesheet" href="/css/style.css?v=last-snowman">
 </head>
 <body>
   <canvas id="bg" aria-hidden="true"></canvas>
@@ -326,12 +326,30 @@
 </div>
 
 <!-- ============ 모달: 방 만들기 / 설정 ============ -->
+<div id="modal-rule" class="modal hidden">
+  <div class="modal-card glass wide" role="dialog" aria-modal="true" aria-labelledby="rule-title">
+    <h3 id="rule-title">모드 선택</h3>
+    <div class="rule-cards">
+      <button type="button" data-rule="original" class="rule-card">
+        <img src="/art/mode-snowman.svg" width="96" height="64" alt="">
+        <span class="rule-copy"><strong>오리지널</strong><small>눈더미를 파고 눈사람을 지켜요.</small></span>
+        <span class="rule-arrow" aria-hidden="true">›</span>
+      </button>
+      <button type="button" data-rule="capture" class="rule-card capture">
+        <img src="/art/mode-tree.svg" width="96" height="64" alt="">
+        <span class="rule-copy"><strong>쟁탈전</strong><small>장식을 훔쳐 우리 팀 트리를 꾸며요.</small></span>
+        <span class="rule-arrow" aria-hidden="true">›</span>
+      </button>
+    </div>
+    <button class="modal-close" data-close aria-label="닫기">✕</button>
+  </div>
+</div>
 <div id="modal-room" class="modal hidden">
   <div class="modal-card glass wide">
     <h3 id="room-modal-title">방 만들기</h3>
     <form id="room-form">
       <label>방 이름<input id="rf-name" maxlength="20" placeholder="예: 3반 눈싸움"></label>
-      <div class="field">
+      <div class="field original-only">
         <span>모드</span>
         <div class="seg" id="rf-mode">
           <button type="button" data-v="solo" class="active">개인전</button>
@@ -351,8 +369,8 @@
       <div class="field team-only hidden"><span>팀당 인원</span><div class="stepper" data-id="teamSize"></div></div>
       <details class="adv">
         <summary>세부 설정</summary>
-        <div class="field"><span>채집 시간 (초)</span><div class="stepper" data-id="gatherSec"></div></div>
-        <div class="field"><span>전투 시간 (초)</span><div class="stepper" data-id="battleSec"></div></div>
+        <div class="field original-only"><span>채집 시간 (초)</span><div class="stepper" data-id="gatherSec"></div></div>
+        <div class="field original-only"><span>전투 시간 (초)</span><div class="stepper" data-id="battleSec"></div></div>
         <div class="field"><span>준비 시간 (초)</span><div class="stepper" data-id="prepareSec"></div></div>
       </details>
       <div id="room-error" class="error"></div>
@@ -403,6 +421,7 @@
       <button class="tab" data-stab="trap">덫 · 지뢰</button>
       <button class="tab" data-stab="flip">동전 뽑기</button>
       <button class="tab" data-stab="vault">금고</button>
+      <button class="tab" data-stab="tree" hidden>트리 강화</button>
     </div>
     <div id="shop-body" class="shop-body"></div>
     <button class="modal-close" data-close aria-label="상점 닫기">✕</button>
@@ -422,20 +441,20 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/js/pixel.js"></script>
-<script src="/js/worldgen.js?v=waristmas17"></script>
+<script src="/js/worldgen.js?v=ornament-capture"></script>
 <script src="/js/motion.js?v=winter9"></script>
 <script src="/js/art-core.js"></script>
 <script src="/js/avatar.js?v=animal-wardrobe"></script>
-<script src="/js/art.js?v=animal-wardrobe"></script>
+<script src="/js/art.js?v=ornament-capture"></script>
 <script src="/js/boss-art.js?v=waristmas14"></script>
 <script src="/js/art-world.js?v=winter9"></script>
 <script src="/js/winter-light.js?v=winter22"></script>
 <script src="/js/impact.js?v=waristmas13"></script>
 <script src="/js/scene.js?v=waristmas16"></script>
 <script src="/js/audio.js?v=waristmas18"></script>
-<script src="/js/game.js?v=match-finale"></script>
+<script src="/js/game.js?v=ornament-capture"></script>
 <script src="/js/hud-layout.js?v=animal-wardrobe"></script>
 <script src="/js/vault-art.js?v=glacier-vault"></script>
-<script src="/js/app.js?v=match-finale"></script>
+<script src="/js/app.js?v=last-snowman"></script>
 </body>
 </html>

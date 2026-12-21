@@ -14,9 +14,13 @@
  * - 금고 털기: 전투 중 적 본부에서 열고 골드를 골라 가져감. 자기 본부에 배달하면 팀 금고로 입금.
  *   열거나 고르는 중 움직이거나 쓰러지면 취소. 운반 중 쓰러지면 떨어진 돈은 원래 팀이 회수 가능.
  * - 한 팀만 남아도 털 금고가 있으면 lootWindowSec 동안 전투를 이어 감.
- * - 시간 종료 때 1등 HP가 같으면 단판 생존전. 팀원 한 명이 쓰러지면 팀 탈락.
+ * - 시간 종료 때 HP 동점은 기존 시간제 승부, 마지막 눈사람이 동시에 녹으면 팀 전멸 승부.
  */
 const Eco = require('./economy');
+const Capture = require('./capture');
+const survivalOn = room => !!room.settings.survival && room.settings.mode === 'team' && !room.tutorial && !Capture.enabled(room);
+const survivalComplete = room => [...room.game.survivalSides].every(id => room.game.meltTick?.[id] != null);
+const teamMeltDuel = room => room.settings.mode === 'team' && !room.tutorial && !Capture.enabled(room);
 const Scoring = require('./scoring');
 const WorldGen = require('../public/js/worldgen');
 
@@ -44,13 +48,14 @@ function start(room, H) {
   g.alarms = {};
   g.dummies = new Map(); g.dummySeq = 1;
   g.elim = {}; g.lootable = Object.fromEntries(g.world.bases.map(b => [b.id, { base: b, x: (b.x - 3) * 16 + 16, y: (b.y + H.vaultRow) * 16 + 8, name: b.name, color: b.color, by: null, looted: null }])); g.lastHit = {}; g.tiebreak = null; g.lootWindow = false; g.ending = false;
-  g.battleStartedAt = now();
+  if (Capture.enabled(room)) g.lootable = {};
+  g.battleStartedAt = now(); g.meltTick = {}; g.pendingElims = null;
   g.finalKill = false;
   g.initialSides = g.world.bases.length;
   g.boss = null; g.bossUsed = false; g.bossBuff = {};
   const lastSpawn = (g.phaseEndsAt || g.battleStartedAt + room.settings.battleSec * 1000) - 90000;
   const latest = Math.max(0, lastSpawn - g.battleStartedAt - 1000);
-  g.bossAt = !room.tutorial && g.round > 1 && Math.random() * 100 < (room.cfg.boss?.chance || 0) ? g.battleStartedAt + latest * (.25 + Math.random() * .75) : Infinity;
+  g.bossAt = !Capture.enabled(room) && !room.tutorial && g.round > 1 && Math.random() * 100 < (room.cfg.boss?.chance || 0) ? g.battleStartedAt + latest * (.25 + Math.random() * .75) : Infinity;
   for (const [uid, s] of g.pos) {
     const inv = Eco.invOf(room, uid);
     if (g.round === 1) inv.ammo.basic = Math.max(inv.ammo.basic || 0, 30);
@@ -86,6 +91,7 @@ function canAct(room, uid) {
   const g = room.game;
   if (g.phase !== 'battle') return '전투 중에만 던질 수 있어요';
   const s = g.pos.get(uid); if (!s) return '플레이어가 아니에요';
+  if (s.ornaments?.length) return '장식을 들고 있을 때는 던질 수 없어요';
   if (elimOf(room, uid)) return '우리 팀이 탈락했어요';
   if (s.dead) return '쓰러져 있어요';
   if (now() < s.freezeUntil) return '얼음에 갇혔어요';
@@ -326,13 +332,14 @@ function kill(room, vid, byUid, type, direction) {
     if (gold && room.players.has(byUid)) { Eco.payShare(room, [byUid], gold, 'killGold'); g.combatH.sendMe && g.combatH.sendMe(byUid); }
   }
   Eco.addStat(room, vid, 'deaths');
+  if (Capture.enabled(room)) Capture.spill(room, vid, v, (x, y) => g.combatH.blocked(g.world, x, y));
   dropCargo(room, v);
   if (v.loot) lootCancel(room, vid, '');
   const side = g.combatH.baseIdOf(vid);
   const kside = k && byUid !== vid ? g.combatH.baseIdOf(byUid) : null;
   if (side != null && kside && kside !== side) g.lastHit[side] = kside;
   let melt = 0;
-  if (!g.tiebreak && side != null && g.snowmen[side] != null && !g.elim[side]) {
+  if (!Capture.enabled(room) && !g.tiebreak && side != null && g.snowmen[side] != null && !g.elim[side]) {
     const before = g.snowmen[side];
     g.snowmen[side] = Math.max(0, +(before - snowMax(room) * (Number(room.cfg.snowman.deathMeltPct) || 0) / 100).toFixed(2));
     melt = before - g.snowmen[side];
@@ -364,18 +371,22 @@ function finalKill(room, finish) {
   fx(room, { ...finish, k: 'finalkill', color });
 }
 
-function startDuel(room, sides) {
+function startDuel(room, sides, melt = false) {
   const g = room.game;
   const roster = new Map(sides.map(id => [id, sideUids(room, id).filter(uid => room.players.get(uid)?.connected && g.pos.has(uid))]));
   settleGroundCargo(room);
   for (const [uid, s] of g.pos) {
     returnCargo(room, s);
     if (s.loot) lootCancel(room, uid, '단판 생존전이 시작됐어요');
-    if (s.dead && roster.get(sideOf(room, uid))?.includes(uid)) revive(room, uid, s);
+    if ((melt || s.dead) && roster.get(sideOf(room, uid))?.includes(uid)) {
+      revive(room, uid, s);
+      if (melt) Object.assign(s, { respawnAt: 0, lastDamageAt: 0, moving: false, running: false, vx: 0, vy: 0 });
+    }
     Object.assign(s, { slide: null, burn: null, knock: null, dig: null, throwCharge: null, dotDamage: null });
   }
   g.balls = []; g.traps = []; g.boss = null; g.alarms = {};
-  g.tiebreak = { sides, roster };
+  g.tiebreak = { sides, roster, melt };
+  if (melt) for (const id of sides) delete g.elim[id];
 }
 
 function checkDuel(room, finish) {
@@ -384,7 +395,8 @@ function checkDuel(room, finish) {
   for (const id of duel.sides) {
     if (g.elim[id]) continue;
     const members = duel.roster?.get(id) || sideUids(room, id);
-    if (members.length && members.every(uid => room.players.get(uid)?.connected && g.pos.get(uid) && !g.pos.get(uid).dead)) continue;
+    const standing = uid => room.players.get(uid)?.connected && g.pos.get(uid) && !g.pos.get(uid).dead;
+    if (duel.melt ? members.some(standing) : members.length && members.every(standing)) continue;
     g.elim[id] = now();
     const base = g.world.bases.find(b => b.id === id);
     fx(room, { k: 'elim', side: id, name: base?.name, color: base?.color, by: finish?.side === id ? finish.attackSide : null, reward: 0 });
@@ -392,7 +404,7 @@ function checkDuel(room, finish) {
   const alive = duel.sides.filter(id => !g.elim[id]);
   if (alive.length > 1) return;
   if (alive.length === 1 && alive[0] === finish?.attackSide && g.elim[finish.side]) finalKill(room, finish);
-  if (!startLootWindow(room, alive[0])) endSoon(room);
+  if (duel.melt || !startLootWindow(room, alive[0])) endSoon(room);
 }
 
 function startLootWindow(room, survivor) {
@@ -406,10 +418,12 @@ function startLootWindow(room, survivor) {
   return true;
 }
 
-function checkElim(room, finish = null) {
+function checkElim(room, finish = null, finishes = null) {
   const g = room.game, H = g.combatH;
+  if (Capture.enabled(room)) return;
   if (g.tiebreak) return checkDuel(room, finish);
   if (g.lootWindow) return;
+  if (g.pendingElims) { if (finish) g.pendingElims.push(finish); return; }
   for (const b of g.world.bases) {
     if (g.elim[b.id] || g.snowmen[b.id] > 0) continue;
     const members = sideUids(room, b.id);
@@ -421,14 +435,42 @@ function checkElim(room, finish = null) {
     const total = Number(room.cfg.reward.eliminateRewardTotal) || 0;
     if (by && by !== b.id && !g.elim[by] && total > 0) { const us = sideUids(room, by); Eco.payShare(room, us, total, 'reward'); us.forEach(u => H.sendMe && H.sendMe(u)); }
     fx(room, { k: 'elim', side: b.id, name: b.name, color: b.color, by: by || null, reward: by ? total : 0 });
-    if (!g.tiebreak && finish?.side === b.id) finalKill(room, finish);
+    const impact = finishes ? finishes.findLast(hit => hit.side === b.id) : finish;
+    if (impact?.side === b.id) finalKill(room, impact);
   }
   const alive = g.world.bases.filter(b => !g.elim[b.id]);
-  if (room.tutorial) return;
+  if (room.tutorial || survivalOn(room)) return;
   if (g.initialSides >= 2 && alive.length <= 1 && !g.ending && !g.lootWindow) {
     if (alive.length !== 1 || !startLootWindow(room, alive[0].id)) endSoon(room);
   }
 }
+
+// Collect all melts in this simulation step before deciding who is out.
+function beginStep(room) {
+  const g = room.game;
+  if (teamMeltDuel(room) && !g.tiebreak && !g.lootWindow && !g.ending) g.pendingElims ??= [];
+}
+
+function finishStep(room) {
+  const g = room.game, finishes = g.pendingElims;
+  g.pendingElims = null;
+  if (finishes) {
+    const sides = survivalOn(room) ? [...g.survivalSides] : g.world.bases.map(b => b.id);
+    const newlyMelted = sides.filter(id => g.snowmen[id] <= 0 && g.meltTick[id] == null);
+    for (const id of newlyMelted) g.meltTick[id] = g.tickN;
+    const tied = newlyMelted.filter(id => sideUids(room, id).some(uid => room.players.get(uid)?.connected && g.pos.has(uid)));
+    if (tied.length > 1 && sides.every(id => g.meltTick[id] != null)) {
+      startDuel(room, tied, true);
+      g.phaseEndsAt = null;
+      g.fx.push({ k: 'tiebreak', sides: tied, melt: true });
+      room.onMeltDuel?.();
+      return;
+    }
+  }
+  checkElim(room, null, finishes);
+  if (survivalOn(room) && !g.tiebreak && survivalComplete(room)) endSoon(room);
+}
+
 function endSoon(room) {
   const g = room.game; if (g.ending) return;
   g.ending = true;
@@ -900,11 +942,12 @@ function tiedTop(room) {
 // ---------------------------------------------------------- 매 틱
 function tick(room, dt) {
   const g = room.game; if (g.phase !== 'battle' || !g.balls) return;
+  beginStep(room);
   const t = now(), c = room.cfg.combat, w = g.world, H = g.combatH;
   if (!g.bossUsed && t >= g.bossAt && !g.lootWindow && !g.tiebreak) { g.bossAt = Infinity; spawnBoss(room); }
   moveBoss(room, t, dt);
   bossAttack(room, t);
-  if (!g.tiebreak && !g.lootWindow) keeperTick(room, t);
+  if (!Capture.enabled(room) && !g.tiebreak && !g.lootWindow) keeperTick(room, t);
   for (const dummy of g.dummies.values()) advanceKnock(dummy, dt, (x, y) => H.blocked(w, x, y));
   // 상태 효과, 부활, 궁극기 충전
   for (const [uid, s] of g.pos) {
@@ -960,10 +1003,11 @@ function tick(room, dt) {
   g.balls = keep;
   // 눈사람: 전투 시간 동안 일정하게 녹음
   const total = Math.max(1, room.settings.battleSec);
-  const rate = snowMax(room) * (Number(room.cfg.snowman.meltTotalPct) || 0) / 100 / total;
+  const overtime = survivalOn(room) && !g.phaseEndsAt;
+  const rate = snowMax(room) * Math.max(overtime ? 50 : 0, Number(room.cfg.snowman.meltTotalPct) || 0) / 100 / total;
   // 단판 승부전·금고 털기 시간에는 자연히 녹지 않음 (맞거나 쓰러질 때만 줄어듦)
-  if (!g.tiebreak && !g.lootWindow) for (const b of w.bases) if (!g.elim[b.id]) g.snowmen[b.id] = Math.max(0, g.snowmen[b.id] - rate * dt);
-  checkElim(room);
+  if (!Capture.enabled(room) && !g.tiebreak && !g.lootWindow) for (const b of w.bases) if (!g.elim[b.id]) g.snowmen[b.id] = Math.max(0, g.snowmen[b.id] - rate * dt);
+  finishStep(room);
 }
 
 // ---------------------------------------------------------- 화면으로 보내는 것
@@ -1012,6 +1056,22 @@ function flushFx(room) { const g = room.game; g.fxOut = g.fx || []; g.fx = []; }
 function result(room) {
   const g = room.game, cfg = room.cfg;
   if (g.roundResult?.round === g.round) return g.roundResult;
+  const capture = Capture.enabled(room), survival = survivalOn(room);
+  if (capture || survival) {
+    const rows = capture ? Capture.rows(room) : g.world.bases.filter(b => g.survivalSides.has(b.id)).map(b => ({ id:b.id, name:b.name, color:b.color, score:0, melted:g.meltTick[b.id] })).sort((a,b) => b.melted - a.melted);
+    const metric = r => capture ? r.score : r.melted + (g.tiebreak?.melt && g.tiebreak.sides.includes(r.id) && !g.elim[r.id] ? 1 : 0);
+    if (g.tiebreak?.melt) rows.sort((a,b) => metric(b) - metric(a));
+    const leaders = rows.filter(r => metric(r) === metric(rows[0]));
+    const winners = g.tiebreak?.melt ? g.tiebreak.sides.filter(id => !g.elim[id]) : survival && leaders.length !== 1 ? [] : leaders.map(r => r.id);
+    g.scoreSum ||= {};
+    for (const [i, r] of rows.entries()) {
+      r.place = i && metric(rows[i-1]) === metric(r) ? rows[i-1].place : i + 1;
+      r.win = winners.includes(r.id); r.pts = r.win ? 1 : 0;
+      r.total = g.points[r.id] = (g.points[r.id] || 0) + r.pts;
+      g.scoreSum[r.id] = (g.scoreSum[r.id] || 0) + r.score;
+    }
+    return g.roundResult = { round:g.round, simple:capture ? 'capture' : 'survival', ranking:rows, winners, winner:winners.length === 1 ? winners[0] : null, draw:leaders.length > 1, tiebreak:!!g.tiebreak };
+  }
   settleGroundCargo(room);
   for (const s of g.pos.values()) returnCargo(room, s);
   const scores = new Map(Scoring.sides(room).map(row => [row.id, row]));
@@ -1076,7 +1136,7 @@ function playerRows(room, total) {
       earned: Scoring.income(st, true), gold: inv ? inv.gold : 0, level: Eco.peak(inv),
       dmg: Math.round(st.dmg), taken: Math.round(st.taken), smDmg: +st.smDmg.toFixed(1), smHeal: +st.smHeal.toFixed(1),
       throws: st.throws, hits: st.hits, acc: st.throws ? Math.round(st.hits / st.throws * 100) : 0,
-      tackles: st.tackles, trapHits: st.trapHits, digValue: st.digValue, interest: st.interest, score: scoreOf(room, st) });
+      tackles: st.tackles, trapHits: st.trapHits, digValue: st.digValue, interest: st.interest, score: Capture.enabled(room) ? g.capture.deliveries.get(uid) || 0 : scoreOf(room, st) });
   }
   return out.sort((a, b) => b.score - a.score || b.kills - a.kills);
 }
@@ -1089,7 +1149,7 @@ function scoreOf(room, st) {
 function finalStandings(room) {
   const g = room.game;
   const players = playerRows(room, true);
-  const sides = g.world.bases.map(b => {
+  const sides = g.world.bases.filter(b => !survivalOn(room) || g.survivalSides.has(b.id)).map(b => {
     const mine = players.filter(p => p.side === b.id);
     const breakdown = {};
     for (const round of g.results || []) for (const [k, value] of Object.entries(round.ranking.find(row => row.id === b.id)?.breakdown || {})) breakdown[k] = (breakdown[k] || 0) + value;
@@ -1101,8 +1161,8 @@ function finalStandings(room) {
   sides.forEach((s, i) => { const p = sides[i - 1]; s.place = p?.points === s.points && p.score === s.score ? p.place : i + 1; });
   const top = players.filter(p => !p.left);
   const mvp = top.length ? top.reduce((a, b) => (b.score > a.score ? b : a)) : null;
-  return { sides, players, scoreFields: Scoring.enabledFields(room.cfg.score, room.settings.mode), rounds: g.round, mvp: mvp ? mvp.uid : null, roundMvps: g.mvps || [] };
+  return { sides, players, simple: Capture.enabled(room) ? 'capture' : survivalOn(room) ? 'survival' : null, scoreFields: Scoring.enabledFields(room.cfg.score, room.settings.mode), rounds: g.round, mvp: mvp ? mvp.uid : null, roundMvps: g.mvps || [] };
 }
 
-module.exports = { maxHp, start, startDuel, stop, tick, throwBall, chargeStart, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill, advanceKnock,
-  lootStart, lootCancel, lootTake, tiedTop, finalStandings, playerRows, spawnBoss, hitBoss, practiceDummy, returnCargo, syncKeepers, keeperView, hireKeeper };
+module.exports = { maxHp, start, startDuel, stop, beginStep, tick, throwBall, chargeStart, ultimate, snapExtra, flushFx, result, flagsOf, speedMult, frozen, elimOf, sideOf, FLAG, damage, kill, advanceKnock,
+  lootStart, lootCancel, lootTake, tiedTop, finalStandings, playerRows, spawnBoss, hitBoss, practiceDummy, returnCargo, syncKeepers, keeperView, hireKeeper, survivalOn, survivalComplete };

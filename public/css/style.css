@@ -1329,3 +1329,25 @@ body.ipad[data-screen=game] .toast.show { transform:translate(-50%, -50%); }
   #screen-game #hud-snow .sn-team { padding-inline:3px; }
   #screen-game #hud-snow .sn-name { font-size:11px; }
 }
+#modal-rule .modal-card { overscroll-behavior:contain; background:#102033; border-color:#476987; }
+#rule-title { color:#f0f8ff; text-align:left; margin:0 38px 0 0; }
+.rule-cards { display:grid; gap:12px; margin-block:18px 0; }
+.rule-card { --rule-ink:#dbf5ff; display:grid; grid-template-columns:minmax(72px, 28%) 1fr auto; align-items:center; gap:clamp(8px,3vw,22px); min-height:132px; padding:12px clamp(10px,3vw,22px); border:1px solid #5884a5; border-radius:12px; background:linear-gradient(110deg,#255578,#182e46 80%); color:var(--rule-ink); text-align:left; cursor:pointer; touch-action:manipulation; }
+.rule-card.capture { --rule-ink:#fff0bb; min-height:90px; border-color:#556f61; background:linear-gradient(110deg,#214c45,#192d35 80%); }
+.rule-card img { display:block; width:100%; height:auto; }
+.rule-card.capture img { width:76%; margin-inline:auto; }
+.rule-copy { display:grid; gap:4px; }
+.rule-copy strong { font-size:clamp(1.4rem,4vw,2rem); line-height:1.2; }
+.capture .rule-copy strong { font-size:1.2rem; }
+.rule-copy small { color:#e1ebf4; font-size:.875rem; line-height:1.5; word-break:keep-all; }
+.rule-arrow { font-size:1.6rem; line-height:1; }
+.rule-card:hover { border-color:var(--rule-ink); }
+.rule-card:focus-visible { outline:2px solid #fff; outline-offset:3px; }
+.simple-score { display:flex; justify-content:center; flex-wrap:wrap; gap:8px; font-size:clamp(1rem,4vw,2rem); margin-block:10px; font-variant-numeric:tabular-nums; }
+.simple-score span { color:#eff7ff; }
+.simple-score small { color:#e0eafb; }
+.simple-score small i { display:inline-block; width:.4em; height:.4em; margin-inline-end:.35em; border-radius:2px; }
+.simple-settlement .rt { grid-template-columns:minmax(0,1fr) auto; }
+.simple-settlement .rt-name span { min-width:0; overflow-wrap:anywhere; }
+.simple-settlement .rt-meta { grid-column:1 / -1; }
+#result-panel.simple-settlement #result-wait { display:inline; }
