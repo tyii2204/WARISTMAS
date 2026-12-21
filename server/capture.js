@@ -1,7 +1,8 @@
 const Eco = require('./economy');
 
 const RANGE = 42;
-const COLORS = ['#ff6c78', '#72d9ff', '#ffd567', '#ce9bff', '#83ecae'];
+const FULL = 14;
+const COLORS = ['#ff416e', '#26cef5', '#ffbf39', '#ba70ff', '#46efad', '#ff874b'];
 const keys = ['KeyE', 'KeyF', 'KeyG', 'KeyH'];
 const enabled = room => room.settings.variant === 'capture';
 const pickupKey = room => keys[room.cfg.capture?.pickupKey] || keys[0];
@@ -17,15 +18,25 @@ const side = (room, uid) => room.players.get(uid)?.team;
 const state = room => room.game.capture;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const capacity = (room, uid) => Eco.level(room.game.inv.get(uid), 'ornamentCarry');
-const fill = (c, n) => Array.from({ length: n + 1 }, (_, i) => ({ id: ++c.seq, slot: i, star: i === n, color: i === n ? '#ffe679' : COLORS[i % COLORS.length] }));
+const fill = (c, n, withStar = false) => Array.from({ length: n + +withStar }, (_, i) => ({ id: ++c.seq, slot: i, star: i === n, color: i === n ? '#ffe679' : COLORS[i % COLORS.length], cut:i % 4 }));
+const complete = t => t.items.filter(o => !o.star).length >= FULL && t.items.some(o => o.star);
+const look = t => [Eco.level(t,'treeValue'),Eco.level(t,'treeGuard')];
+const itemView = o => [o.star,o.color,o.slot,o.cut];
+const treeView = t => ({ items:t.items.map(itemView), levels:look(t), complete:complete(t), goal:FULL });
+const slotOf = (t, star) => {
+  const slots = new Set(t.items.filter(o => o.star === star).map(o => o.slot));
+  let slot = 0; while (slots.has(slot)) slot++;
+  return slot;
+};
 
 function beginRound(room) {
   const g = room.game;
   const c = g.capture ||= { seq: 0, teams: {}, drops: [], deliveries: new Map() };
   c.drops = [];
-  c.center = { items: fill(c, 14) };
+  c.center = { items: fill(c, FULL, true) };
   for (const b of g.world.bases) {
     const t = c.teams[b.id] ||= { items: fill(c, 9), growth: {} };
+    t.celebrated = complete(t);
     const members = [...room.players.values()].filter(p => p.team === b.id);
     for (const p of members) {
       const inv = Eco.invOf(room, p.userId);
@@ -94,7 +105,16 @@ function tick(room, now) {
     if (!eligible(room, uid, s, now)) { s.unhook = null; continue; }
     const loc = g.world.trees.find(x => x.id === mine);
     if (loc && s.ornaments?.length && dist(s, loc) <= RANGE) {
-      for (const { free, ...o } of s.ornaments) c.teams[mine].items.push(o);
+      const t = c.teams[mine];
+      for (const { free, ...o } of s.ornaments) {
+        o.slot = slotOf(t,o.star);
+        t.items.push(o);
+        treeFx(g,loc,'attach',o);
+      }
+      if (!t.celebrated && complete(t)) {
+        t.celebrated = true;
+        g.fx.push({ k:'treeComplete', side:mine, x:loc.x, y:loc.y, color:loc.color, name:g.world.bases.find(b=>b.id===mine)?.name });
+      }
       c.deliveries.set(uid, (c.deliveries.get(uid) || 0) + value(s.ornaments));
       s.ornaments = [];
     }
@@ -103,9 +123,13 @@ function tick(room, now) {
     if (!src || dist(s, src) > RANGE || target(stash)?.id !== u.item || (s.ornaments?.length || 0) >= capacity(room, uid)) { s.unhook = null; continue; }
     if (now < u.endsAt) continue;
     const i = stash.items.findIndex(x => x.id === u.item);
-    if (i >= 0) hold(s, stash.items.splice(i, 1)[0], false);
+    if (i >= 0) { const [item] = stash.items.splice(i, 1); hold(s,item,false); treeFx(g,src,'detach',item); }
     s.unhook = null;
   }
+}
+
+function treeFx(g, loc, op, item) {
+  g.fx.push({ k:'treeChange', side:loc.id, x:loc.x, y:loc.y, op, item:itemView(item) });
 }
 
 function upgrade(room, uid, p) {
@@ -123,16 +147,28 @@ function upgrade(room, uid, p) {
 
 const value = items => items.reduce((sum, o) => sum + (o.star ? 300 : 100), 0);
 const score = t => Math.round(value(t.items) * (1 + (Eco.level(t, 'treeValue') - 1) * .05));
-function rows(room) {
+function rows(room, withTrees = false) {
   return room.game.world.bases.map(b => {
     const t = state(room).teams[b.id];
-    return { id: b.id, name: b.name, color: b.color, score: score(t), count: t.items.length };
+    const row = { id: b.id, name: b.name, color: b.color, score: score(t), count: t.items.length };
+    if (withTrees) {
+      const ordered = [...t.items].sort((a,b) => +a.star - +b.star || a.slot - b.slot);
+      let raw = 0, shown = 0;
+      const mult = 1 + (Eco.level(t,'treeValue') - 1) * .05;
+      row.tree = { ...treeView(t), items:ordered.map(o => {
+        raw += o.star ? 300 : 100;
+        const total = Math.round(raw * mult), worth = total - shown;
+        shown = total;
+        return [...itemView(o),worth];
+      }) };
+    }
+    return row;
   }).sort((a, b) => b.score - a.score);
 }
 function view(room, uid) {
   const c = state(room), s = room.game.pos.get(uid), inv = room.game.inv.get(uid), myTree = c.teams[side(room, uid)];
-  return { trees: room.game.world.trees.map(loc => ({ ...loc, items: tree(room, loc.id).items.map(o => [o.star, o.color, loc.id === 'center' ? o.slot : null]) })),
-    drops: c.drops.map(d => [d.id, d.x, d.y, d.item.star, d.item.color]), carrying: Object.fromEntries([...room.game.pos].filter(([, p]) => p.ornaments?.length).map(([id, p]) => [id, p.ornaments.map(o => [o.star, o.color])])),
+  return { trees: room.game.world.trees.map(loc => ({ ...loc, ...treeView(tree(room,loc.id)) })),
+    drops: c.drops.map(d => [d.id, d.x, d.y, d.item.star, d.item.color, d.item.cut]), carrying: Object.fromEntries([...room.game.pos].filter(([, p]) => p.ornaments?.length).map(([id, p]) => [id, p.ornaments.map(itemView)])),
     counts: Object.fromEntries(Object.entries(c.teams).map(([id,t]) => [id,t.items.length])), cap: capacity(room, uid), unhook: s?.unhook || null,
     levels: { ornamentCarry: Eco.level(inv, 'ornamentCarry'), treeValue: Eco.level(myTree, 'treeValue'), treeGuard: Eco.level(myTree, 'treeGuard') } };
 }

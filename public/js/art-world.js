@@ -33,6 +33,12 @@
     const ICE = [P.ice[1], P.ice[2], P.ice[3], P.ice[4], P.ice[5], P.ice[6]];
     const PAVE = ['#4e4255', '#6b5a68', '#87727c', '#a38f93', '#c0aeab'];
     const WOOD = [P.wood[1], P.wood[2], P.wood[3], P.wood[4], P.wood[5]];
+    const festival = world.capture ? {
+      plaza: { court:['#a6b9d1','#ccdced','#e2ecf5'], path:'#b5cbdf' },
+      market: { court:['#b6959b','#dfbfba','#f5d9c5'], path:'#d4ad95' },
+      grove: { court:['#90afa7','#b9d4c9','#d6e7db'], path:'#a1c6b8' }
+    }[world.scene] : null;
+    const fPath = festival && blur(fG), pathColor = festival && C(festival.path);
     for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
       const tx = (x / T) | 0, ty = (y / T) | 0, t0 = g[ty * gw + tx];
       let c;
@@ -48,6 +54,10 @@
         if (ly === 0) v = 0.08; else if (ly === 1) v += 0.18; else if (ly === 5) v -= 0.18;
         if (seam === 0 && ly) v = 0.12;
         c = ramp(WOOD, v, x, y);
+      } else if (t0 === 'k' && festival) {
+        const px = x % T, py = y % T, edge = Math.min(px, py, T - 1 - px, T - 1 - py);
+        const motif = Math.abs(px - 7) + Math.abs(py - 7), stone = festival.court;
+        c = edge === 0 || H(tx, ty, seed) < .16 ? stone[0] : motif === 5 || motif === 0 ? stone[2] : stone[1];
       } else if (t0 === 'k') {
         const row = (y / 6) | 0, bx = (x + (row % 2) * 6) % 12, by = y % 6;
         c = (by === 0 || bx === 0) ? P.stone[0] : by === 1 ? P.stone[3] : H(((x + (row % 2) * 6) / 12) | 0, row, seed) < 0.5 ? P.stone[2] : P.stone[1];
@@ -98,6 +108,14 @@
         }
       }
       const [r, gg, b] = C(c), i = (y * W + x) * 4;
+      if (festival && t0 !== 'k') {
+        const blend = Math.max(0, samp(fPath, x, y) - .17) * .85;
+        d[i] = r + (pathColor[0] - r) * blend;
+        d[i + 1] = gg + (pathColor[1] - gg) * blend;
+        d[i + 2] = b + (pathColor[2] - b) * blend;
+        d[i + 3] = 255;
+        continue;
+      }
       d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);

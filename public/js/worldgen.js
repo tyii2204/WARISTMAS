@@ -82,9 +82,9 @@
    */
   const HQ = { left: -5, right: 5, top: -6, bottom: 2, inL: -4, inR: 4, inT: -4, inB: 1, doorL: -1, doorR: 1 };
   /** 타일 (tx, ty) 가 이 기지 본부 실내인지 */
-  function inHQ(base, tx, ty) { return tx >= base.x + HQ.inL && tx <= base.x + HQ.inR && ty >= base.y + HQ.inT && ty <= base.y + HQ.inB; }
+  function inHQ(base, tx, ty) { return base.shop ? Math.hypot(tx - base.shop.x, ty - base.shop.y) <= 5 : tx >= base.x + HQ.inL && tx <= base.x + HQ.inR && ty >= base.y + HQ.inT && ty <= base.y + HQ.inB; }
   function feetAtGate(w, x, y, fromY = y) {
-    return w.bases.some(b => x + 5 >= (b.x + HQ.doorL) * TILE && x - 5 < (b.x + HQ.doorR + 1) * TILE && Math.max(y, fromY) >= (b.y + HQ.bottom) * TILE && Math.min(y, fromY) - 3 < (b.y + HQ.bottom) * TILE + 4);
+    return w.bases.some(b => !b.shop && x + 5 >= (b.x + HQ.doorL) * TILE && x - 5 < (b.x + HQ.doorR + 1) * TILE && Math.max(y, fromY) >= (b.y + HQ.bottom) * TILE && Math.min(y, fromY) - 3 < (b.y + HQ.bottom) * TILE + 4);
   }
 
   /**
@@ -417,15 +417,56 @@
   }
 
   const captureMaps = [
-    { seed: 54191, scene: 'plaza', name: '눈꽃 광장', w: 58, h: 50 },
-    { seed: 17317, scene: 'creek', name: '별빛 다리', w: 62, h: 50 },
-    { seed: 7819, scene: 'grove', name: '전나무 숲', w: 60, h: 51 }
+    { seed: 54191, scene: 'plaza', name: '눈꽃 광장', w: 59, h: 51 },
+    { seed: 17317, scene: 'market', name: '별빛 장터', w: 63, h: 47 },
+    { seed: 7819, scene: 'grove', name: '전나무 정원', w: 61, h: 51 }
   ];
   function generateCapture(index, bases) {
     const spec = captureMaps[index % captureMaps.length];
-    const w = generate(spec.seed, bases, { ...spec, capture: true, piles: 0 });
-    const trees = w.objects.filter(o => o.t === 'captureTree').map(o => ({ id: o.team || 'center', x: o.x * TILE + (o.team ? 16 : 24), y: (o.y + (o.team ? 1 : 2)) * TILE, color: o.color || '#ffe09a' }));
-    return { ...w, captureMap: spec.name, trees };
+    const { seed, w, h, scene } = spec, cx = w >> 1, cy = h >> 1;
+    const objects = [], trees = [], ground = [], solid = [], bush = [];
+    const center = { x: cx, y: cy };
+    const treeAt = (x, y, team, color) => {
+      objects.push({ t:'captureTree', x, y, team, color });
+      trees.push({ id:team || 'center', x:x * TILE + 8, y:y * TILE + 12, color });
+    };
+    treeAt(cx, cy, null, '#ffd68a');
+    const homes = bases.map((b,i) => {
+      const a = Math.PI * (scene === 'plaza' ? 1 : scene === 'market' ? .90 : 1.13) + i * 2 * Math.PI / bases.length;
+      const x = Math.round(cx + (cx - 9) * Math.cos(a)), y = Math.round(cy + (cy - 9) * Math.sin(a));
+      const d = Math.hypot(cx - x, cy - y), fx = (cx - x) / d, fy = (cy - y) / d;
+      const shop = { x:x - Math.round(fx * 3), y:y - Math.round(fy * 3), fx, fy };
+      treeAt(x + Math.round(fx * 4), y + Math.round(fy * 4), b.id, b.color);
+      objects.push({ t:'captureStall', x:shop.x, y:shop.y, fx, fy, color:b.color });
+      return { id:b.id, name:b.name, color:b.color, x, y, shop, spawn:{ x,y }, door:{ x,y } };
+    });
+    const dist = (x,y,o) => Math.hypot(x-o.x,y-o.y);
+    const lane = (x,y,b) => {
+      const dx=b.x-cx, dy=b.y-cy, d=dx*dx+dy*dy, u=((x-cx)*dx+(y-cy)*dy)/d;
+      return u >= 0 && u <= 1.05 && Math.hypot(x-cx-dx*u,y-cy-dy*u) < 2;
+    };
+    const blockers = new Set(objects.filter(o => o.t !== 'captureTree' || o.team).map(o => o.y*w+o.x));
+    blockers.add(cy*w+cx); blockers.add(cy*w+cx-1); blockers.add(cy*w+cx+1);
+    for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+      const d=dist(x,y,center), edge=Math.min(x,y,w-1-x,h-1-y), roll=hash(x,y,seed);
+      const radial=homes.some(b=>lane(x,y,b)), home=homes.some(b=>dist(x,y,b)<6 || dist(x,y,b.shop)<4);
+      const ring=scene==='plaza' && Math.abs(d-11)<1.6;
+      const market=scene==='market' && (Math.abs(y-cy-7)<2 || Math.abs(y-cy+7)<2) && Math.abs(x-cx)<20;
+      const garden=scene==='grove' && Math.abs(Math.abs(x-cx)+Math.abs(y-cy)-12)<1.5;
+      const plaza=scene==='market' ? Math.abs(x-cx)<7 && Math.abs(y-cy)<6 : d<7;
+      let obstacle=edge===0 || blockers.has(y*w+x), hide=false;
+      let tile=plaza || ring ? 'k' : radial || market || garden || home ? 'g' : 's';
+      if (!obstacle && !radial && !home && !plaza && !ring && !market && !garden && edge>0) {
+        if (edge<3 ? roll < .55 : scene==='grove' ? Math.sin(x*.55)*Math.cos(y*.47)>.24 && roll<.29 : roll < (scene==='market' ? .019 : .032)) {
+          const t=edge<3 || scene==='grove' ? 'tree' : 'rock';
+          objects.push({ t,x,y,v:Math.floor(roll*27)%4, edge:edge<3, big:scene==='plaza' }); obstacle=true;
+        } else if (edge>3 && (scene==='grove' ? roll>.91 : roll>.972)) { objects.push({ t:'bush',x,y,v:(roll*41)|0 }); hide=true; }
+      }
+      if ((ring || market || garden) && !obstacle && !home && !radial && roll>.94) objects.push({ t:'lamp',x,y });
+      ground.push(tile); solid.push(+obstacle); bush.push(+hide);
+    }
+    objects.sort((a,b)=>a.y-b.y||a.x-b.x);
+    return { seed,w,h,scene,tile:TILE, ground:ground.join(''), solid:solid.join(''), bush:bush.join(''), objects, bases:homes, piles:[], captureMap:spec.name, trees };
   }
   return { generate, generateCapture, captureMaps, scenes, winterSize, solidAt, feetBlocked, feetAtGate, inWater, TILE, hash, noise, HQ, inHQ };
 });

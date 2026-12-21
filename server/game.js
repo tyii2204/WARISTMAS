@@ -116,6 +116,11 @@ function inBush(w, x, y) {
 function spawnPoint(room, p, k, inside) {
   const g = room.game, w = g.world;
   const base = w.bases.find(b => b.id === baseIdOf(room, p)) || w.bases[0];
+  if (base.shop) {
+    const { fx, fy } = base.shop, across = [0,-1,1,-2,2,-3,3,0][k % 8];
+    const x = base.x * 16 + 8 - fy * across * 13, y = base.y * 16 + 12 + fx * across * 13;
+    if (!blocked(w,x,y)) return { x,y,dir:Math.abs(fx)>Math.abs(fy) ? (fx<0 ? 2 : 3) : (fy<0 ? 1 : 0) };
+  }
   const offs = inside ? [[0, 0], [-2, 0], [2, 0], [-1, 1], [1, 1], [-3, 1], [3, 1], [0, -1]] : [[0, 4], [-2, 4], [2, 4], [-1, 5], [1, 5], [-3, 5], [3, 5], [0, 6]];
   for (let r = 0; r < offs.length + 30; r++) {
     const [ox, oy] = r < offs.length ? offs[(r + k) % offs.length] : [Math.round(Math.random() * 8 - 4), Math.round(Math.random() * 3 + 4)];
@@ -132,7 +137,7 @@ function spawnAll(room, inside) {
     const s = spawnPoint(room, p, counts[bid] - 1, inside);
     const old = g.pos.get(p.userId) || {};
     const max = staMax(room, g.inv.get(p.userId));
-    g.pos.set(p.userId, { x: s.x, y: s.y, dir: 0, moving: false, ix: 0, iy: 0, dig: null, st: Math.min(old.st ?? max, max), stAt: 0, run: false, running: false, slide: null, tackleCd: 0, downUntil: 0, stuckUntil: 0 });
+    g.pos.set(p.userId, { x: s.x, y: s.y, dir: s.dir ?? 0, moving: false, ix: 0, iy: 0, dig: null, st: Math.min(old.st ?? max, max), stAt: 0, run: false, running: false, slide: null, tackleCd: 0, downUntil: 0, stuckUntil: 0 });
   }
 }
 
@@ -284,6 +289,7 @@ function shopZone(room, uid) {
   if (!s || !base) return false;
   const tx = Math.floor(s.x / 16), ty = Math.floor((s.y - 2) / 16), r = room.cfg.shop.doorRangeTiles;
   if (WorldGen.inHQ(base, tx, ty)) return true;
+  if (base.shop) return false;
   return Math.abs(tx - base.door.x) <= r && ty >= base.door.y && ty <= base.door.y + r;
 }
 function insideHQ(room, uid) {
@@ -302,11 +308,11 @@ function shopOpen(room, uid, action = 'shopCheck') {
       return '금고와 경호원은 부활한 뒤 우리 본부에서 이용해 주세요';
     }
     if (!s || Combat.frozen(s, t) || t < s.downUntil || t < s.stuckUntil || Combat.elimOf(room, uid)) return '지금은 상점을 이용할 수 없어요';
-    if (!insideHQ(room, uid)) return '전투 중에는 우리 본부 안에서만 상점을 열 수 있어요';
+    if (!insideHQ(room, uid)) return Capture.enabled(room) ? '전투 중에는 우리 팀 노점 근처에서만 상점을 열 수 있어요' : '전투 중에는 우리 본부 안에서만 상점을 열 수 있어요';
     return null;
   }
   if (ph !== 'prepare' && !(ph === 'gather' && room.cfg.shop.openInGather)) return '지금은 상점이 닫혀 있어요';
-  if (!shopZone(room, uid)) return '상점은 우리 본부 안이나 정문 앞에서만 열 수 있어요';
+  if (!shopZone(room, uid)) return Capture.enabled(room) ? '우리 팀 노점 가까이에서 상점을 열어 주세요' : '상점은 우리 본부 안이나 정문 앞에서만 열 수 있어요';
   return null;
 }
 

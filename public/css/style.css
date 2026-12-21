@@ -101,6 +101,7 @@ button, input, select { font-family: inherit; font-size: inherit; color: inherit
 /* ---------- 방 목록 ---------- */
 .room-list { margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; overflow-y: auto; padding-bottom: 20px; }
 .room-card { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.room-card.room-capture { background:rgba(25,59,58,.75); border-color:rgba(154,222,197,.25); }
 .room-card .rc-top { display: flex; align-items: center; gap: 8px; }
 .room-card .rc-name { font-family: var(--font-bold); font-size: 16px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-card .rc-meta { display: flex; gap: 14px; color: var(--muted); font-size: 13px; }
@@ -1343,6 +1344,35 @@ body.ipad[data-screen=game] .toast.show { transform:translate(-50%, -50%); }
 .rule-arrow { font-size:1.6rem; line-height:1; }
 .rule-card:hover { border-color:var(--rule-ink); }
 .rule-card:focus-visible { outline:2px solid #fff; outline-offset:3px; }
+.rule-card[hidden] { display:none; }
+#final-kill-banner.tree-finale span { background:#153934f2; border-color:#ffe193; text-shadow:0 2px #192a38; }
+.shop-tree-scene { display:grid; grid-template-columns:minmax(90px,138px) 1fr; align-items:center; gap:12px; padding:6px 14px; border:1px solid #507f76; border-radius:8px; background:radial-gradient(ellipse at 18% 73%,#295f56,#142e3c 64%); }
+.shop-tree-scene canvas { display:block; width:100%; height:auto; image-rendering:pixelated; }
+.shop-tree-scene strong, .shop-tree-scene span { display:block; color:#fff0b4; }
+.shop-tree-scene p { margin:.35rem 0 0; color:#d1e7ee; word-break:keep-all; }
+#result-panel.capture-settlement .result-teams { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); gap:10px; }
+#result-panel.capture-settlement .result-card { width:min(1100px,100%); }
+#result-panel.capture-settlement .result-body { grid-template-columns:minmax(0,1fr); }
+@media(max-height:520px) {
+  #result-panel.capture-settlement { padding-top:56px; }
+  #result-panel.capture-settlement .result-card { gap:7px; padding-block:8px; }
+  #result-panel.capture-settlement .simple-score { margin-block:2px; font-size:1.1rem; }
+  #result-panel.capture-settlement #result-title { font-size:clamp(20px,3vw,26px); margin-block:1px 3px; }
+  #result-panel.capture-settlement .capture-result-tree { grid-template-columns:auto minmax(0,1fr); grid-template-rows:repeat(4,auto); column-gap:8px; padding:5px 7px; }
+  #result-panel.capture-settlement .capture-result-tree canvas { grid-column:1; grid-row:1 / 5; width:clamp(45px,10vw,86px); align-self:center; }
+  #result-panel.capture-settlement .capture-result-tree :is(.ct-name,.ct-progress,.ct-count,.ct-points) { grid-column:2; }
+}
+.capture-result-tree { min-width:0; display:grid; justify-items:center; gap:4px; padding:8px 10px 12px; border:1px solid #527c74; border-top:3px solid var(--tree-team); border-radius:8px; background:radial-gradient(ellipse at 50% 49%,#245b52,#162f3c 76%); }
+.capture-result-tree.mine { border-inline-color:#e7c677; }
+.ct-name { display:flex; gap:6px; align-items:center; justify-content:space-between; width:100%; min-width:0; color:#f3f8ff; }
+.ct-name strong { overflow-wrap:anywhere; }
+.ct-name i { flex:none; width:9px; height:9px; background:var(--tree-team); }
+.ct-name span { flex:none; color:#e9d594; }
+.capture-result-tree canvas { display:block; width:min(100%,152px); height:auto; image-rendering:pixelated; }
+.ct-progress,.ct-points { color:#d6e8eb; font-size:.82rem; margin:0; word-break:keep-all; text-align:center; }
+.ct-count { color:#fff5c7; font-variant-numeric:tabular-nums; text-align:center; }
+.ct-count b { font-size:1.35rem; }
+.ct-count span { display:inline-block; min-width:4ch; color:#a0edcc; font-size:.82rem; }
 .simple-score { display:flex; justify-content:center; flex-wrap:wrap; gap:8px; font-size:clamp(1rem,4vw,2rem); margin-block:10px; font-variant-numeric:tabular-nums; }
 .simple-score span { color:#eff7ff; }
 .simple-score small { color:#e0eafb; }

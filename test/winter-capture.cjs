@@ -29,7 +29,16 @@ test('exactly three smaller maps have a dry path from every base to every tree',
     assert.ok(w.w < original.w && w.h < original.h);
     assert.equal(w.piles.length, 0);
     assert.equal(w.trees.length, n+1);
+    assert.equal(w.bridge,undefined);
+    assert.ok(!/[ic]/.test(w.ground));
+    assert.equal(w.objects.filter(o=>o.t==='captureStall').length,n);
+    assert.ok(!w.objects.some(o=>/^(hq|counter|vault|snowman)/.test(o.t)));
     for (const b of w.bases) {
+      const center=w.trees[0], own=w.trees.find(t=>t.id===b.id);
+      const expected = Math.atan2((center.y-12)/16-b.y,(center.x-8)/16-b.x);
+      assert.ok(Math.abs(Math.atan2(b.shop.fy,b.shop.fx)-expected)<.001);
+      assert.ok((own.x-(b.x*16+8))*b.shop.fx+(own.y-(b.y*16+12))*b.shop.fy>0);
+      assert.ok(World.inHQ(b,b.x,b.y));
       const queue = [[b.x,b.y]], seen = new Set();
       for (let i = 0; i < queue.length; i++) {
         const [x,y] = queue[i], key = y*w.w+x;
@@ -46,7 +55,8 @@ test('capture starts with salary, upgrades capacity, enforces one winner per orn
   const r = room(), g = r.game, [a,b,c] = [1,2,3].map(id => g.pos.get(id));
   const stash = g.capture.center, loc = g.world.trees.find(t => t.id === 'center');
   assert.equal(Eco.invOf(r,1).gold, 7000);
-  assert.equal(g.capture.teams.a.items.length, 10);
+  assert.equal(g.capture.teams.a.items.length, 9);
+  assert.ok(Object.values(g.capture.teams).every(t=>t.items.every(o=>!o.star)));
   assert.equal(stash.items.length, 15);
   assert.equal(Game.action(r,1,'deposit',{amount:1000}).ok, false);
   assert.equal(Game.action(r,1,'upgrade',{stat:'bag'}).ok, false);
@@ -86,14 +96,46 @@ test('capture starts with salary, upgrades capacity, enforces one winner per orn
   assert.equal(stash.items.length,0);
   const round = Game.battleResult(r);
   assert.equal(round.winner,'b');
-  assert.equal(round.ranking[0].score,1300);
+  assert.equal(round.ranking[0].score,1000);
+  assert.equal(round.ranking[0].tree.items.reduce((v,o)=>v+o[4],0),round.ranking[0].score);
   const oldSeed = g.world.seed, oldGold = Eco.invOf(r,1).gold;
   g.round++; Game.prepareCaptureRound(r);
   assert.notEqual(g.world.seed,oldSeed);
   assert.equal(g.capture.center.items.length,15);
-  assert.equal(g.capture.teams.a.items.length,10);
-  assert.equal(g.capture.teams.b.items.length,11);
-  assert.equal(Eco.invOf(r,1).gold - oldGold,10000);
+  assert.equal(g.capture.teams.a.items.length,9);
+  assert.equal(g.capture.teams.b.items.length,10);
+  assert.equal(Eco.invOf(r,1).gold - oldGold,9000);
+});
+
+test('central star detaches last; wiring a full fir emits one completion and preserves the scored star', () => {
+  const r=room(),g=r.game;
+  assert.ok(Game.action(r,1,'upgrade',{stat:'treeValue'}).ok);
+  assert.deepEqual(Capture.view(r,2).trees.find(t=>t.id==='a').levels,[2,1]);
+  battle(r);
+  const player=g.pos.get(1), center=g.world.trees.find(t=>t.id==='center'), home=g.world.trees.find(t=>t.id==='a');
+  const team=g.capture.teams.a;
+  for (let i=0;i<=14;i++) {
+    Object.assign(player,{x:center.x,y:center.y+28});
+    assert.ok(Game.action(r,1,'ornamentDetach',{id:'center'}).ok);
+    Capture.tick(r,Date.now()+2000);
+    assert.equal(player.ornaments[0].star,i===14);
+    Object.assign(player,{x:home.x,y:home.y+28});
+    Capture.tick(r,Date.now()+2100);
+    assert.equal(team.items.some(o=>o.star),i===14);
+  }
+  assert.equal(new Set(team.items.filter(o=>!o.star).map(o=>o.slot)).size,23);
+  assert.equal(g.fx.filter(f=>f.k==='treeChange'&&f.op==='detach').length,15);
+  assert.equal(g.fx.filter(f=>f.k==='treeChange'&&f.op==='attach').length,15);
+  assert.equal(g.fx.filter(f=>f.k==='treeComplete').length,1);
+  Capture.tick(r,Date.now()+2200);
+  assert.equal(g.fx.filter(f=>f.k==='treeComplete').length,1);
+  const row=Capture.rows(r,true).find(t=>t.id==='a');
+  assert.equal(row.score,2730);
+  assert.equal(row.tree.items.reduce((v,o)=>v+o[4],0),2730);
+  assert.equal(row.tree.complete,true);
+  g.round++; Game.prepareCaptureRound(r);
+  assert.equal(g.capture.teams.a.items.filter(o=>o.star).length,1);
+  assert.equal(g.capture.teams.b.items.filter(o=>o.star).length,0);
 });
 
 test('survival ranks different melt times ahead of contribution', () => {
