@@ -304,7 +304,9 @@ button, input, select { font-family: inherit; font-size: inherit; color: inherit
 .modal-card.shop-card { width: min(640px, 94vw); max-width: 94vw; max-height: 88vh; display: flex; flex-direction: column; }
 .shop-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; padding-right: 30px; }
 .shop-head h3 { margin: 0; }
-.shop-gold { margin-left: auto; font-family: var(--font-bold); color: #ffe37a; font-size: 18px; display: flex; align-items: center; }
+.shop-funds { margin-inline-start:auto; display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; font-variant-numeric:tabular-nums; }
+.shop-gold { font-family:var(--font-bold); color:#ffe37a; font-size:16px; white-space:nowrap; }
+.shop-vault-gold { color:#deebfa; font-size:12px; white-space:nowrap; }
 .shop-tabs { overflow-x: auto; flex: none; }
 .shop-tabs .tab { white-space: nowrap; }
 .shop-body { overflow-y: auto; padding: 10px 2px 2px; display: flex; flex-direction: column; gap: 8px; min-height: 0; word-break: keep-all; }
@@ -442,6 +444,7 @@ body[data-screen="lobby"] #bg { filter: blur(6px) brightness(.55) saturate(.85);
 /* ---------- 큰 알림 (단판 승부전, 금고 털기 시간, 승리) ---------- */
 .banner-big { position: absolute; top: 52%; padding: 12px 26px 14px; border-radius: 16px; background: rgba(40, 24, 12, .62); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); left: 50%; transform: translate(-50%, -50%); z-index: 8; pointer-events: none; text-align: center; font-family: var(--font-bold); font-size: clamp(26px, 5vw, 48px); color: #fff; text-shadow: 0 3px 0 #1b1530, 0 0 18px rgba(255, 220, 120, .55); animation: bannerPop .5s cubic-bezier(.2, 1.6, .4, 1); word-break: keep-all; }
 .banner-big small { display: block; font-size: .42em; margin-top: 6px; font-family: var(--font); color: #ffe9a8; }
+.banner-big.boss-spawn { background:rgba(40,24,12,.32); backdrop-filter:none; -webkit-backdrop-filter:none; }
 @keyframes bannerPop { from { transform: translate(-50%, -50%) scale(.4); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
 .confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9; }
 
@@ -797,8 +800,9 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
 #game-chat-form button { padding:4px 6px; }
 #screen-game #panel-board { background:#102238f7; border-color:#7896b6; }
 #screen-game #panel-board .bd-side { background:#193047; border-color:#647e9b; }
-#tutorial-guide { position:absolute; z-index:8; top:calc(max(10px, env(safe-area-inset-top)) + 54px); left:50%; transform:translateX(-50%); width:min(52vw, 460px); padding:7px 12px; font-size:13px; background:#14253ef5; border-color:#f0c86c; word-break:keep-all; pointer-events:none; }
+#tutorial-guide { position:absolute; z-index:10; --guide-top:calc(max(10px, env(safe-area-inset-top)) + 54px); top:var(--guide-top); left:50%; transform:translateX(-50%); width:min(52vw, 460px); padding:7px 12px; font-size:13px; background:#14253ef5; border-color:#f0c86c; word-break:keep-all; pointer-events:none; }
 #tutorial-guide b { display:block; color:#ffda7c; }
+:is(#tutorial-guide, .shop-guide) kbd { font:inherit; font-weight:700; color:#ffe17b; background:#263653; border-radius:4px; padding-inline:3px; white-space:nowrap; }
 #screen-game[data-training]:not([data-training=""]):not([data-training="ultimate"]) #btn-ult,
 #screen-game[data-training]:not([data-training=""]) :is(#btn-trap,#game-emotes),
 #screen-game[data-training]:not([data-training=""]):not([data-training="tackle"]) #btn-tackle { display:none !important; }
@@ -924,7 +928,7 @@ body[data-phase="prepare"] #screen-game #game-center { z-index:9; }
   .vault-instruction { margin:0; }
   .vault-scene { padding:8px; }
 }
-#screen-game:has(#tutorial-guide:not(.hidden)) #hud-snow { top:calc(max(10px, env(safe-area-inset-top)) + 120px); }
+#screen-game:has(#tutorial-guide:not(.hidden)) #hud-snow { top:calc(max(10px, env(safe-area-inset-top)) + 62px + var(--guide-height, 66px)); }
 #screen-game:has(#tutorial-guide:not(.hidden)) .game-center { top:calc(max(10px, env(safe-area-inset-top)) + 125px); }
 body:is([data-phase=gather],[data-phase=battle]) #screen-game:has(#tutorial-guide:not(.hidden)) .game-center { display:none; }
 #screen-game [style*="--layout-scale"] { scale:var(--layout-scale); transform-origin:var(--layout-origin-x,50%) var(--layout-origin-y,50%); }
@@ -1261,8 +1265,9 @@ body[data-screen=game] :is(input,textarea,select) { font-size:max(16px,1em); }
 #screen-game.watching-out :is(#hud-toolbar,#hud-act,#me-hp,#me-sta,#joystick,#aimstick,#game-center),
 #screen-game.hud-touch:is(.is-spectator,.watching-out) :is(#joystick,#aimstick),
 #screen-game.is-spectator #game-center { display:none; }
-#screen-game.waiting-respawn #btn-battle-shop { top:calc(max(8px, env(safe-area-inset-top)) + 45px)!important; left:50%!important; right:auto!important; bottom:auto!important; translate:-50% 0!important; transform:none!important; z-index:7; }
-#screen-game.waiting-respawn #hud-snow, #screen-game.hud-touch.waiting-respawn #hud-snow { top:calc(max(8px, env(safe-area-inset-top)) + 94px); }
+#screen-game.waiting-respawn #btn-battle-shop { top:calc(50% + clamp(34px, 8vh, 83px))!important; left:50%!important; right:auto!important; bottom:auto!important; translate:-50% 0!important; transform:none!important; z-index:8; }
+#screen-game.waiting-respawn .respawn-count { font-size:clamp(54px, 15vh, 154px); }
+#screen-game.waiting-respawn :is(#battle-notices,#snow-damage) { visibility:hidden; }
 #screen-game.finisher-iris :is(.spectate-controls,#btn-battle-shop) { opacity:0; pointer-events:none; }
 #tutorial-guide { line-height:1.55; }
 #tutorial-guide #tutorial-next { pointer-events:auto; min-height:44px; margin-top:5px; }
@@ -1273,10 +1278,17 @@ body[data-screen=game] :is(input,textarea,select) { font-size:max(16px,1em); }
 .round-victory strong { font:700 1.5rem/1 var(--font-bold); color:#ffdd8d; }
 #result-panel.team-stage:has(.round-totals:not(.hidden)) #result-wait { display:inline; }
 .score-finale { position:absolute; z-index:15; inset:0; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; align-content:center; gap:clamp(5px,2vw,30px); padding:20px; background:radial-gradient(ellipse at 50% 50%, #30486b, #101a2b 72%); color:#f8ead0; pointer-events:none; }
-.score-finale > * { font:700 clamp(24px,10vw,126px)/1.1 var(--font-bold); font-variant-numeric:tabular-nums; font-style:normal; }
-.score-finale span { color:var(--side-color); text-shadow:0 3px #101a2b, 0 0 28px color-mix(in srgb, var(--side-color), transparent 46%); }
-@media(prefers-reduced-motion:no-preference) { .score-finale:not(.hidden) > * { animation:score-finale-in .36s cubic-bezier(.2,.72,.26,1) both; } }
-@keyframes score-finale-in { from { opacity:.15; transform:scale(.82); } to { opacity:1; transform:scale(1); } }
+.score-finale > * { font:700 clamp(22px,8vw,108px)/1.1 var(--font-bold); font-variant-numeric:tabular-nums; font-style:normal; }
+.score-finale-team { position:relative; display:grid; gap:8px; justify-items:center; min-width:1.25em; }
+.score-finale-team small { font-size:clamp(12px,2vw,22px); max-width:10ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.score-finale-team strong { color:var(--side-color); text-shadow:0 3px #101a2b, 0 0 28px color-mix(in srgb, var(--side-color), transparent 46%); }
+.score-finale-team b { position:absolute; top:100%; font-size:clamp(15px,3vw,35px); color:#ffdf8b; animation:score-gain 1.3s ease-in-out both; }
+.score-finale.score-landed .score-finale-team strong { animation:score-land .24s ease-out; }
+@keyframes score-gain { 0% { opacity:0; translate:0 10px; } 24%,41% { opacity:1; translate:0 0; } 64% { opacity:1; translate:0 -9px; } 100% { opacity:0; translate:0 -1.5em; } }
+@keyframes score-land { 50% { scale:1.14; } }
+.result-team-members { display:block; margin-top:3px; font-size:12px; color:#d0e2f3; font-weight:400; overflow-wrap:anywhere; word-break:keep-all; line-height:1.35; }
+body.ipad[data-screen=game] .toast { left:50%; top:50%; bottom:auto; max-width:min(72vw, 420px); transform:translate(-50%, -38%); }
+body.ipad[data-screen=game] .toast.show { transform:translate(-50%, -50%); }
 @media(max-width:640px) {
   #screen-game #hud-snow, #screen-game.hud-touch #hud-snow { max-width:76vw; gap:4px; }
   #screen-game #hud-snow.team-wrap { width:76vw; }

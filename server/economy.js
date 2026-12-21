@@ -44,7 +44,8 @@ function rollDrop(cfg, luck = 0) {
 
 // ---------------------------------------------------------- 플레이어 지갑/가방
 const MAX_LV = 10;
-const GROWTH = { move: '이동 속도', hp: '최대 체력', carry: '운반 힘', throw: '투척 힘', bag: '가방 용량', luck: '행운', speed: '파는 속도', drop: '추가 드롭', interest: '이자', security: '보안' };
+const CHAR_GROWTH = ['move', 'hp', 'stamina', 'carry', 'throw', 'bag'];
+const GROWTH = { move: '이동 속도', hp: '최대 체력', stamina: '최대 기력', carry: '운반 힘', throw: '투척 힘', bag: '가방 용량', luck: '행운', speed: '파는 속도', drop: '추가 드롭', interest: '이자', security: '보안' };
 const level = (inv, id) => inv?.growth?.[id] || 1;
 const bonus = (cfg, inv, id) => (level(inv, id) - 1) * (Number(cfg.growth?.[id]) || 0);
 const peak = inv => Math.max(1, ...Object.values(inv?.growth || {}));
@@ -145,7 +146,7 @@ function buyUpgrade(room, uid, p) {
   const target = ['interest', 'security'].includes(id) ? vaultOf(room, vaultIdOf(room, uid)) : inv;
   const lv = level(target, id);
   if (p.all === true) {
-    if (room.tutorial || !['move', 'hp', 'carry', 'throw', 'bag'].includes(id)) return no('캐릭터 강화에서만 최대로 올릴 수 있어요');
+    if (room.tutorial || !CHAR_GROWTH.includes(id)) return no('캐릭터 강화에서만 최대로 올릴 수 있어요');
     let to = lv, cost = 0;
     while (to < MAX_LV) {
       const row = lvRow(cfg.tables.upgrades, to + 1);
@@ -339,7 +340,7 @@ function carryOver(room) {
   for (const [uid, inv] of g.inv) {
     const fresh = newInv(cfg);
     if (!Number(c.gold)) { inv.gold = fresh.gold; }
-    if (!Number(c.upgrade)) for (const id of ['move', 'hp', 'carry', 'throw', 'bag']) delete inv.growth[id];
+    if (!Number(c.upgrade)) for (const id of CHAR_GROWTH) delete inv.growth[id];
     if (!Number(c.shovel)) for (const id of ['luck', 'speed', 'drop']) delete inv.growth[id];
     if (!Number(c.bag)) inv.bag = [];
     if (!Number(c.ammo)) { inv.ammo = { basic: inv.ammo.basic || 0 }; inv.traps = {}; }
@@ -417,7 +418,7 @@ function meView(room, uid) {
   };
 }
 
-module.exports = {
+module.exports = { CHAR_GROWTH,
   rollDrop, newInv, bagCount, bagCap, invOf, digSecOf, luckOf, addToBag, gradeOf, powerOf, unitPrice, bagWeight, weightTier, speedOfBag, bagValue, trapRows, vaultIdOf,
   credit, sell, buyUpgrade, buyAmmo, buyTrap, buyFromVault, loseUnsold, autoDeposit, applyInterest, flipStart, flipGuess, flipCash, settleFlips, deposit, withdraw, meView, GROWTH, level, bonus, peak, vaultView, interestPct, vaultOpenSeconds,
   addStat, statOf, payShare, carryOver, vaultOf, vaultLog, blankStat

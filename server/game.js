@@ -38,7 +38,8 @@ function create(room, io, TEAMS, SOLO_HATS, previewSeed) {
   const seed = previewSeed ?? (Math.random() * 2 ** 31) | 0;
   if (room.tutorial) bases.push({ id: 'practice', color: '#9b6be0', name: '연습 본부' });
   const scene = WorldGen.scenes[seed % WorldGen.scenes.length];
-  const world = WorldGen.generate(seed, bases, { ...WorldGen.winterSize(bases.length), scene, piles: room.cfg.gather.snowpileCount });
+  const piles = room.cfg.gather.snowpileCount + (room.tutorial ? 0 : players.length * 3);
+  const world = WorldGen.generate(seed, bases, { ...WorldGen.winterSize(bases.length), scene, piles });
   bases.forEach((b, i) => { world.bases[i].name = b.name; });
   const g = room.game;
   g.world = world;
@@ -86,7 +87,7 @@ function worldPayload(room) {
 }
 
 function ballSpeedPct(room) { return Math.max(0.2, (Number(room.cfg.combat.ballSpeedPct) || 100) / 100); }
-function staMax(room) { return Math.max(1, Number(room.cfg.stamina && room.cfg.stamina.max) || 100); }
+function staMax(room, inv) { return Math.max(1, Number(room.cfg.stamina?.max) || 100) + Eco.bonus(room.cfg, inv, 'stamina'); }
 const isSolidPx = WorldGen.solidAt, blocked = WorldGen.feetBlocked;
 /** 발 위치(px)가 이 본부 안쪽 칸인지 (준비 단계에 밖으로 못 나가게) */
 function feetInHQ(base, x, y) {
@@ -116,7 +117,8 @@ function spawnAll(room, inside) {
     const bid = baseIdOf(room, p); counts[bid] = (counts[bid] || 0) + 1;
     const s = spawnPoint(room, p, counts[bid] - 1, inside);
     const old = g.pos.get(p.userId) || {};
-    g.pos.set(p.userId, { x: s.x, y: s.y, dir: 0, moving: false, ix: 0, iy: 0, dig: null, st: old.st != null ? old.st : staMax(room), stAt: 0, run: false, running: false, slide: null, tackleCd: 0, downUntil: 0, stuckUntil: 0 });
+    const max = staMax(room, g.inv.get(p.userId));
+    g.pos.set(p.userId, { x: s.x, y: s.y, dir: 0, moving: false, ix: 0, iy: 0, dig: null, st: Math.min(old.st ?? max, max), stAt: 0, run: false, running: false, slide: null, tackleCd: 0, downUntil: 0, stuckUntil: 0 });
   }
 }
 
@@ -136,7 +138,7 @@ function combatHelpers(room) {
 function onPhase(room, phase) {
   const g = room.game; if (!g || !g.world) return;
   if (phase !== 'battle' && g.balls) Combat.stop(room);
-  for (const s of g.pos.values()) { s.ix = 0; s.iy = 0; s.moving = false; s.dig = null; s.slide = null; s.downUntil = 0; s.stuckUntil = 0; s.waterFreezeUntil = 0; s.st = staMax(room); s.run = s.running = s.runSpent = false; }
+  for (const [uid, s] of g.pos) { s.ix = 0; s.iy = 0; s.moving = false; s.dig = null; s.slide = null; s.downUntil = 0; s.stuckUntil = 0; s.waterFreezeUntil = 0; s.st = staMax(room, g.inv.get(uid)); s.run = s.running = s.runSpent = false; }
   g.traps = [];   // 단계가 바뀌면 깔린 덫은 모두 사라짐 (채집 덫 → 준비, 전투 덫 → 결과)
   g.drops = [];
   if (phase === 'gather') {
@@ -501,10 +503,14 @@ function action(room, uid, name, payload) {
   if (fromVault && payload?.all === true) return { ok: false, error: '최대 구매에는 내 지갑의 골드만 써요' };
   if (fromVault && !insideHQ(room, uid)) return { ok: false, error: '본부 안에서 금고 골드를 쓸 수 있어요' };
   const inv = Eco.invOf(room, uid), free = !fromVault && payload?.all !== true && g.unlimited?.has(uid) && ['upgrade', 'ammo', 'buyTrap'].includes(name), gold = inv.gold;
+  const boostingStamina = name === 'upgrade' && payload?.stat === 'stamina';
+  const formerMax = boostingStamina ? staMax(room, inv) : 0;
   if (free) inv.gold = Math.max(1e9, gold);
   let r;
   try { r = fromVault ? Eco.buyFromVault(room, uid, payload, fn) : fn(room, uid, payload || {}); } finally { if (free) inv.gold = gold; }
   if (r && r.ok && (!NO_ME.has(name) || r.picked)) {
+    const s = boostingStamina && g.pos.get(uid);
+    if (s) s.st += staMax(room, inv) - formerMax;
     if (fromVault || ['deposit', 'withdraw', 'hireKeeper'].includes(name) || (name === 'upgrade' && ['interest', 'security'].includes(payload.stat))) sendMeTeam(room, uid); else sendMe(room, uid);
   }
   return r;
@@ -534,7 +540,7 @@ function tick(room) {
   if (!g || !g.world) { clearInterval(room.timers.tick); return; }
   const w = g.world, dt = TICK_MS / 1000, now = Date.now();
   const speed = (room.cfg.player && room.cfg.player.moveSpeed) || 80;
-  const move = canMove(room), sc = room.cfg.stamina, SMAX = staMax(room);
+  const move = canMove(room), sc = room.cfg.stamina;
   for (const [uid, s] of g.pos) {
     const p = room.players.get(uid);
     if (!p) { if (s.cargo) Combat.returnCargo(room, s); if (s.loot) Combat.lootCancel(room, uid, ''); g.pos.delete(uid); continue; }
@@ -547,6 +553,7 @@ function tick(room) {
     }
     const stopped = Combat.frozen(s, now) || now < (s.downUntil || 0) || now < (s.stuckUntil || 0) || now < (s.waterFreezeUntil || 0);
     const inv = g.inv.get(uid);
+    const SMAX = staMax(room, inv);
     const bagMul = inv ? Eco.speedOfBag(room.cfg, inv) : 1;
     if (g.tickN % 6 === 0 || s.bagValue == null) s.bagValue = inv ? Eco.bagValue(room.cfg, inv) : 0;
     const wet = move && WorldGen.inWater(w, s.x, s.y);
@@ -601,7 +608,7 @@ function tick(room) {
           if (!mutual && g.phase === 'battle' && room.cfg.gather.tackleBattleDamage) Combat.damage(room, vid, tackleHurt, uid, 'tackle');
           if (!mutual && g.phase === 'gather' && room.cfg.gather.tackleGatherDamage && tackleHurt > 0) {
             v.hp = Math.max(0, (v.hp ?? Combat.maxHp(room, vid)) - tackleHurt);
-            if (!v.hp) Object.assign(v, spawnPoint(room, vp, 0, false), { hp: Combat.maxHp(room, vid), st: SMAX });
+            if (!v.hp) Object.assign(v, spawnPoint(room, vp, 0, false), { hp: Combat.maxHp(room, vid), st: staMax(room, g.inv.get(vid)) });
           }
           Eco.addStat(room, uid, 'tackles');
           g.fx = g.fx || []; g.fx.push({ k: 'tackle', v: vid, by: uid, x: Math.round(v.x), y: Math.round(v.y) });
@@ -715,7 +722,7 @@ function snapshotFor(room, viewerId, spectator) {
   snap.keepers = (g.keepers || []).map(({ x, y, dir, side, tier, hp, throwUntil }) => ({ x, y, dir, side, tier, hp, throwing: t < throwUntil, max: 45 + 30 * tier }));
   const ownVault = g.vaults[mySide];
   snap.vaultLooks = ownVault ? { [mySide]: [Eco.level(ownVault, 'interest'), Eco.level(ownVault, 'security')] } : {};
-  if (me) { const max = Combat.maxHp(room, viewerId); snap.my = { st: Math.round(me.st), hp: Math.round(me.hp ?? max), max, mul: +(me.mul || 1).toFixed(3), cd: Math.max(0, (me.tackleCd || 0) - t), run: !!me.running, wet: WorldGen.inWater(w, me.x, me.y), waterIceMs: Math.max(0, (me.waterFreezeUntil || 0) - t) }; }
+  if (me) { const max = Combat.maxHp(room, viewerId); snap.my = { st: Math.round(me.st), stMax: staMax(room, g.inv.get(viewerId)), hp: Math.round(me.hp ?? max), max, mul: +(me.mul || 1).toFixed(3), cd: Math.max(0, (me.tackleCd || 0) - t), run: !!me.running, wet: WorldGen.inWater(w, me.x, me.y), waterIceMs: Math.max(0, (me.waterFreezeUntil || 0) - t) }; }
   // 덫: 우리 팀 것은 또렷하게, 상대 팀 것은 아주 희미하게 보이도록 표시만 다르게 보냄
   if ((g.phase === 'gather' || g.phase === 'battle') && g.traps.length && (mySide != null || spectator)) snap.tr = g.traps.map(x => [x.id, x.x, x.y, x.type, (x.side === mySide || spectator) ? 1 : 0]);
   if (g.phase === 'battle' && g.balls) Object.assign(snap, Combat.snapExtra(room, viewerId));

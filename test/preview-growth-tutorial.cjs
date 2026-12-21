@@ -56,6 +56,10 @@ async function walk(page, player, points, stop = () => false) {
   const errors = [];
   try {
     const p = await browser.newPage({ viewport: { width: 1280, height: 800 } }); p.setDefaultTimeout(11000);
+    await p.addInitScript(() => {
+      Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });
+    });
     p.on('pageerror', e => errors.push(e.message));
     await p.addInitScript(t => localStorage.setItem('waristmas_token', t), account.token);
     await p.goto(base); await p.locator('#main-xp').getByText('Lv. 15').waitFor();
@@ -134,6 +138,7 @@ async function walk(page, player, points, stop = () => false) {
     await p.locator('#btn-tutorial').click();
     const step = name => p.waitForFunction(name => document.querySelector('#screen-game').dataset.training === name, name);
     await step('move'); assert.equal(Rooms.listRooms().length, 0);
+    assert.deepEqual(await p.locator('#tutorial-guide kbd').allTextContents(), ['WASD', '방향키']);
     assert.deepEqual(await p.evaluate(uid => {
       const {style,hat,scarf,coat,accessory} = WGame.G.getState().room.players.find(p => p.userId === uid).outfit;
       return [style,hat,scarf,coat,accessory];
@@ -146,6 +151,7 @@ async function walk(page, player, points, stop = () => false) {
     const start = g.pos.get(uid);
     assert.ok(World.inHQ(own, Math.floor(start.x / 16), Math.floor(start.y / 16)));
     await p.keyboard.down('ArrowDown'); await step('sprint');
+    assert.equal(await p.locator('#tutorial-guide kbd').textContent(), 'Shift');
     await p.keyboard.down('Shift'); await step('dig');
     await p.keyboard.up('Shift'); await p.keyboard.up('ArrowDown');
     const pile = [...g.piles].sort((a, b) => Math.hypot(a.x * 16 + 8 - start.x, a.y * 16 + 10 - start.y) - Math.hypot(b.x * 16 + 8 - start.x, b.y * 16 + 10 - start.y))[0];
@@ -155,6 +161,10 @@ async function walk(page, player, points, stop = () => false) {
     const price = p.locator('#toast.show .toast-price');
     assert.equal(await price.textContent(), `판매가 ${(Eco.unitPrice(room.cfg, collected) * collected.n).toLocaleString('ko-KR')}G`);
     assert.ok(await price.evaluate(el => el.offsetTop > 12 && parseFloat(getComputedStyle(el).fontSize) < parseFloat(getComputedStyle(el.parentNode).fontSize)));
+    await p.waitForFunction(() => {
+      const r = document.querySelector('#toast.show')?.getBoundingClientRect();
+      return r && Math.abs(r.x + r.width / 2 - innerWidth / 2) < 2 && Math.abs(r.y + r.height / 2 - innerHeight / 2) < 2;
+    });
     await p.screenshot({ path: '/tmp/opencode/waristmas-gather-price.png' });
     const itemName = room.cfg.tables.items[0].name;
     await p.getByText(`${room.cfg.tables.grades[0].name} ${itemName} ×3`, { exact: true }).waitFor();
@@ -183,6 +193,13 @@ async function walk(page, player, points, stop = () => false) {
     assert.equal(Eco.vaultOf(room, 'p' + uid).gold, 30);
     assert.equal((await emit(p, 'game:act', { name: 'withdraw', all: true })).ok, false);
     await p.keyboard.press('e'); await p.locator('#btn-prepare-ready').click(); await step('snowman');
+    await p.setViewportSize({ width: 844, height: 390 });
+    await p.waitForFunction(() => {
+      const guide = document.querySelector('#tutorial-guide').getBoundingClientRect();
+      const teams = document.querySelector('#hud-snow').getBoundingClientRect();
+      return teams.width > 0 && guide.bottom < teams.top;
+    });
+    await p.setViewportSize({ width: 1280, height: 800 });
     await p.locator('#tutorial-next').click(); await step('attack');
     const s = g.pos.get(uid), bot = [...g.dummies.values()].find(d => d.tutorial);
     assert.ok(bot && g.combatH.insideHQ(uid, own));

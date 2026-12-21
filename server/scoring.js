@@ -17,9 +17,12 @@ const totalOf = parts => Math.round(Object.values(parts).reduce((sum, n) => sum 
 function sides(room) {
   const g = room.game, w = room.cfg.score || {}, parts = Object.fromEntries(g.world.bases.map(b => [b.id, Object.fromEntries(fields.map(k => [k, 0]))]));
   const earned = {};
+  const playerSides = new Map(Object.entries(g.sideOfLeft || {}));
+  for (const [uid, p] of room.players) playerSides.set(String(uid), room.settings.mode === 'team' ? p.team : 'p' + uid);
+  const teamSize = {};
+  for (const id of playerSides.values()) teamSize[id] = (teamSize[id] || 0) + 1;
   for (const [uid, stats] of g.rstats || []) {
-    const player = room.players.get(uid);
-    const side = player ? (room.settings.mode === 'team' ? player.team : 'p' + uid) : g.sideOfLeft?.[uid];
+    const side = playerSides.get(String(uid));
     if (parts[side]) {
       earned[side] = (earned[side] || 0) + income(stats, true);
       for (const [k, v] of Object.entries(contribution(stats, w))) parts[side][k] += v;
@@ -28,6 +31,7 @@ function sides(room) {
   return g.world.bases.map(b => {
     const v = g.vaults?.[b.id], balance = Math.max(0, (v?.gold || 0) - (v?.pending || 0));
     const all = parts[b.id]; all.vault = balance * weight(w, 'vaultGold');
+    all.earned /= teamSize[b.id] || 1;
     all.melt = g.snowmen?.[b.id] === 0 ? -weight(w, 'meltPenalty') : 0;
     const breakdown = Object.fromEntries(Object.entries(all).map(([k, n]) => [k, Math.round(n)]));
     return { id: b.id, score: totalOf(breakdown), breakdown, balance, earned: earned[b.id] || 0,

@@ -25,6 +25,37 @@ function floor(room, predicate = () => true) {
   throw new Error('no test position');
 }
 
+test('formal matches add three reachable snow piles per starting player', () => {
+  for (const ids of [[1, 2], [1, 2, 3, 4, 5, 6]]) {
+    const r = setup('gather', ids);
+    assert.equal(r.game.piles.length, r.cfg.gather.snowpileCount + ids.length * 3);
+  }
+});
+
+test('stamina purchase raises the player cap and phase refill, but not teammates’ caps', () => {
+  const r = setup(), g = r.game, inv = Eco.invOf(r, 1), s = g.pos.get(1), base = g.world.bases[0];
+  const max = r.cfg.stamina.max, bonus = r.cfg.growth.stamina;
+  r.cfg.shop.openInGather = 1;
+  Object.assign(s, { x: base.x * 16 + 8, y: base.y * 16 + 12, st: max - 20 });
+  inv.gold = 9999;
+  assert.ok(Game.action(r, 1, 'upgrade', { stat: 'stamina' }).ok);
+  assert.equal(s.st, max + bonus - 20);
+  assert.equal(Game.snapshotFor(r, 1, false).my.stMax, max + bonus);
+  assert.equal(Game.snapshotFor(r, 2, false).my.stMax, max);
+  g.phase = 'prepare'; Game.onPhase(r, 'prepare');
+  assert.equal(g.pos.get(1).st, max + bonus);
+  assert.equal(g.pos.get(2).st, max);
+});
+
+test('team gold score divides by all team members, including zero earners and leavers', () => {
+  const r = setup('gather', [1, 2, 3]);
+  r.settings.mode = 'team'; r.cfg.score.gold = 2;
+  r.players.get(1).team = r.players.get(2).team = 'p1';
+  r.players.delete(3); r.game.sideOfLeft[3] = 'p1';
+  Eco.addStat(r, 1, 'sold', 300); Eco.addStat(r, 3, 'sold', 150);
+  assert.equal(Scoring.sides(r).find(x => x.id === 'p1').breakdown.earned, 300);
+});
+
 test('projectile knockback moves away, stops at a wall and reports applied damage only', () => {
   const r = setup('battle'), g = r.game, s = g.pos.get(2), dx = 1;
   r.cfg.combat.hitPushPx = 12; r.cfg.combat.hitPushMs = 130;
@@ -610,7 +641,7 @@ test('settlement counts team earnings, not support or duplicate loot conversion'
   r.players.get(3).team = 'p3';
   for (const [id, k, n] of [[1, 'sold', 300], [2, 'killGold', 50], [2, 'loot', 200], [2, 'lootN', 1], [1, 'support', 900]]) Eco.addStat(r, id, k, n);
   const team = Scoring.sides(r).find(t => t.id === 'p1');
-  assert.equal(team.earned, 550); assert.equal(team.breakdown.earned, 35);
+  assert.equal(team.earned, 550); assert.equal(team.breakdown.earned, 18);
   assert.equal(Game.snapshotFor(r, 1, false).scores.find(([id]) => id === 'p1')[2], 420);
   assert.equal(Game.snapshotFor(r, 2, false).scores.find(([id]) => id === 'p1')[2], 420);
   assert.equal(Game.snapshotFor(r, 3, false).scores.find(([id]) => id === 'p1')[2], null);
