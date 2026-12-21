@@ -1,0 +1,149 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const World = require('../public/js/worldgen');
+const Game = require('../server/game');
+const Combat = require('../server/combat');
+const Capture = require('../server/capture');
+const defs = require('../server/defaultConfig');
+const Eco = require('../server/economy');
+
+function room(variant = 'capture', survival = false) {
+  const cfg = Object.fromEntries(Object.entries(defs.settings).map(([k,s]) => [k, Object.fromEntries(Object.entries(s.items).map(([id,r]) => [id,r.value]))]));
+  cfg.tables = structuredClone(Object.fromEntries(Object.entries(defs.tables).map(([k,s]) => [k,s.rows])));
+  const teams = ['a','b'].map(id => ({ id, color:'#a4ffcb', name:id }));
+  const players = new Map([1,2,3].map((userId,i) => [userId,{ userId, username:`테스트${i}`, team:i < 2 ? 'a' : 'b', connected:true }]));
+  const r = { cfg, id:'fixture', timers:{}, players, settings:{ variant, survival, mode:'team', battleSec:150, rounds:3 }, game:{round:1, phase:'prepare', phaseEndsAt:Date.now()+150000} };
+  Game.create(r,null,teams,[],51);
+  if (variant === 'capture') Game.prepareCaptureRound(r);
+  Game.onPhase(r,'prepare');
+  return r;
+}
+function battle(r) { r.game.phase = 'battle'; Game.onPhase(r,'battle'); }
+function awayFromWalls(w, x, y) { return !World.feetBlocked(w,x,y) && !World.inWater(w,x,y); }
+
+test('exactly three smaller maps have a dry path from every base to every tree', () => {
+  assert.equal(World.captureMaps.length, 3);
+  for (let n = 2; n <= defs.settings.room.items.teamMaxCount.max; n++) for (let k = 0; k < 3; k++) {
+    const w = World.generateCapture(k, Array.from({length:n}, (_,i) => ({id:`t${i}`})));
+    const original = World.winterSize(n);
+    assert.ok(w.w < original.w && w.h < original.h);
+    assert.equal(w.piles.length, 0);
+    assert.equal(w.trees.length, n+1);
+    for (const b of w.bases) {
+      const queue = [[b.x,b.y]], seen = new Set();
+      for (let i = 0; i < queue.length; i++) {
+        const [x,y] = queue[i], key = y*w.w+x;
+        if (x < 0 || y < 0 || x >= w.w || y >= w.h || seen.has(key) || !awayFromWalls(w,x*16+8,y*16+10)) continue;
+        seen.add(key);
+        queue.push([x+1,y],[x-1,y],[x,y+1],[x,y-1]);
+      }
+      for (const t of w.trees) assert.ok([...seen].some(i => Math.hypot(i%w.w*16+8-t.x, Math.floor(i/w.w)*16+10-t.y) <= Capture.RANGE), `${k} / ${n} / ${b.id} cannot reach ${t.id}`);
+    }
+  }
+});
+
+test('capture starts with salary, upgrades capacity, enforces one winner per ornament, and preserves only mounted ornaments', () => {
+  const r = room(), g = r.game, [a,b,c] = [1,2,3].map(id => g.pos.get(id));
+  const stash = g.capture.center, loc = g.world.trees.find(t => t.id === 'center');
+  assert.equal(Eco.invOf(r,1).gold, 7000);
+  assert.equal(g.capture.teams.a.items.length, 10);
+  assert.equal(stash.items.length, 15);
+  assert.equal(Game.action(r,1,'deposit',{amount:1000}).ok, false);
+  assert.equal(Game.action(r,1,'upgrade',{stat:'bag'}).ok, false);
+  assert.ok(Game.action(r,1,'upgrade',{stat:'ornamentCarry'}).ok);
+  assert.ok(Game.action(r,1,'upgrade',{stat:'treeValue'}).ok);
+  assert.equal(Eco.meView(r,2).growth.treeValue, 2);
+  battle(r);
+  const take = uid => Game.action(r,uid,'ornamentDetach',{id:'center'});
+  for (const s of [a,b]) Object.assign(s,{x:loc.x,y:loc.y+28});
+  assert.ok(take(1).ok && take(2).ok);
+  Capture.tick(r,Date.now()+2000);
+  assert.equal(stash.items.length,14);
+  assert.equal(a.ornaments.length,1); assert.equal(b.ornaments?.length || 0,0);
+  assert.equal(Game.action(r,1,'throw',{dx:1,dy:0}).ok,false);
+  assert.equal(Capture.speed(a),.98);
+  assert.ok(take(1).ok); Capture.tick(r,Date.now()+2000);
+  assert.equal(a.ornaments.length,2); assert.equal(Capture.speed(a),.94);
+  assert.equal(take(1).ok,false);
+  Capture.spill(r,1,a,() => false);
+  const [first,second] = g.capture.drops;
+  assert.notEqual(first.id,second.id);
+  for (const [uid, p, d, speed] of [[2,b,first,.98],[3,c,second,1]]) {
+    Object.assign(p,d);
+    assert.ok(Game.action(r,uid,'ornamentPickup',{id:d.id}).ok);
+    assert.equal(Capture.speed(p),speed);
+  }
+  const own = id => g.world.trees.find(t => t.id === id);
+  Object.assign(c,{x:own('b').x,y:own('b').y+24});
+  Capture.tick(r,Date.now());
+  assert.equal(c.ornaments.length,0);
+  // After the 12 remaining normal ornaments are gone, the star is the only available target.
+  for (let i=0;i<13;i++) {
+    assert.ok(take(1).ok); Capture.tick(r,Date.now()+2000);
+    assert.equal(a.ornaments[0].star,i===12);
+    a.ornaments = [];
+  }
+  assert.equal(stash.items.length,0);
+  const round = Game.battleResult(r);
+  assert.equal(round.winner,'b');
+  assert.equal(round.ranking[0].score,1300);
+  const oldSeed = g.world.seed, oldGold = Eco.invOf(r,1).gold;
+  g.round++; Game.prepareCaptureRound(r);
+  assert.notEqual(g.world.seed,oldSeed);
+  assert.equal(g.capture.center.items.length,15);
+  assert.equal(g.capture.teams.a.items.length,10);
+  assert.equal(g.capture.teams.b.items.length,11);
+  assert.equal(Eco.invOf(r,1).gold - oldGold,10000);
+});
+
+test('survival ranks different melt times ahead of contribution', () => {
+  const r = room('original',true), g = r.game;
+  battle(r);
+  Eco.addStat(r,1,'dmg',10000);
+  g.snowmen.a = 0; Game.tick(r);
+  assert.equal(Game.survivalComplete(r),false);
+  g.snowmen.b = 0; Game.tick(r);
+  assert.equal(Game.survivalComplete(r),true);
+  assert.equal(g.tiebreak,null);
+  const res = Combat.result(r);
+  assert.deepEqual(res.winners,['b']);
+  assert.equal(res.ranking.reduce((sum,x) => sum+x.pts,0),1);
+});
+
+for (const survival of [false,true]) test(`simultaneous natural melt starts a full-health team wipe duel (survival points ${survival})`, async () => {
+  const r = room('original',survival), g = r.game;
+  battle(r);
+  r.cfg.snowman.meltTotalPct = 100;
+  r.cfg.phase.tiebreakSec = 0;
+  let starts = 0, ends = 0, loots = 0;
+  r.onMeltDuel = () => starts++;
+  r.endBattle = () => ends++;
+  r.shortenBattle = () => loots++;
+  Eco.vaultOf(r,'a').gold = 10000;
+  g.snowmen.a = g.snowmen.b = .001;
+  Object.assign(g.pos.get(1),{hp:1,freezeUntil:Date.now()+10000});
+  Object.assign(g.pos.get(2),{hp:0,dead:true,respawnAt:Infinity});
+  Game.tick(r);
+  assert.equal(starts,1);
+  assert.equal(g.phaseEndsAt,null);
+  assert.deepEqual(g.tiebreak.sides,['a','b']);
+  for (const [uid,s] of g.pos) {
+    assert.equal(s.hp,Combat.maxHp(r,uid));
+    assert.equal(s.dead,false);
+    assert.equal(s.freezeUntil,0);
+  }
+  Combat.kill(r,1,3,'basic'); Game.tick(r);
+  assert.equal(g.pos.get(1).respawnAt,Infinity);
+  assert.equal(g.pos.get(1).dead,true);
+  assert.equal(Combat.elimOf(r,2),false);
+  assert.equal(g.ending,false);
+  Combat.kill(r,2,3,'basic');
+  await new Promise(setImmediate);
+  assert.equal(ends,1);
+  assert.equal(loots,0);
+  const result = Combat.result(r);
+  assert.equal(result.winner,'b');
+  assert.equal(result.tiebreak,true);
+  assert.equal(result.ranking[0].place,1);
+  if (survival) assert.deepEqual(result.ranking.map(t=>t.pts),[1,0]);
+});

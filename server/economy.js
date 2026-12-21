@@ -401,7 +401,8 @@ function applyInterest(room) {
 // ---------------------------------------------------------- 화면에 보낼 내 정보
 function meView(room, uid) {
   const cfg = room.cfg, inv = invOf(room, uid);
-  const vid = vaultIdOf(room, uid), v = vaultOf(room, vid);
+  const capture = room.settings.variant === 'capture';
+  const vid = vaultIdOf(room, uid), v = capture ? null : vaultOf(room, vid);
   const mates = room.settings.mode === 'team'
     ? [...room.players.values()].filter(p => p.team === vid).map(p => ({ name: p.username, gold: invOf(room, p.userId).gold, me: p.userId === uid }))
     : [];
@@ -409,11 +410,11 @@ function meView(room, uid) {
     gold: inv.gold, earned: inv.earned, gainSeq: inv.gainSeq || 0, bagCap: bagCap(cfg, inv), unlimited: !!room.game.unlimited?.has(uid),
     bag: inv.bag.map(b => ({ ...b, price: unitPrice(cfg, b, false), w: itemWeight(cfg, b), coupon: junkEffect(cfg, b.id) === 'coupon' })),
     weight: +bagWeight(cfg, inv).toFixed(1), tier: weightTier(cfg, weightForTier(cfg, inv)), bagValue: bagValue(cfg, inv),
-    growth: { ...inv.growth, ...v.growth }, luckPct: luckOf(cfg, inv), speedPct: speedPctOf(cfg, inv), digSec: digSecOf(cfg, inv),
+    growth: { ...inv.growth, ...(capture ? room.game.capture?.teams[vid]?.growth : v.growth) }, luckPct: luckOf(cfg, inv), speedPct: speedPctOf(cfg, inv), digSec: digSecOf(cfg, inv),
     traps: inv.traps, trapsPlaced: (room.game.traps || []).filter(t => t.owner === uid).length,
     level: Math.max(peak(inv), peak(v)), power: +powerOf(cfg, inv).toFixed(3),
     flip: inv.flip, ammo: inv.ammo,
-    vault: { ...vaultView(cfg, v), log: v.log, team: room.settings.mode === 'team' },
+    vault: capture ? null : { ...vaultView(cfg, v), log: v.log, team: room.settings.mode === 'team' },
     mates
   };
 }

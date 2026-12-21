@@ -12,6 +12,7 @@
 const WorldGen = require('../public/js/worldgen');
 const Eco = require('./economy');
 const Combat = require('./combat');
+const Capture = require('./capture');
 const Scoring = require('./scoring');
 const Motion = require('../public/js/motion');
 
@@ -39,10 +40,11 @@ function create(room, io, TEAMS, SOLO_HATS, previewSeed) {
   if (room.tutorial) bases.push({ id: 'practice', color: '#9b6be0', name: '연습 본부' });
   const scene = WorldGen.scenes[seed % WorldGen.scenes.length];
   const piles = room.cfg.gather.snowpileCount + (room.tutorial ? 0 : players.length * 3);
-  const world = WorldGen.generate(seed, bases, { ...WorldGen.winterSize(bases.length), scene, piles });
+  const world = Capture.enabled(room) ? WorldGen.generateCapture(0, bases) : WorldGen.generate(seed, bases, { ...WorldGen.winterSize(bases.length), scene, piles });
   bases.forEach((b, i) => { world.bases[i].name = b.name; });
   const g = room.game;
   g.world = world;
+  if (Combat.survivalOn(room)) g.survivalSides = new Set(players.map(p => p.team));
   g.pos = new Map();
   g.snowmen = {};
   const SM = Math.max(1, Number(room.cfg.snowman.hp) || 100);
@@ -61,7 +63,18 @@ function create(room, io, TEAMS, SOLO_HATS, previewSeed) {
   spawnAll(room);
   clearInterval(room.timers.tick);
   if (previewSeed == null) room.timers.tick = setInterval(() => tick(room), TICK_MS);
-  if (io) io.to('room:' + room.id).emit('game:world', worldPayload(room));
+  if (io && !Capture.enabled(room)) io.to('room:' + room.id).emit('game:world', worldPayload(room));
+}
+
+function prepareCaptureRound(room) {
+  const g = room.game, bases = g.world.bases;
+  g.world = WorldGen.generateCapture(g.round - 1, bases);
+  bases.forEach((b, i) => { g.world.bases[i].name = b.name; });
+  g.rstats = new Map(); g.elim = {}; g.night = false; g.keepers = [];
+  g.snowmen = Object.fromEntries(bases.map(b => [b.id, room.cfg.snowman.hp]));
+  Capture.beginRound(room);
+  spawnAll(room, true);
+  g.io?.to('room:' + room.id).emit('game:world', worldPayload(room));
 }
 
 function resetPiles(room) { for (const p of room.game.piles) { p.full = true; p.digBy = null; } }
@@ -72,6 +85,7 @@ function worldPayload(room) {
   const g = room.game, w = g.world;
   return {
     seed: w.seed, w: w.w, h: w.h, ground: w.ground, solid: w.solid, bush: w.bush, objects: w.objects, bases: w.bases, scene: w.scene, bridge: w.bridge,
+    capture: Capture.enabled(room) ? { map: w.captureMap, trees: w.trees, pickupKey: Capture.pickupKey(room), range: Capture.RANGE, upgrades: Capture.upgrades } : null,
     piles: g.piles.map(p => [p.id, p.x, p.y, p.v]), pileState: pilesPayload(room),
     colors: g.colors, mode: room.settings.mode, speed: (room.cfg.player && room.cfg.player.moveSpeed) || 80, layout: room.cfg.layout,
     digRange: room.cfg.gather.digRangePx, shopRange: room.cfg.shop.doorRangeTiles, lootRange: room.cfg.vault.lootRangePx, security: room.cfg.vault,
@@ -154,15 +168,15 @@ function onPhase(room, phase) {
     spawnAll(room, !!room.tutorial);
     Combat.syncKeepers(room, true);
     resetPiles(room); broadcastPiles(room);
-    if (room.cfg.snowman.resetEachRound || g.round === 1) Object.keys(g.snowmen).forEach(k => { g.snowmen[k] = Math.max(1, Number(room.cfg.snowman.hp) || 100); });
+    if (Combat.survivalOn(room) || room.cfg.snowman.resetEachRound || g.round === 1) Object.keys(g.snowmen).forEach(k => { g.snowmen[k] = Math.max(1, Number(room.cfg.snowman.hp) || 100); });
   }
-  if (phase === 'prepare') {
+  if (phase === 'prepare' && !Capture.enabled(room)) {
     for (const p of g.piles) p.digBy = null;
     if (room.cfg.shop.prepareInHQ) spawnAll(room, true);
     // 못 판 물건 일부가 사라짐
     for (const [uid, lost] of Eco.loseUnsold(room)) { const sk = socketOf(room, uid); if (sk) sk.emit('game:lost', lost); }
   }
-  if (phase === 'result') Eco.autoDeposit(room);
+  if (phase === 'result' && !Capture.enabled(room)) Eco.autoDeposit(room);
   if (phase === 'battle') { if (room.tutorial) spawnAll(room, true); Eco.settleFlips(room); g.battleStartHp = { ...g.snowmen }; Combat.start(room, combatHelpers(room)); }
   sendMeAll(room);
 }
@@ -327,6 +341,7 @@ function downed(room, vid, sec, byUid, why) {
   v.downUntil = Math.max(v.downUntil || 0, t + sec * 1000);
   v.slide = null; v.ix = 0; v.iy = 0;
   if (v.dig) cancelDig(room, vid, why);
+  if (Capture.enabled(room)) Capture.spill(room, vid, v, (x, y) => blocked(g.world, x, y));
   if (v.loot && !room.cfg.vault.lootOnHit) Combat.lootCancel(room, vid, why);
 }
 function spill(room, uid, s) {
@@ -438,13 +453,15 @@ function trapTick(room, now) {
 function board(room, uid) {
   const g = room.game, me = room.players.get(uid); if (!me) return { ok: false };
   const mySide = baseIdOf(room, me), st = (u) => Eco.statOf(room, u, false);
+  const captures = g.capture && new Map(Capture.rows(room).map(r => [r.id, r]));
   const sides = g.world.bases.map(b => {
     const ps = [...room.players.values()].filter(p => baseIdOf(room, p) === b.id);
     const mine = b.id === mySide;
     const row = { id: b.id, name: b.name, color: b.color, mine, snowman: Math.round(g.snowmen[b.id] || 0), elim: !!(g.elim && g.elim[b.id]),
       kills: ps.reduce((a, p) => a + st(p.userId).kills, 0), deaths: ps.reduce((a, p) => a + st(p.userId).deaths, 0) };
+    if (captures) row.tree = { count: captures.get(b.id).count, score: captures.get(b.id).score };
     if (mine) {
-      row.vault = Eco.vaultOf(room, b.id).gold;
+      if (!captures) row.vault = Eco.vaultOf(room, b.id).gold;
       row.players = ps.map(p => ({ name: p.username, me: p.userId === uid, gold: Eco.invOf(room, p.userId).gold, kills: st(p.userId).kills, deaths: st(p.userId).deaths }));
     }
     return row;
@@ -481,7 +498,7 @@ function adminAction(room, uid, p) {
     if (!['gather', 'prepare', 'battle'].includes(room.game.phase) || !['vault', 'alarm', 'snow', 'ammo', 'battle'].includes(p.event)) return { ok: false, error: '지금은 이 이벤트를 시험할 수 없어요' };
     return { ok: true, event: p.event };
   }
-  if (p.action === 'boss') return Combat.spawnBoss(room, p.kind);
+  if (p.action === 'boss') return Capture.enabled(room) ? { ok: false, error: '쟁탈전에는 보스가 없어요' } : Combat.spawnBoss(room, p.kind);
   if (['dummySpawn', 'dummyHp', 'dummyRemove'].includes(p.action)) return Combat.practiceDummy(room, uid, p);
   if (p.action === 'gold') {
     const g = room.game; g.unlimited ||= new Set();
@@ -492,6 +509,16 @@ function adminAction(room, uid, p) {
 }
 function action(room, uid, name, payload) {
   const g = room.game; if (!g || !g.world) return { ok: false, error: '게임 중이 아니에요' };
+  if (Capture.enabled(room)) {
+    if (['ornamentPickup', 'ornamentDetach'].includes(name)) return Capture.act(room, uid, name, payload || {});
+    if (name === 'upgrade' && Object.hasOwn(Capture.upgrades, payload?.stat)) {
+      const error = shopOpen(room, uid, name); if (error) return { ok: false, error };
+      const r = Capture.upgrade(room, uid, payload); if (r.ok) sendMeTeam(room, uid);
+      return r;
+    }
+    if (payload?.fromVault === true || ['sell', 'shovel', 'deposit', 'withdraw', 'hireKeeper', 'loot', 'lootCancel', 'lootTake', 'flipStart', 'flipGuess', 'flipCash'].includes(name) ||
+        name === 'upgrade' && !['move', 'hp', 'stamina', 'throw'].includes(payload?.stat)) return { ok: false, error: '쟁탈전에서 쓰지 않는 기능이에요' };
+  }
   const fn = Object.hasOwn(ACTIONS, name) && ACTIONS[name]; if (!fn) return { ok: false, error: '알 수 없는 동작' };
   if (Date.now() < (g.pos.get(uid)?.waterFreezeUntil || 0) && ['dig', 'tackle', 'trap'].includes(name)) return { ok: false, error: '꽁꽁 얼어서 움직일 수 없어요' };
   if (g.phase === 'battle' && Combat.elimOf(room, uid) && name !== 'board') return { ok: false, error: '지금은 관전만 할 수 있어요' };
@@ -525,7 +552,7 @@ function socketOf(room, uid) {
 }
 function sendMe(room, uid) {
   if (!room.game || !room.game.world || !room.players.has(uid)) return;
-  const sk = socketOf(room, uid); if (sk) { const view = Eco.meView(room, uid); view.vault.keeper = Combat.keeperView(room, uid); sk.emit('game:me', view); }
+  const sk = socketOf(room, uid); if (sk) { const view = Eco.meView(room, uid); if (view.vault) view.vault.keeper = Combat.keeperView(room, uid); sk.emit('game:me', view); }
 }
 function sendMeTeam(room, uid) {
   const p = room.players.get(uid);
@@ -541,9 +568,14 @@ function tick(room) {
   const w = g.world, dt = TICK_MS / 1000, now = Date.now();
   const speed = (room.cfg.player && room.cfg.player.moveSpeed) || 80;
   const move = canMove(room), sc = room.cfg.stamina;
+  if (g.phase === 'battle') Combat.beginStep(room);
   for (const [uid, s] of g.pos) {
     const p = room.players.get(uid);
-    if (!p) { if (s.cargo) Combat.returnCargo(room, s); if (s.loot) Combat.lootCancel(room, uid, ''); g.pos.delete(uid); continue; }
+    if (!p) { if (s.cargo) Combat.returnCargo(room, s); if (s.loot) Combat.lootCancel(room, uid, ''); if (g.phase === 'battle' && Capture.enabled(room)) Capture.spill(room, uid, s, (x, y) => blocked(w, x, y)); g.pos.delete(uid); continue; }
+    if (Capture.enabled(room)) {
+      s.captureSide = p.team;
+      if (!p.connected && (s.ornaments?.length || s.unhook)) Capture.spill(room, uid, s, (x, y) => blocked(w, x, y));
+    }
     const startX = s.x, startY = s.y;
     s.vx = 0; s.vy = 0;
     if (g.phase === 'battle' && g.tiebreak && Combat.elimOf(room, uid)) { s.moving = s.running = false; continue; }
@@ -642,6 +674,7 @@ function tick(room) {
     s.moving = !!mv;
     s.running = !!(wantRun && mv);
     s.mul = bagMul * Combat.speedMult(s, now) * (wantRun ? Number(sc.runMult) || 1.5 : 1) * (1 + Eco.bonus(room.cfg, inv, 'move') / 100) * (wet ? .7 : 1) * (s.cargo ? 1 - (room.cfg.growth?.carrySlow || 0) / 100 : 1);
+    if (s.ornaments?.length) s.mul *= Capture.speed(s);
     if (!mv) continue;
     const sp = speed * s.mul;
     const vx = s.ix * sp * dt, vy = s.iy * sp * dt;
@@ -665,7 +698,7 @@ function tick(room) {
     if (changed) broadcastPiles(room);
   }
   // 전투: 눈덩이, 피해, 부활, 눈사람 녹기 (combat.js)
-  if (g.phase === 'battle') Combat.tick(room, dt);
+  if (g.phase === 'battle') { Combat.tick(room, dt); if (Capture.enabled(room)) Capture.tick(room, now); }
   if (room.tutorial && g.tickN % 5 === 0) room.tutorialTick?.();
   g.tickN++;
   sendSnapshots(room);
@@ -695,7 +728,7 @@ function snapshotFor(room, viewerId, spectator) {
   for (const [uid, s] of g.pos) {
     const bush = inBush(w, s.x, s.y);
     if (s.dead && g.phase === 'battle' && !sameSide(room, viewerId, uid) && !spectator) continue;   // 쓰러진 적은 안 보임
-    if (bush && !s.cargo && !canWatchOpponents && !sameSide(room, viewerId, uid)) continue;
+    if (bush && !s.cargo && !s.ornaments?.length && !canWatchOpponents && !sameSide(room, viewerId, uid)) continue;
     const inv = g.inv.get(uid);
     const sh = Math.max(...['luck', 'speed', 'drop'].map(id => Eco.level(inv, id))) * 4;
     const character = CHAR_GROWTH.map(id => Eco.level(inv, id));
@@ -711,11 +744,14 @@ function snapshotFor(room, viewerId, spectator) {
       character.filter(level => level >= 10).length]);
   }
   const snap = { t, p: list, sm: g.snowmen };
-  if (!g.scoreFrame || t - g.scoreFrame.at >= 350 || g.scoreFrame.phase !== g.phase) {
+  if (g.capture) {
+    snap.capture = Capture.view(room, viewerId);
+    snap.scores = Capture.rows(room).map(r => [r.id, r.score, null, g.points[r.id] || 0]);
+  } else if (!g.scoreFrame || t - g.scoreFrame.at >= 350 || g.scoreFrame.phase !== g.phase) {
     const frozen = ['result', 'final'].includes(g.phase) && g.results?.at(-1)?.ranking;
     g.scoreFrame = { at: t, phase: g.phase, rows: (frozen || Scoring.sides(room)).map(r => [r.id, r.score, room.cfg.vault.showBalance ? r.balance : null, g.points?.[r.id] ?? 0, Math.max(0, Scoring.totalOf({ ...r.breakdown, vault: 0 }))]) };
   }
-  snap.scores = g.scoreFrame.rows.map(([id, score, balance, points, visibleScore]) => [id, id === mySide ? score : visibleScore, id === mySide ? balance : null, points]);
+  if (!g.capture) snap.scores = g.scoreFrame.rows.map(([id, score, balance, points, visibleScore]) => [id, id === mySide ? score : visibleScore, id === mySide ? balance : null, points]);
   const me = g.pos.get(viewerId);
   if (g.drops?.length) snap.dr = g.drops.filter(d => spectator || !me || Math.hypot(d.x - me.x, d.y - me.y) < 420).map(d => [d.id, d.x, d.y, d.items.length, !!d.gold,
     d.icons ||= [...new Map(d.items.map(e => [`${e.id}:${e.grade || ''}`, [e.id, e.grade]])).values()].slice(0, 4), d.recovery?.side || null]);
@@ -776,4 +812,4 @@ function hudPreview(cfg, phase, teams) {
   return { world: worldPayload(room), snapshot: snapshotFor(room, 1, false), me: Eco.meView(room, 1), state };
 }
 
-module.exports = { tiedTop, startDuel: Combat.startDuel, finalStandings, battleResult, create, worldPayload, onPhase, input, stop, tick, blocked, snapshotFor, action, adminAction, sendMe, cancelDig, hudPreview };
+module.exports = { tiedTop, startDuel: Combat.startDuel, survivalOn: Combat.survivalOn, survivalComplete: Combat.survivalComplete, prepareCaptureRound, finalStandings, battleResult, create, worldPayload, onPhase, input, stop, tick, blocked, snapshotFor, action, adminAction, sendMe, cancelDig, hudPreview };
