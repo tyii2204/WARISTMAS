@@ -1,7 +1,7 @@
 const Eco = require('./economy');
 
 const RANGE = 42;
-const FULL = 14;
+const DEFAULT_GOAL = 14;
 const COLORS = ['#ff416e', '#26cef5', '#ffbf39', '#ba70ff', '#46efad', '#ff874b'];
 const keys = ['KeyE', 'KeyF', 'KeyG', 'KeyH'];
 const enabled = room => room.settings.variant === 'capture';
@@ -19,12 +19,12 @@ const state = room => room.game.capture;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const capacity = (room, uid) => Eco.level(room.game.inv.get(uid), 'ornamentCarry');
 const fill = (c, n, withStar = false) => Array.from({ length: n + +withStar }, (_, i) => ({ id: ++c.seq, slot: i, star: i === n, color: i === n ? '#ffe679' : COLORS[i % COLORS.length], cut:i % 4 }));
-const complete = t => t.items.filter(o => !o.star).length >= FULL && t.items.some(o => o.star);
+const complete = t => t.items.filter(o => !o.star).length >= t.goal && t.items.some(o => o.star);
 const look = t => [Eco.level(t,'treeValue'),Eco.level(t,'treeGuard')];
 const itemView = o => [o.star,o.color,o.slot,o.cut];
 const bottomFirst = (a,b) => +a.star - +b.star || a.slot - b.slot;
 const orderedItems = t => [...t.items].sort(bottomFirst);
-const treeView = t => ({ items:orderedItems(t).map(itemView), levels:look(t), complete:complete(t), goal:FULL });
+const treeView = t => ({ items:orderedItems(t).map(itemView), levels:look(t), complete:complete(t), goal:t.goal });
 const slotOf = (t, star) => {
   const slots = new Set(t.items.filter(o => o.star === star).map(o => o.slot));
   let slot = 0; while (slots.has(slot)) slot++;
@@ -33,11 +33,12 @@ const slotOf = (t, star) => {
 
 function beginRound(room) {
   const g = room.game;
-  const c = g.capture ||= { seq: 0, teams: {}, drops: [], deliveries: new Map() };
+  const goal = Math.max(4,Math.min(24,Math.round(Number(room.cfg.capture?.ornamentCount) || DEFAULT_GOAL)));
+  const c = g.capture ||= { seq: 0, teams: {}, drops: [], deliveries: new Map(), goal };
   c.drops = [];
-  c.center = { items: fill(c, FULL, true) };
+  c.center = { items: fill(c, c.goal, true), goal:c.goal };
   for (const b of g.world.bases) {
-    const t = c.teams[b.id] ||= { items: [], growth: {} };
+    const t = c.teams[b.id] ||= { items: [], growth: {}, goal:c.goal };
     t.celebrated = complete(t);
     const members = [...room.players.values()].filter(p => p.team === b.id);
     for (const p of members) {
@@ -81,8 +82,10 @@ function act(room, uid, name, p) {
 }
 
 function speed(s) {
-  const n = s.ornaments?.filter(o => !o.free).length || 0;
-  return 1 - (n ? Math.min(30, 2 + 4 * (n - 1)) / 100 : 0);
+  const items = s.ornaments || [];
+  const n = items.filter(o => !o.free && !o.star).length;
+  const weight = n ? Math.min(30, 2 + 4 * (n - 1)) : 0;
+  return 1 - Math.min(65, weight + (items.some(o => o.star) ? 48 : 0))/100;
 }
 
 function spill(room, uid, s, blocked) {

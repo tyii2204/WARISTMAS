@@ -1027,19 +1027,20 @@
     const box=$('#result-teams'), skip=$('#btn-result-skip'), reduced=matchMedia('(prefers-reduced-motion: reduce)');
     box.innerHTML=rows.map(t=>`<article class="capture-result-tree ${t.id===me?'mine':''}" style="--tree-team:${esc(t.color)}">
       <div class="ct-name"><i></i><strong>${esc(t.name)}</strong><span>${t.place}위</span></div>
-      <canvas width="150" height="169" aria-hidden="true"></canvas>
-      <p class="ct-progress">${final ? '마지막 라운드 · ' : ''}${esc(treeProgress(t.tree))}</p>
+      <canvas width="166" height="184" aria-hidden="true"></canvas>
+      <p class="ct-progress">${t.tree?.complete ? '<strong class="ct-complete" hidden><span aria-hidden="true">✦ </span>완성!</strong>' : `${final ? '마지막 라운드 · ' : ''}${esc(treeProgress(t.tree))}`}</p>
       <div class="ct-count">${final ? '누적 ' : '+'}<b>${final ? rankNumber.format(t.points) : '0'}</b>승점 <span aria-hidden="true"></span></div>
       ${final ? '' : `<div class="ct-points">누적 <b>${rankNumber.format(t.total-t.pts)}</b>승점</div>`}
     </article>`).join('');
     const cards=[...box.children].map((el,i)=>{
       const row=rows[i], tree={ ...row.tree,color:row.color }, cv=el.querySelector('canvas');
       const totals=(tree.items||[]).reduce((a,o)=>{ a.push(a.at(-1)+o[4]);return a; },[0]);
-      return {cv,tree,totals,count:el.querySelector('.ct-count b'),bump:el.querySelector('.ct-count span'),total:el.querySelector('.ct-points b'),earned:row.pts,prior:row.total-row.pts};
+      return {cv,tree,totals,count:el.querySelector('.ct-count b'),bump:el.querySelector('.ct-count span'),total:el.querySelector('.ct-points b'),badge:el.querySelector('.ct-complete'),earned:row.pts,prior:row.total-row.pts};
     });
     const max=Math.max(0,...cards.map(card=>card.totals.length-1));
     function showComplete(c) {
-      paintTree(c.cv,c.tree,{scale:.95});
+      paintTree(c.cv,c.tree,{scale:1.06});
+      if (c.badge) c.badge.hidden=false;
       if (!final) { c.count.textContent=rankNumber.format(c.earned); c.total.textContent=rankNumber.format(c.prior+c.earned); }
       c.bump.textContent='';
     }
@@ -1067,7 +1068,7 @@
       for (const c of cards) {
         const n=c.totals.length-1, count=Math.min(n,index+1), active=index<n ? index : -1;
         if (index!==previous || previous===-1) { c.count.textContent=rankNumber.format(c.totals[count]); c.total.textContent=rankNumber.format(c.prior+c.totals[count]); c.bump.textContent=active>=0 ? `+${c.tree.items[active][4]}` : ''; }
-        if (active>=0 || index<=n) paintTree(c.cv,c.tree,{scale:.95,count,active,pulse});
+        if (active>=0 || index<=n) paintTree(c.cv,c.tree,{scale:1.06,count,active,pulse});
       }
       previous=index; reveal.frame=requestAnimationFrame(step);
     };
@@ -1909,10 +1910,11 @@
     if (previousAmmo?.id === WGame.G.ballSel && previousAmmo.n > 0 && !ammo) arenaNotice('ammo');
     previousAmmo = { id: WGame.G.ballSel, n: ammo };
     const cargo = $('#cargo-hud');
-    const ornaments = s.capture?.carrying[state.user?.id]?.length || 0;
+    const load = s.capture?.carrying[state.user?.id];
+    const ornaments = load?.length || 0;
     cargo.classList.toggle('hidden', !m.cargo && !ornaments);
     if (ornaments) {
-      const label = `장식 ${ornaments}/${s.capture.cap}개 · 우리 팀 트리로`;
+      const label = load.some(o=>o[0]) ? `큰 별 운반 중 · 이동 속도가 느려져요` : `장식 ${ornaments}/${s.capture.cap}개 · 우리 팀 트리로`;
       if (cargo.textContent !== label) cargo.textContent = label;
     }
     if (m.cargo) cargo.textContent = `${m.cargo.toLocaleString()}G 운반 중 · 내 본부로 돌아가세요`;

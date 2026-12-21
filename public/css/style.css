@@ -1359,7 +1359,7 @@ body.ipad[data-screen=game] .toast.show { transform:translate(-50%, -50%); }
   #result-panel.capture-settlement .simple-score { margin-block:2px; font-size:1.1rem; }
   #result-panel.capture-settlement #result-title { font-size:clamp(20px,3vw,26px); margin-block:1px 3px; }
   #result-panel.capture-settlement .capture-result-tree { grid-template-columns:auto minmax(0,1fr); grid-template-rows:repeat(4,auto); column-gap:8px; padding:5px 7px; }
-  #result-panel.capture-settlement .capture-result-tree canvas { grid-column:1; grid-row:1 / 5; width:clamp(45px,10vw,86px); align-self:center; }
+  #result-panel.capture-settlement .capture-result-tree canvas { grid-column:1; grid-row:1 / 5; width:clamp(54px,11vw,94px); align-self:center; }
   #result-panel.capture-settlement .capture-result-tree :is(.ct-name,.ct-progress,.ct-count,.ct-points) { grid-column:2; }
 }
 .capture-result-tree { min-width:0; display:grid; justify-items:center; gap:4px; padding:8px 10px 12px; border:1px solid #527c74; border-top:3px solid var(--tree-team); border-radius:8px; background:radial-gradient(ellipse at 50% 49%,#245b52,#162f3c 76%); }
@@ -1368,7 +1368,8 @@ body.ipad[data-screen=game] .toast.show { transform:translate(-50%, -50%); }
 .ct-name strong { overflow-wrap:anywhere; }
 .ct-name i { flex:none; width:9px; height:9px; background:var(--tree-team); }
 .ct-name span { flex:none; color:#e9d594; }
-.capture-result-tree canvas { display:block; width:min(100%,152px); height:auto; image-rendering:pixelated; }
+.capture-result-tree canvas { display:block; width:min(100%,166px); height:auto; image-rendering:pixelated; }
+.ct-complete { color:#ffe49a; background:#32483c; border:1px solid #a68b56; border-radius:4px; padding:1px 8px; }
 .ct-progress,.ct-points { color:#d6e8eb; font-size:.82rem; margin:0; word-break:keep-all; text-align:center; }
 .ct-count { color:#fff5c7; font-variant-numeric:tabular-nums; text-align:center; }
 .ct-count b { font-size:1.35rem; }

@@ -7,9 +7,10 @@ const Capture = require('../server/capture');
 const defs = require('../server/defaultConfig');
 const Eco = require('../server/economy');
 
-function room(variant = 'capture', survival = false) {
+function room(variant = 'capture', survival = false, ornamentCount = 14) {
   const cfg = Object.fromEntries(Object.entries(defs.settings).map(([k,s]) => [k, Object.fromEntries(Object.entries(s.items).map(([id,r]) => [id,r.value]))]));
   cfg.tables = structuredClone(Object.fromEntries(Object.entries(defs.tables).map(([k,s]) => [k,s.rows])));
+  cfg.capture.ornamentCount = ornamentCount;
   const teams = ['a','b'].map(id => ({ id, color:'#a4ffcb', name:id }));
   const players = new Map([1,2,3].map((userId,i) => [userId,{ userId, username:`테스트${i}`, team:i < 2 ? 'a' : 'b', connected:true }]));
   const r = { cfg, id:'fixture', timers:{}, players, settings:{ variant, survival, mode:'team', battleSec:150, rounds:3 }, game:{round:1, phase:'prepare', phaseEndsAt:Date.now()+150000} };
@@ -43,7 +44,7 @@ test('three original-based maps share terrain and have a dry path from every bas
       assert.ok((own.x-(b.x*16+8))*b.shop.fx+(own.y-(b.y*16+12))*b.shop.fy>0);
       assert.ok(World.inHQ(b,b.x,b.y));
       assert.ok(w.objects.some(o=>o.t==='flag' && Math.hypot(o.x-b.x,o.y-b.y)<5));
-      assert.ok(w.objects.filter(o=>o.t==='lamp' && Math.hypot(o.x-b.x,o.y-b.y)<5).length>=2);
+    assert.ok(w.objects.filter(o=>o.t==='lamp' && Math.hypot(o.x-b.x,o.y-b.y)<5).length>=2);
       const queue = [[b.x,b.y]], seen = new Set();
       for (let i = 0; i < queue.length; i++) {
         const [x,y] = queue[i], key = y*w.w+x;
@@ -53,6 +54,31 @@ test('three original-based maps share terrain and have a dry path from every bas
       }
       for (const t of w.trees) assert.ok([...seen].some(i => Math.hypot(i%w.w*16+8-t.x, Math.floor(i/w.w)*16+10-t.y) <= Capture.RANGE), `${k} / ${n} / ${b.id} cannot reach ${t.id}`);
     }
+  }
+});
+
+test('configured center count controls completion, with a last star that always slows its carrier', () => {
+  for (const count of [4,24]) {
+    const r=room('capture',false,count),g=r.game;
+    const a=g.pos.get(1), center=g.world.trees[0], home=g.world.trees.find(t=>t.id==='a');
+    assert.equal(g.capture.center.items.length,count+1);
+    assert.equal(Capture.view(r,1).trees.find(t=>t.id==='a').goal,count);
+    battle(r);
+    for(let i=0;i<=count;i++) {
+      Object.assign(a,{x:center.x,y:center.y+26});
+      assert.ok(Game.action(r,1,'ornamentDetach',{id:'center'}).ok);
+      Capture.tick(r,Date.now()+2000);
+      assert.equal(a.ornaments[0].star,i===count);
+      assert.equal(Capture.speed(a),i===count ? .52 : .98);
+      if(i===count) assert.equal(Capture.speed({ornaments:[{star:true,free:true}]}),.52);
+      Object.assign(a,{x:home.x,y:home.y+26});
+      Capture.tick(r,Date.now()+2000);
+      assert.equal(Capture.view(r,1).trees.find(t=>t.id==='a').complete,i===count);
+    }
+    assert.equal(Game.battleResult(r).ranking[0].pts,count+3);
+    r.cfg.capture.ornamentCount=10;
+    g.round++; Game.prepareCaptureRound(r);
+    assert.equal(g.capture.center.items.length,count+1);
   }
 });
 

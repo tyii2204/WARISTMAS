@@ -448,7 +448,7 @@
         const key=y*w+x;
         if (!inb(x,y) || Math.min(x,y,w-1-x,h-1-y)<4 || taken.has(key)) return;
         taken.add(key); objects.push({ t,x,y,...props }); reserve(x,y,1);
-        if (t!=='tuft') addSolid(x,y);
+        if (t!=='tuft' && t!=='captureLights') addSolid(x,y);
       };
       const treeAt = (x,y,team,color) => {
         put('captureTree',x,y,{team,color});
@@ -474,6 +474,7 @@
       }
       patch(cx,cy,5.5,3.5,'b');
       reserve(cx,cy,5);
+      put('captureLights',cx,cy-5,{span:91});
       for (const side of [-1,1]) {
         put('lamp',cx+side*6,cy+2);
         put('gift',cx+side*3,cy+1,{v:1,color:side<0?'#e5483f':'#3f88c4'});
@@ -513,6 +514,9 @@
         }
         prop('flag',-1,-3.3,{color:b.color});
         prop('deco',-3.4,3.1,{v:'logs'});
+        prop('captureLights',-4,0,{span:68});
+        prop('captureLights',12,i%2 ? -4 : 4,{span:58});
+        prop('gift',9,i%2 ? -4 : 4,{v:1,color:b.color});
       }
     };
     paint({setG,reserve,addSolid,objects:artwork,inb});
@@ -523,7 +527,7 @@
       if (clearProps[i]) return false;
       if (original.bases.some(b=>Math.abs(o.x-b.x)<=8&&Math.abs(o.y-b.y)<=8)) return false;
       return !oldTree || Math.hypot(o.x-oldTree.x,o.y-oldTree.y)>4;
-    }).map(o=>o.t==='tree'&&!o.edge&&!o.deco&&hash(o.x,o.y,seed+91)<.28?{...o,deco:1}:o);
+    }).map(o=>o.t==='tree'&&!o.edge&&!o.deco&&hash(o.x,o.y,seed+91)<.43?{...o,deco:1}:o);
     for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(Math.min(x,y,w-x-1,h-y-1)<3) addSolid(x,y);
     for (const o of scenery) {
       const i=o.y*w+o.x;
