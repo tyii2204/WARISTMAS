@@ -147,7 +147,7 @@
       const isNear = near(f);
       if (f.k === 'treeChange' || f.k === 'treeComplete') {
         const central = f.side === 'center', tree=G.capture?.trees.find(t=>t.id===f.side);
-        const [dx,dy] = f.item ? CaptureArt.locate(f.item,central,!!tree?.complete) : [0,-145];
+        const [dx,dy] = CaptureArt.locate(f.item || [true,'#ffe679',0],central,!f.item || !!tree?.complete,tree?.goal);
         const z=CaptureArt.size(central,tree), complete=f.k==='treeComplete';
         G.treeShakes.set(f.side,{ at:rt, op:f.op, complete });
         if (f.op==='attach') {
@@ -874,7 +874,7 @@
       }
       if (o.t === 'counter') o.keeper = G.keepers?.find(k => k.side === o.hq);
       const foot = o.t === 'tree' || o.t === 'fenceH' ? 9 : (o.t === 'cabin' || o.t === 'bigtree') ? 32 : o.t === 'captureTree' || o.t === 'captureStall' ? 12 : T;
-      const sp = o.t === 'captureTree' ? null : o.t === 'captureStall' ? CaptureArt.stall(o) : Art.objectSprite(o,t);
+      const sp = o.t === 'captureTree' ? null : o.t === 'captureStall' ? CaptureArt.stall(o) : o.t === 'captureLights' ? CaptureArt.festoon(o) : Art.objectSprite(o,t);
       draw.push({ y: o.wy + foot - (o.t === 'tuft' ? 16 : 0) - (o.t === 'bush' ? 2 : 0), o, sp });
     }
     const ppl = people.filter(p => p.x > cx - 20 && p.x < cx + VW + 20 && p.y > cy - 10 && p.y < cy + VH + 40);
@@ -891,13 +891,16 @@
       o.open = myPos && base && WorldGen.inHQ(base, Math.floor(myPos.x / T), Math.floor((myPos.y - 2) / T));
     }
     const addLights = (o, sp) => {
-      if (sp?.lights) for (const [x, y, color, r] of sp.lights) lights.push([o.wx + sp.dx - cx + x, o.wy + sp.dy - cy + y, color, r]);
+      if (sp?.lights) for (const [x, y, color, r, strength] of sp.lights) lights.push([o.wx + sp.dx - cx + x, o.wy + sp.dy - cy + y, color, r, strength]);
     };
     for (const { o, sp } of draw) if (o) addLights(o, sp);
     for (const {o} of draw) if (o?.t==='captureTree') {
       const center=!o.team, x=o.wx+8-cx,y=o.wy+12-cy;
       lights.push([x,y-21,'#ffd398',center?68:46,center?.64:.5]);
       if (center) lights.push([x,y-87,'#ffc974',63,.63]);
+      const tree=G.capture?.trees.find(t=>t.id===(o.team||'center'));
+      const star=tree?.items.find(item=>item[0]);
+      if (star && (center || tree.complete)) lights.push([x,y+CaptureArt.locate(star,center,tree.complete)[1]*CaptureArt.size(center,tree),'#ffdb83',51,.62]);
     }
     for (const o of roofs) if (!o.open) addLights(o, Art.objectSprite(o, t));
     fit(shadowCv, VW, VH); sctx.clearRect(0, 0, VW, VH);
@@ -1045,11 +1048,11 @@
           const pulse = Math.sin(Math.PI * hurtK / .52);
           vctx.save(); vctx.translate(dx0, dy0 - 5); vctx.scale(1 + pulse * .14, 1 - pulse * .1); vctx.translate(-dx0, 5 - dy0);
         }
-        if (p.cargo || ornaments?.length) Art.drawOutlined(vctx, dx0, dy0, p.color, p.dir, a.f, '#ffe675', alpha, outfits[p.id]);
+        if (p.cargo) Art.drawOutlined(vctx, dx0, dy0, p.color, p.dir, a.f, '#ffe675', alpha, outfits[p.id]);
         else if (enemy && phase !== 'prepare') Art.drawOutlined(vctx, dx0, dy0, p.color, p.dir, a.f, p.color, alpha, outfits[p.id]);
         else Art.drawCharacter(vctx, dx0, dy0, p.color, p.dir, a.f, alpha, outfits[p.id]);
         if (hurtK < .65) Art.tintOver(vctx, dx0, dy0, p.color, p.dir, a.f, '#e8f6ff', .72 * (1 - hurtK / .65), outfits[p.id]);
-        if (ornaments?.length) CaptureArt.carried(vctx,dx0,dy0,p.color,ornaments,a.f);
+        if (ornaments?.length) CaptureArt.carried(vctx,dx0,dy0,p.color,ornaments,a.f,p.dir,reduceMotion.matches ? 0 : t,alpha);
         if (recoil) vctx.restore();
         if (p.fl & FL.slide) vctx.restore();
         if (up.angel && !p.bush) {
@@ -1144,7 +1147,8 @@
     }
     ppl.forEach(p => {
       if ((p.fl & FL.dead) || p.id === cinema?.v) return;
-      const x = Math.round(p.x - cx), y = Math.round(p.y - cy - (G.capture?.carrying[p.id]?.length ? 49 : 30));
+      const cargo = G.capture?.carrying[p.id];
+      const x = Math.round(p.x - cx), y = Math.round(p.y - cy - (cargo?.some(item=>item[0]) ? 65 : cargo?.length ? 55 : 30));
       const shake = now - (G.hurt[p.id] || -1000) < 250 && !reduceMotion.matches ? Math.sin(now * .12) * 3 : 0;
       if (['battle', 'gather'].includes(phase)) { playerHp(x + shake, y + 3, p.hp / 100, p.color); tags.push({ x: x + 14, y: y + 4, name: String(Math.max(0, p.hpValue ?? 100)), small: true }); }
       if (!p.me && !allyOf(p.id) && !isSpec && phase === 'gather') { playerHp(x, y - 16, Math.min(1, (p.bagValue || 0) / 500), '#ffd166'); tags.push({ x, y: y - 22, name: `약 ${(p.bagValue || 0).toLocaleString()}G`, color: '#ffd166', ink: '#ffe5a5' }); }
