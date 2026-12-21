@@ -70,7 +70,7 @@ function prepareCaptureRound(room) {
   const g = room.game, bases = g.world.bases;
   g.world = WorldGen.generateCapture(g.round - 1, bases);
   bases.forEach((b, i) => { g.world.bases[i].name = b.name; });
-  g.rstats = new Map(); g.elim = {}; g.night = false; g.keepers = [];
+  g.rstats = new Map(); g.elim = {}; g.night = g.round === 1 ? Math.random() < .5 : !g.night; g.keepers = [];
   g.snowmen = Object.fromEntries(bases.map(b => [b.id, room.cfg.snowman.hp]));
   Capture.beginRound(room);
   spawnAll(room, true);
@@ -208,6 +208,7 @@ function startDig(room, uid, payload) {
   const g = room.game;
   const actor = g.pos.get(uid);
   if (actor && g.world.bases.some(base => feetInHQ(base, actor.x, actor.y))) return { ok: false, error: '본부 안에서는 눈을 팔 수 없어요' };
+  if (actor && WorldGen.onCaptureStone(g.world,actor.x,actor.y)) return { ok:false, error:'돌바닥에서는 눈을 팔 수 없어요' };
   const drop = nearbyDrop(room, uid);
   if (drop) return pickup(room, uid, { id: drop.id });
   if (g.phase === 'battle') {
@@ -465,7 +466,7 @@ function board(room, uid) {
     const mine = b.id === mySide;
     const row = { id: b.id, name: b.name, color: b.color, mine, snowman: Math.round(g.snowmen[b.id] || 0), elim: !!(g.elim && g.elim[b.id]),
       kills: ps.reduce((a, p) => a + st(p.userId).kills, 0), deaths: ps.reduce((a, p) => a + st(p.userId).deaths, 0) };
-    if (captures) row.tree = { count: captures.get(b.id).count, score: captures.get(b.id).score };
+    if (captures) row.tree = { count: captures.get(b.id).count, points: captures.get(b.id).points };
     if (mine) {
       if (!captures) row.vault = Eco.vaultOf(room, b.id).gold;
       row.players = ps.map(p => ({ name: p.username, me: p.userId === uid, gold: Eco.invOf(room, p.userId).gold, kills: st(p.userId).kills, deaths: st(p.userId).deaths }));
@@ -752,7 +753,7 @@ function snapshotFor(room, viewerId, spectator) {
   const snap = { t, p: list, sm: g.snowmen };
   if (g.capture) {
     snap.capture = Capture.view(room, viewerId);
-    snap.scores = Capture.rows(room).map(r => [r.id, r.score, null, g.points[r.id] || 0]);
+    snap.scores = Capture.rows(room).map(r => [r.id, r.points, null, g.points[r.id] || 0]);
   } else if (!g.scoreFrame || t - g.scoreFrame.at >= 350 || g.scoreFrame.phase !== g.phase) {
     const frozen = ['result', 'final'].includes(g.phase) && g.results?.at(-1)?.ranking;
     g.scoreFrame = { at: t, phase: g.phase, rows: (frozen || Scoring.sides(room)).map(r => [r.id, r.score, room.cfg.vault.showBalance ? r.balance : null, g.points?.[r.id] ?? 0, Math.max(0, Scoring.totalOf({ ...r.breakdown, vault: 0 }))]) };

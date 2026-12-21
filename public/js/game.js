@@ -78,7 +78,7 @@
 
   function onWorld(w) {
     G.world = w; G.colors = w.colors || {}; G.speed = w.speed || 80; G.me = null; G.snaps = [];
-    G.follow = null; G.overview = false; G.capture = null; G.treeShakes = new Map();
+    G.follow = null; G.overview = false; G.capture = null; G.treeShakes = new Map(); G.ornamentGlows = new Map();
     G.tracks.clear(); G.meCorrection = null;
     G.ackSlide = false; G.slideUntil = 0; G.slideDir = null;
     resize();
@@ -146,9 +146,14 @@
       f.t0 = rt;
       const isNear = near(f);
       if (f.k === 'treeChange' || f.k === 'treeComplete') {
-        const central = f.side === 'center', [dx,dy] = f.item ? CaptureArt.locate(f.item,central) : [0,-145];
-        const z=CaptureArt.size(central,G.capture?.trees.find(t=>t.id===f.side)), complete=f.k==='treeComplete';
+        const central = f.side === 'center', tree=G.capture?.trees.find(t=>t.id===f.side);
+        const [dx,dy] = f.item ? CaptureArt.locate(f.item,central,!!tree?.complete) : [0,-145];
+        const z=CaptureArt.size(central,tree), complete=f.k==='treeComplete';
         G.treeShakes.set(f.side,{ at:rt, op:f.op, complete });
+        if (f.op==='attach') {
+          if (!G.ornamentGlows.has(f.side)) G.ornamentGlows.set(f.side,new Map());
+          G.ornamentGlows.get(f.side).set(`${+f.item[0]}:${f.item[2]}`,rt);
+        } else if (f.op==='detach') G.ornamentGlows.get(f.side)?.clear();
         if (!reduceMotion.matches && (isNear || complete)) {
           burst(f.x+dx*z,f.y+dy*z,complete ? 32 : 8,f.item?.[1] || '#ffe67d',complete ? 1.65 : .85,1.4);
           burst(f.x+dx*z,f.y+dy*z,complete ? 17 : 3,'#fff4c8',1,1);
@@ -584,7 +589,7 @@
   }
   function canDigAmmo() {
     const step = tutorialStep();
-    return !!((!step || step === 'attack' && !G.bm?.ammo?.basic) && G.me && G.world && G.bm && !meBlocked() && !G.meDown && !G.my?.waterIceMs && !G.bm.loot && !insideAnyHQ() && !WorldGen.inWater(G.world, G.me.x, G.me.y));
+    return !!((!step || step === 'attack' && !G.bm?.ammo?.basic) && G.me && G.world && G.bm && !meBlocked() && !G.meDown && !G.my?.waterIceMs && !G.bm.loot && !insideAnyHQ() && !WorldGen.inWater(G.world, G.me.x, G.me.y) && !WorldGen.onCaptureStone(G.world,G.me.x,G.me.y));
   }
   function insideAnyHQ() { return G.me && G.world?.bases.some(b => feetInHQ(b, G.me.x, G.me.y)); }
   /** 내 옆에 있는 (털 수 있는) 탈락 팀 금고 */
@@ -889,6 +894,11 @@
       if (sp?.lights) for (const [x, y, color, r] of sp.lights) lights.push([o.wx + sp.dx - cx + x, o.wy + sp.dy - cy + y, color, r]);
     };
     for (const { o, sp } of draw) if (o) addLights(o, sp);
+    for (const {o} of draw) if (o?.t==='captureTree') {
+      const center=!o.team, x=o.wx+8-cx,y=o.wy+12-cy;
+      lights.push([x,y-21,'#ffd398',center?68:46,center?.64:.5]);
+      if (center) lights.push([x,y-87,'#ffc974',63,.63]);
+    }
     for (const o of roofs) if (!o.open) addLights(o, Art.objectSprite(o, t));
     fit(shadowCv, VW, VH); sctx.clearRect(0, 0, VW, VH);
     if (sun) castShadows(draw, roofs, cx, cy, t, sun, outfits);
@@ -943,7 +953,7 @@
         reflect(x, y + 9, () => mirror.drawImage(Art.ball(b.type), x - n / 2, y - n / 2, n, n));
       }
     }, reduceMotion.matches);
-    if (phase === 'prepare') {
+    if (phase === 'prepare' && !w.capture) {
       const h = WorldGen.HQ;
       vctx.beginPath(); vctx.rect(0, 0, VW, VH);
       for (const b of w.bases) vctx.rect((b.x + h.inL) * T - cx, (b.y + h.inT) * T - cy, (h.inR - h.inL + 1) * T, (h.inB - h.inT + 1) * T);
@@ -974,13 +984,22 @@
         if (o.t === 'captureTree') {
           const id=o.team||'center', tree=G.capture?.trees.find(t=>t.id===id) || w.capture.trees.find(t=>t.id===id);
           const fx=G.treeShakes.get(id), elapsed=now-(fx?.at??-Infinity), ttl=fx?.complete ? 1100 : 440;
-          const sway=!reduceMotion.matches && elapsed<ttl ? Math.sin(elapsed/(fx.complete?85:38))*(1-elapsed/ttl)**2*(fx.op==='detach'?.10:.065) : 0;
+          const animated=!reduceMotion.matches;
+          const tap=animated && elapsed<ttl ? Math.sin(elapsed/(fx.complete?85:38))*(1-elapsed/ttl)**2*(fx.op==='detach'?.065:.055) : 0;
           if (tree) {
             const z=CaptureArt.size(id==='center',tree), distance=myPos && tree.y-myPos.y;
+            const sway=tap+(animated&&tree.stripping?Math.sin(now*.012)*.021:0);
+            const glows = G.ornamentGlows.get(id);
+            const highlights = glows && new Map();
+            if (glows) for (const [slot,at] of glows) {
+              const age=(now-at)/1050;
+              if (age>=1) glows.delete(slot);
+              else if (animated) highlights.set(slot,(1-age)**1.5);
+            }
             Art.shadowBlob(vctx,tree.x-cx,tree.y-cy,id==='center'?65:42,8,.24);
             vctx.save();
             if (!cinema && myPos && distance>0 && distance<146*z && Math.abs(tree.x-myPos.x)<(60-distance*.34)*z) vctx.globalAlpha=.48;
-            CaptureArt.draw(vctx,tree.x-cx,tree.y-cy,tree,{sway}); vctx.restore();
+            CaptureArt.draw(vctx,tree.x-cx,tree.y-cy,tree,{sway,glows:highlights,time:animated ? t : 0,light:img=>WinterLight.scenery(img,o.wx,o.wy,sun)}); vctx.restore();
           }
           continue;
         }
@@ -1063,7 +1082,7 @@
       vctx.globalAlpha = k; vctx.drawImage(WinterLight.scenery(sp.img, o.wx, o.wy, sun), x, y); vctx.globalAlpha = 1;
       if (k > 0.5) smoke(x + 146, y + 2, t, o.x);
     }
-    if (phase === 'prepare') for (const base of w.bases) {
+    if (phase === 'prepare' && !w.capture) for (const base of w.bases) {
       const h = WorldGen.HQ, x = (base.x + h.doorL) * T - cx, y = (base.y + h.bottom) * T + 1 - cy, width = (h.doorR - h.doorL + 1) * T;
       const gate = Art.closedGate(width, base.color);
       vctx.drawImage(WinterLight.scenery(gate, x + cx, y + cy, sun), Math.round(x - 4), Math.round(y - 29));
@@ -1138,7 +1157,7 @@
 
     // 아침/밤 조명
     if (night) {
-      for (const b of w.bases) for (const dx of [-3, 3]) lights.push([(b.x + dx) * T + 8 - cx, (b.y + WorldGen.HQ.inT + 1) * T + 8 - cy, '#ffd19a', 61, .9]);
+      if (!w.capture) for (const b of w.bases) for (const dx of [-3, 3]) lights.push([(b.x + dx) * T + 8 - cx, (b.y + WorldGen.HQ.inT + 1) * T + 8 - cy, '#ffd19a', 61, .9]);
       ppl.forEach(p => { if (!(p.fl & FL.dead) && (p.me || allyOf(p.id) || isSpec)) lights.push([p.x - cx, p.y - cy - 10, '#ffcf9a', p.me ? 44 : 32, p.me ? .46 : .34]); });
       (G.fxLights || []).forEach(L => lights.push([L[0] - cx, L[1] - cy, L[2], L[3]]));
       nightLight(lights, VW, VH, t);
@@ -1154,7 +1173,7 @@
     G.flakes.forEach(f => {
       f.y += f.v * fxDt; f.x += (Math.sin(t + f.ph) * 6 - 3) * fxDt;
       if (f.y > VH) Object.assign(f, newFlake(false)); if (f.x < 0) f.x += VW; if (f.x > VW) f.x -= VW;
-      if (w.bases.some(b => WorldGen.inHQ(b, Math.floor((f.x + cx) / T), Math.floor((f.y + cy) / T)))) return;
+      if (!w.capture && w.bases.some(b => WorldGen.inHQ(b, Math.floor((f.x + cx) / T), Math.floor((f.y + cy) / T)))) return;
       vctx.globalAlpha = (f.s === 2 ? 0.95 : 0.75) * (night ? 0.55 : 1); vctx.fillRect(Math.round(f.x), Math.round(f.y), f.s, f.s);
     });
     vctx.globalAlpha = 1;
@@ -1251,12 +1270,12 @@
     for (const d of draw) {
       if (d.o) {
         if (d.o.t === 'captureTree') {
-          const id=d.o.team||'center', img=Art.snowyFir();
+          const id=d.o.team||'center', img=Art.bigTree(0,true);
           const s=CaptureArt.size(id==='center',G.capture?.trees.find(t=>t.id===id));
           sctx.save();
           sctx.translate(d.o.wx+8-cx,d.o.wy+12-cy);
-          sctx.scale(s,s);
-          Art.castShadow(sctx,img,-62,0,151,sun.x,sun.y,1);
+          sctx.scale(s*104/64,s*1.5);
+          Art.castShadow(sctx,img,-32,0,100,sun.x,sun.y,1);
           sctx.restore();
           continue;
         }

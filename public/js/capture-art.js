@@ -1,6 +1,7 @@
 (function () {
   const grove = new Map(), stands = new Map();
-  const slots = [[-9,-109],[23,-76],[-26,-54],[12,-43],[7,-98],[-15,-83],[2,-63],[34,-35],[-34,-38],[9,-118],[-7,-47],[15,-66],[-20,-67],[-2,-30]];
+  // Progresses from the heavy lower boughs to the crown, in both match and settlement.
+  const slots = [[-5,-23],[-32,-27],[26,-29],[9,-39],[-19,-43],[35,-46],[-35,-49],[20,-59],[-4,-63],[-23,-68],[16,-80],[-10,-86],[5,-100],[-4,-110]];
   const rect = (c,col,x,y,w,h) => { c.fillStyle=col; c.fillRect(Math.round(x),Math.round(y),w,h); };
   function poly(c,col,points) {
     c.fillStyle=col; c.beginPath();
@@ -27,10 +28,10 @@
     c.restore();
   }
 
-  const size = (center, tree) => center ? .93 : .58 + .010 * ((tree?.levels?.[0] ?? 1) + (tree?.levels?.[1] ?? 1) - 2) + .015 * Math.min(15,tree?.items?.length ?? 0);
-  function locate(item, center = false) {
+  const size = (center, tree) => center ? 1.08 : .75 + .014 * ((tree?.levels?.[0] ?? 1) + (tree?.levels?.[1] ?? 1) - 2) + .012 * Math.min(15,tree?.items?.length ?? 0);
+  function locate(item, center = false, complete = true) {
     const [star,,slot] = item;
-    if (star && (center || slot===0)) return [0,-151,1.13];
+    if (star && slot===0) return center || complete ? [0,-137,1.13] : [15,-22,.7];
     const i=slot||0, [x,y]=slots[i%slots.length];
     const layer=Math.floor(i/slots.length), dx=layer ? ((layer*5)%11)-5 : 0, dy=layer ? 4+((layer*7)%13) : 0;
     return [x+dx,y+dy,star ? .6 : layer ? .65 : 1];
@@ -39,14 +40,16 @@
   function makeTree(c,color,value,guard,center) {
     c.drawImage(Art.pile(1),-29,-12,42,17);
     c.drawImage(Art.pile(0),7,-10,30,14);
-    c.drawImage(Art.snowyFir(),-62,-151);
+    c.imageSmoothingEnabled=false;
+    c.drawImage(Art.bigTree(0,true),-52,-150,104,150);
     if (!center) {
       const { P, shade }=window.__art;
-      const w=19+guard, h=5+Math.floor(value/3);
+      const w=25+guard, h=8+Math.floor(value/3);
       rect(c,P.wood[1],-w/2,-h-2,w,h+2);
       rect(c,P.wood[3],-w/2+2,-h-1,w-4,h);
       rect(c,shade(color,.82),-w/2+3,-h,w-6,Math.max(2,h-3));
       rect(c,P.snow[4],-w/2,-h-3,w-2,2);
+      rect(c,P.gold[3],-2,-h+2,4,3);
       if (guard>=4) for (const x of [-w/2+1,w/2-3]) rect(c,P.gold[guard>=7?4:2],x,-h,2,h);
     }
   }
@@ -63,14 +66,26 @@
     }
     c.save(); c.translate(Math.round(x),Math.round(y)); c.scale(s,s); c.imageSmoothingEnabled=false;
     if (opt.sway) c.rotate(opt.sway);
-    c.drawImage(grove.get(key),-65,-174);
+    const art=grove.get(key);
+    c.drawImage(opt.light ? opt.light(art) : art,-65,-174);
     for (const [i,item] of (tree.items||[]).entries()) {
-      if (item[0] && !center && !tree.complete) continue;
-      const [dx,dy,r]=locate(item,center), active=i===opt.active;
+      const [dx,dy,r]=locate(item,center,tree.complete), active=i===opt.active;
+      const itemKey=`${+item[0]}:${item[2]}`;
+      const glow=opt.glows?.get(itemKey)||0;
+      const stripping=tree.stripping?.[0]===item[0]&&tree.stripping?.[2]===item[2];
+      const wave=opt.time ? Math.max(0,Math.sin(opt.time*2.6+i*2.39))**9 : 0;
       c.save();
-      if (opt.count!=null && i>=opt.count) c.globalAlpha=.31;
-      if (active) { const pulse=opt.pulse||0; pixel(c,'#fff6bd99',dx,dy,9+pulse*5); jewel(c,dx,dy-pulse*6,item[0],item[1],item[3],r*(1+pulse*.42)); }
-      else jewel(c,dx,dy,item[0],item[1],item[3],r);
+      if (opt.count!=null && i>=opt.count) { c.restore(); continue; }
+      const pulse=active ? opt.pulse||0 : Math.max(glow,stripping ? .52+wave*.22 : 0);
+      if(pulse>.03) {
+        c.save(); c.globalAlpha*=.24+pulse*.44;
+        pixel(c,'#fff4b0',dx,dy,7+pulse*5); c.restore();
+      }
+      jewel(c,dx,dy-(active ? pulse*5 : 0),item[0],item[1],item[3],r*(1+pulse*.17));
+      if (wave>.15||pulse>.06) {
+        c.save(); c.globalAlpha*=Math.min(1,wave*.85+pulse*.75);
+        pixel(c,'#fff7dc',dx+6,dy-6,2+Math.floor(pulse*2)); c.restore();
+      }
       c.restore();
     }
     c.restore();
@@ -96,19 +111,10 @@
       if (stands.size>64) stands.clear();
       const cv=document.createElement('canvas'); cv.width=84; cv.height=75;
       const p=cv.getContext('2d'); p.translate(42,57);
-      const vx=Math.round(o.fx*8), vy=Math.round(o.fy*6), awayX=-vx*.5, awayY=-vy*.5;
+      const vx=Math.round(o.fx*4), vy=Math.round(o.fy*3);
       const { P, H, ramp, shade }=window.__art;
       for (const x of [-20,17]) { rect(p,P.wood[1],x,-41,4,44); rect(p,P.wood[4],x+1,-40,1,41); }
-      rect(p,'#14574f',awayX-6,awayY-20,12,13); rect(p,'#ffd3ad',awayX-5,awayY-28,10,9);
-      rect(p,'#593348',awayX-6,awayY-30,12,5); rect(p,'#fff19a',awayX-8,awayY-30,16,2);
-      rect(p,'#382c38',awayX-3,awayY-24,1,1); rect(p,'#382c38',awayX+2,awayY-24,1,1);
-      for(let y=-10;y<=3;y++) for(let x=-18;x<18;x++) {
-        rect(p,ramp(P.wood,.63-x*.011+(H(x>>2,y,17)-.5)*.25-(y%4===0?.30:0),x,y),vx+x,vy+y,1,1);
-      }
-      rect(p,P.wood[1],vx-19,vy-13,38,3); rect(p,P.wood[5],vx-18,vy-14,36,2);
-      rect(p,'#59412d',vx-7,vy-7,14,7); rect(p,'#ffef87',vx-5,vy-6,10,5);
-      rect(p,'#69cde5',vx+8,vy-21,6,9); rect(p,'#ffe384',vx+9,vy-18,4,5); rect(p,'#dbf8fe',vx+8,vy-22,6,2);
-      rect(p,'#ffcf4b',vx-14,vy-16,5,4);
+      p.drawImage(Art.objectSprite({t:'counter'}).img,vx-24,vy-34);
       // Snow over overlapping shingles, with the team fabric showing below the eave.
       for(let y=-52;y<=-33;y++) {
         const half=Math.min(25,15+(y+52)*.68)|0;

@@ -176,30 +176,6 @@
   }
   const SNOWT = [P.snow[2], P.snow[3], P.snow[4], P.snow[5], P.snow[6]];
 
-  // Same stepped pine palette at native ornament-tree resolution, not an enlarged small sprite.
-  function snowyFir() {
-    return cached('snowy-fir-capture', 124, 155, b => {
-      const cx=62;
-      for (let y=128;y<153;y++) for (let x=cx-7;x<=cx+7;x++) {
-        b.p(x,y,ramp(P.bark,.76-(x-cx+7)*.047+(H(x,y>>2,15)-.5)*.33,x,y));
-      }
-      for (const [i,[top,bottom,wide]] of [[61,133,58],[42,109,49],[23,85,38],[1,60,26]].entries()) {
-        for (let y=top;y<=bottom+2;y++) {
-          const k=(y-top)/(bottom-top), width=wide*Math.min(1,k)**.76;
-          for (let x=Math.ceil(cx-width);x<=cx+width;x++) {
-            const dx=x-cx, ex=dx/Math.max(1,width), grain=H(x>>1,y>>1,i+5)-.5;
-            if (y>bottom-3 && H(x>>2,2,i+10)>(bottom+3-y)*.17) continue;
-            const lip=.68+.085*Math.sin(dx*.25+i)+.048*Math.sin(dx*.62-i)+grain*.06;
-            const light=.77-.24*ex+grain*.14;
-            const outer= Math.abs(ex)>.86;
-            const drift = k>.83 && Math.abs(ex)>.49 && H(x>>2,y>>2,i+27)>.79;
-            if (drift || k<lip && (!outer || k<lip-.08)) b.p(x,y,ramp(SNOWT,light-k*.12,x,y));
-            else b.p(x,y,ramp(P.pine,light-k*.22-(k<lip+.035||outer?.23:0),x,y));
-          }
-        }
-      }
-    },false);
-  }
 
   // ----------------------------------------------------------- 풀숲 · 바위 · 눈더미 · 구덩이
   function bush(v = 0) {
@@ -409,8 +385,8 @@
   }
 
   // ----------------------------------------------------------- 8단계: 광장 큰 트리 · 세로 울타리 · 눈 둔덕 · 큰 바위
-  function bigTree(frame = 0) {
-    return cached(`bigtree8_${frame}`, 64, 100, (b) => {
+  function bigTree(frame = 0, bare = false) {
+    return cached(bare ? 'bigtree-capture-bare' : `bigtree8_${frame}`, 64, 100, (b) => {
       const cx = 32;
       for (let y = 86; y < 98; y++) for (let x = cx - 4; x <= cx + 4; x++) b.p(x, y, ramp(P.bark, 0.8 - (x - cx + 4) * 0.1 + (y > 95 ? -0.3 : 0), x, y));
       const tiers = [[14, 30, 9], [24, 44, 15], [36, 60, 21], [50, 76, 26], [64, 90, 30]];
@@ -431,10 +407,13 @@
           b.p(x, y, ramp(P.pine, lv, x, y));
           // 금빛 줄 장식 (비스듬히 감김)
           const g = (y - y0) - dx * 0.45 - hgt * 0.55;
-          if (Math.abs(g) < 0.7 && y > sb + 1) b.p(x, y, (x + y) % 3 ? P.gold[4] : P.gold[3]);
-          else if (y > sb + 2 && H(x, y, 21 + i) > 0.93) bulbs.push([x, y]);
+          if (!bare) {
+            if (Math.abs(g) < 0.7 && y > sb + 1) b.p(x, y, (x + y) % 3 ? P.gold[4] : P.gold[3]);
+            else if (y > sb + 2 && H(x, y, 21 + i) > 0.93) bulbs.push([x, y]);
+          }
         }
       });
+      if (bare) return;
       const BUL = ['#ff5b5b', '#ffd95c', '#7ad8ff', '#ff9cf2', '#9dff8a', '#ffffff'];
       bulbs.forEach(([x, y], k) => { const on = (k + frame) % 5 !== 0; b.p(x, y, on ? BUL[k % BUL.length] : shade(BUL[k % BUL.length], 0.55)); if (on && k % 4 === 0) b.p(x, y - 1, '#ffffff'); });
       // 빨간·금색 방울
@@ -499,5 +478,5 @@
   function override(name, img) {
     oldOverride(name, img); A.override(name, img);
   }
-  Object.assign(Old, { override, bigTree, renderGround, tree, snowyFir, bush, rock, pile, hole, snowman, lamp, gift, fence, hqFront, hqRoof, hqBack, hqSide, objectSprite, castShadow: A.castShadow, lightSprite: A.lightSprite, silhouetteOf: A.silhouetteOf });
+  Object.assign(Old, { override, bigTree, renderGround, tree, bush, rock, pile, hole, snowman, lamp, gift, fence, hqFront, hqRoof, hqBack, hqSide, objectSprite, castShadow: A.castShadow, lightSprite: A.lightSprite, silhouetteOf: A.silhouetteOf });
 })();

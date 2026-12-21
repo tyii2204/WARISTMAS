@@ -117,7 +117,7 @@
 
     // 2) 기지(본부) 자리
     const order = SLOT_ORDER[Math.min(8, Math.max(1, bases.length))] || SLOT_ORDER[8];
-    const baseInfo = opt.captureLayout?.homes || bases.map((b, k) => {
+    const baseInfo = bases.map((b, k) => {
       if (scene) {
         const side = k % 2, rank = Math.floor(k / 2), count = Math.ceil((bases.length - side) / 2);
         const bx = side ? W - 11 : 10;
@@ -130,9 +130,7 @@
       return { id: b.id, color: b.color, x: bx, y: by, snowman: { x: bx + 3, y: by + 5 }, spawn: { x: bx, y: by + 4 }, door: { x: bx, y: by + 2 } };
     });
 
-    if (opt.captureLayout) {
-      opt.captureLayout.paint({setG, reserve, addSolid, objects, inb});
-    } else paintOriginalLayout();
+    paintOriginalLayout();
 
     function paintOriginalLayout() {
     // 3) 가운데 광장: 큰 트리 둘레 원형 길 (8단계 — 참고 그림처럼 길이 트리로 모임)
@@ -324,7 +322,7 @@
     for (let y = 6; y < H - 6; y++) for (let x = 6; x < W - 6; x++) {
       if (!free(x, y) || reserved[idx(x, y)] || keep[idx(x, y)] || ground[idx(x, y)] !== 's') continue;
       const f = fbm(x, y, seed + 11);
-      const lakeShore = grove && !opt.captureLayout && Math.abs(Math.hypot((x - mx + 8) / 9, (y - my - 4) / 7) - 1.43) < .42;
+      const lakeShore = grove && Math.abs(Math.hypot((x - mx + 8) / 9, (y - my - 4) / 7) - 1.43) < .42;
       if (f > (lakeShore ? .48 : grove ? .58 : .64) && hash(x, y, seed + 21) < (lakeShore ? .46 : .3)) {
         let near = false;
         for (let j = -2; j <= 2 && !near; j++) for (let i = -1; i <= 1; i++) if (treeAt[idx(x + i, y + j)]) { near = true; break; }
@@ -421,16 +419,24 @@
   }
 
   const captureMaps = [
-    { seed: 54191, scene: 'plaza', name: '눈꽃 광장', w: 59, h: 51 },
-    { seed: 17317, scene: 'market', name: '별빛 장터', w: 63, h: 47 },
-    { seed: 7819, scene: 'grove', name: '전나무 정원', w: 61, h: 51 }
+    { seed: 54191, scene: 'plaza', name: '눈꽃 광장' },
+    { seed: 17317, scene: 'creek', name: '별빛 장터' },
+    { seed: 7819, scene: 'grove', name: '전나무 정원' }
   ];
   function generateCapture(index, bases) {
     const spec = captureMaps[index % captureMaps.length];
-    const { seed, w, h, scene } = spec, cx = w >> 1, cy = h >> 1;
+    const { seed, scene } = spec;
+    const original = generate(seed,bases,{...winterSize(bases.length),scene,piles:0});
+    const {w,h} = original, cx=w>>1, cy=h>>1, market=scene==='creek';
+    const ground = Array.from(original.ground,tile=>'sbdg'.includes(tile)?tile:'s');
+    const solid = new Uint8Array(w*h), bush = new Uint8Array(w*h), clearProps=new Uint8Array(w*h), artwork=[];
+    const inb = (x,y)=>x>=0&&x<w&&y>=0&&y<h;
+    const setG = (x,y,c)=>{if(inb(x,y)) ground[y*w+x]=c;};
+    const addSolid = (x,y,n=1)=>{for(let i=0;i<n;i++) if(inb(x+i,y)) solid[y*w+x+i]=1;};
+    const reserve = (x,y,n)=>{for(let j=-n;j<=n;j++) for(let i=-n;i<=n;i++) if(i*i+j*j<=n*n&&inb(x+i,y+j)) clearProps[(y+j)*w+x+i]=1;};
     const trees = [];
     const homes = bases.map((b,i) => {
-      const a = Math.PI * (scene === 'plaza' ? 1 : scene === 'market' ? .90 : 1.13) + i * 2 * Math.PI / bases.length;
+      const a = Math.PI * (scene === 'plaza' ? 1 : market ? .90 : 1.13) + i * 2 * Math.PI / bases.length;
       const x = Math.round(cx + (cx - 9) * Math.cos(a)), y = Math.round(cy + (cy - 9) * Math.sin(a));
       const d = Math.hypot(cx - x, cy - y), fx = (cx - x) / d, fy = (cy - y) / d;
       const shop = { x:x - Math.round(fx * 3), y:y - Math.round(fy * 3), fx, fy };
@@ -456,24 +462,28 @@
         treeAt(b.x+Math.round(fx*4),b.y+Math.round(fy*4),b.id,b.color);
         put('captureStall',b.shop.x,b.shop.y,{fx,fy,color:b.color});
       }
-      const patch = (px,py,rx,ry,ring=false) => {
+      const patch = (px,py,rx,ry,tile) => {
         for (let y=Math.floor(py-ry-1);y<=py+ry+1;y++) for (let x=Math.floor(px-rx-1);x<=px+rx+1;x++) {
           const r=Math.hypot((x-px)/rx,(y-py)/ry)+(noise(x,y,3,seed+23)-.5)*.22;
           if (r<1.23) reserve(x,y,1);
-          if (r<1 && (!ring || r>.70)) setG(x,y,'g');
+          if (r<1) setG(x,y,tile);
         }
       };
-      patch(cx,cy,scene==='plaza'?9:7,scene==='plaza'?7:5,true);
+      for (let y=cy-8;y<=cy+8;y++) for (let x=cx-9;x<=cx+9;x++) {
+        if (ground[y*w+x]==='b') setG(x,y,'g');
+      }
+      patch(cx,cy,5.5,3.5,'b');
+      reserve(cx,cy,5);
       for (const side of [-1,1]) {
         put('lamp',cx+side*6,cy+2);
         put('gift',cx+side*3,cy+1,{v:1,color:side<0?'#e5483f':'#3f88c4'});
         put('gift',cx+side*2,cy-1,{v:0});
-        if (scene==='market') {
+        if (market) {
           put('lamp',cx+side*12,cy-5);
           for (let d=0;d<3;d++) put('fenceH',cx+side*(10+d),cy-7);
           put('gift',cx+side*11,cy-6,{v:1,color:'#b95b48'});
         } else if (scene==='grove') {
-          put('tree',cx+side*10,cy-5,{v:1});
+          put('tree',cx+side*10,cy-5,{v:1,deco:1});
           put('tree',cx+side*12,cy-3,{v:2});
           put('rock',cx+side*9,cy+5,{v:1,big:true});
         } else {
@@ -484,19 +494,20 @@
       for (const [i,b] of homes.entries()) {
         const {fx,fy}=b.shop;
         const prop = (t,f,s,extra) => put(t,Math.round(b.x+f*fx-s*fy),Math.round(b.y+f*fy+s*fx),extra);
-        patch(b.x,b.y,5.6,4.2);
-        patch(b.shop.x,b.shop.y,3.3,2.6);
-        // Packed-snow track curves around the team's fir; the snowfield stays open on either side.
-        const length=Math.hypot(cx-b.x,cy-b.y), bend=scene==='grove'?4:scene==='market'?3:2;
-        for (let d=3;d<length-5;d+=.65) {
+        patch(b.x,b.y,4.6,3.5,'g');
+        patch(b.shop.x,b.shop.y,2.7,1.7,'b');
+        // Connect the replacement camps to the original paths and clearing.
+        const length=Math.hypot(cx-b.x,cy-b.y), bend=scene==='grove'?5:market?4:3;
+        for (let d=3;d<length-6;d+=.55) {
           const side=Math.sin(Math.PI*d/length)*bend*(i%2?-1:1), x=b.x+d*fx-side*fy, y=b.y+d*fy+side*fx;
-          reserve(Math.round(x),Math.round(y),2);
-          if (hash(Math.round(x),Math.round(y),seed+31)>.16) setG(Math.round(x),Math.round(y),'g');
+          const px=Math.round(x),py=Math.round(y);
+          reserve(px,py,2);
+          for(let j=-1;j<=1;j++) for(let k=-1;k<=1;k++) if(Math.hypot(px+k-x,py+j-y)<1.33) setG(px+k,py+j,'d');
         }
         for (const s of [-1,1]) {
           prop('lamp',1,s*3.5);
           prop('gift',3.8,s*2.4,{v:s<0?0:1,color:b.color});
-          prop('tree',-4.9,s*4.6,{v:s<0?1:2});
+          prop('tree',-4.9,s*4.6,{v:s<0?1:2,deco:s<0?1:0});
           prop('tuft',2,s*5,{v:2});
           for (const f of [-3,-2]) prop(Math.abs(fx)>Math.abs(fy)?'fenceH':'fenceV',f,s*4.6);
         }
@@ -504,8 +515,27 @@
         prop('deco',-3.4,3.1,{v:'logs'});
       }
     };
-    const world=generate(seed,bases,{w,h,scene,piles:0,captureLayout:{homes,paint}});
-    return {...world,bridge:undefined,scene,captureMap:spec.name,trees};
+    paint({setG,reserve,addSolid,objects:artwork,inb});
+    const oldTree=original.objects.find(o=>o.t==='bigtree');
+    const scenery=original.objects.filter(o=>{
+      if (!['tree','bush','rock','fenceH','fenceV','lamp','gift','tuft','deco'].includes(o.t) || o.ring || o.bridgeRail || !inb(o.x,o.y)) return false;
+      const i=o.y*w+o.x;
+      if (clearProps[i]) return false;
+      if (original.bases.some(b=>Math.abs(o.x-b.x)<=8&&Math.abs(o.y-b.y)<=8)) return false;
+      return !oldTree || Math.hypot(o.x-oldTree.x,o.y-oldTree.y)>4;
+    }).map(o=>o.t==='tree'&&!o.edge&&!o.deco&&hash(o.x,o.y,seed+91)<.28?{...o,deco:1}:o);
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(Math.min(x,y,w-x-1,h-y-1)<3) addSolid(x,y);
+    for (const o of scenery) {
+      const i=o.y*w+o.x;
+      if(o.t==='bush') bush[i]=1;
+      else if(o.t!=='tuft'&&(original.solid[i]==='1'||o.t==='lamp')) addSolid(o.x,o.y);
+    }
+    const objects=[...scenery,...artwork].sort((a,b)=>a.y-b.y||a.x-b.x);
+    return {seed,w,h,scene,tile:TILE,ground:ground.join(''),solid:solid.join(''),bush:bush.join(''),objects,bases:homes,piles:[],captureMap:spec.name,trees};
   }
-  return { generate, generateCapture, captureMaps, scenes, winterSize, solidAt, feetBlocked, feetAtGate, inWater, TILE, hash, noise, HQ, inHQ };
+  function onCaptureStone(w,x,y) {
+    const tree=(w.capture?.trees || w.trees)?.find(t=>t.id==='center');
+    return !!tree && Math.abs(x-tree.x)<TILE*6 && Math.abs(y-tree.y)<TILE*4 && w.ground[Math.floor(y/TILE)*w.w+Math.floor(x/TILE)]==='b';
+  }
+  return { generate, generateCapture, captureMaps, scenes, winterSize, solidAt, feetBlocked, feetAtGate, inWater, onCaptureStone, TILE, hash, noise, HQ, inHQ };
 });

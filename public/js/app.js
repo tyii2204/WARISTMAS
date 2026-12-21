@@ -1029,24 +1029,29 @@
       <div class="ct-name"><i></i><strong>${esc(t.name)}</strong><span>${t.place}위</span></div>
       <canvas width="150" height="169" aria-hidden="true"></canvas>
       <p class="ct-progress">${final ? '마지막 라운드 · ' : ''}${esc(treeProgress(t.tree))}</p>
-      <div class="ct-count"><b>0</b>점 <span></span></div>
-      <div class="ct-points">${final ? `누적 ${t.points}승점` : `+${t.pts}승점 · 누적 ${t.total}`}</div>
+      <div class="ct-count">${final ? '누적 ' : '+'}<b>${final ? rankNumber.format(t.points) : '0'}</b>승점 <span aria-hidden="true"></span></div>
+      ${final ? '' : `<div class="ct-points">누적 <b>${rankNumber.format(t.total-t.pts)}</b>승점</div>`}
     </article>`).join('');
     const cards=[...box.children].map((el,i)=>{
       const row=rows[i], tree={ ...row.tree,color:row.color }, cv=el.querySelector('canvas');
       const totals=(tree.items||[]).reduce((a,o)=>{ a.push(a.at(-1)+o[4]);return a; },[0]);
-      return {cv,tree,totals,count:el.querySelector('.ct-count b'),bump:el.querySelector('.ct-count span'),score:row.score};
+      return {cv,tree,totals,count:el.querySelector('.ct-count b'),bump:el.querySelector('.ct-count span'),total:el.querySelector('.ct-points b'),earned:row.pts,prior:row.total-row.pts};
     });
     const max=Math.max(0,...cards.map(card=>card.totals.length-1));
+    function showComplete(c) {
+      paintTree(c.cv,c.tree,{scale:.95});
+      if (!final) { c.count.textContent=rankNumber.format(c.earned); c.total.textContent=rankNumber.format(c.prior+c.earned); }
+      c.bump.textContent='';
+    }
     function end() {
       cancelAnimationFrame(reveal.frame); reveal.captureFinish=null; reveal.done=true; skip.classList.add('hidden');
-      for (const c of cards) { paintTree(c.cv,c.tree,{scale:.95}); c.count.textContent=rankNumber.format(c.score); c.bump.textContent=''; }
+      cards.forEach(showComplete);
       if (!final) renderResult();
     }
     if (final || reduced.matches || !max) {
       // Final/instant rendering runs inside renderResult, so don't call it recursively.
       reveal.done=true;
-      for (const c of cards) { paintTree(c.cv,c.tree,{scale:.95}); c.count.textContent=rankNumber.format(c.score); }
+      cards.forEach(showComplete);
       return;
     }
     reveal.captureFinish=end; reveal.done=false; skip.classList.remove('hidden');
@@ -1061,7 +1066,7 @@
       const pulse=index<0 ? 0 : Math.sin(Math.PI*Math.min(1,(elapsed%gap)/gap));
       for (const c of cards) {
         const n=c.totals.length-1, count=Math.min(n,index+1), active=index<n ? index : -1;
-        if (index!==previous || previous===-1) { c.count.textContent=rankNumber.format(c.totals[count]); c.bump.textContent=active>=0 ? `+${rankNumber.format(c.tree.items[active][4])}` : ''; }
+        if (index!==previous || previous===-1) { c.count.textContent=rankNumber.format(c.totals[count]); c.total.textContent=rankNumber.format(c.prior+c.totals[count]); c.bump.textContent=active>=0 ? `+${c.tree.items[active][4]}` : ''; }
         if (active>=0 || index<=n) paintTree(c.cv,c.tree,{scale:.95,count,active,pulse});
       }
       previous=index; reveal.frame=requestAnimationFrame(step);
@@ -1079,10 +1084,10 @@
     const names = final ? rows.filter(t => t.place === 1).map(t => t.name) : rows.filter(t => data.winners.includes(t.id)).map(t => t.name);
     const stable = WGame.G.world?.bases.map(b => b.id) || [];
     const summary = [...rows].sort((a,b) => stable.indexOf(a.id) - stable.indexOf(b.id));
-    win.innerHTML = `<b>${esc(names.length ? `${names.length > 1 ? '공동 ' : ''}${final ? '우승' : '승리'}: ${names.join(', ')}` : '무승부 · 획득 승점 없음')}</b><div class="simple-score" aria-label="누적 점수">${summary.map(t => `<span><small><i style="background:${t.color}"></i>${esc(t.name)}</small> <strong>${final ? t.points : t.total}</strong></span>`).join('<span aria-hidden="true">:</span>')}</div>`;
-    $('#result-teams-title').textContent = capture ? (final ? '마지막 트리 · 경기 누적 점수' : '팀별 트리와 장식 점수') : '팀별 승점';
+    win.innerHTML = `<b>${esc(names.length ? `${names.length > 1 ? '공동 ' : ''}${final ? '우승' : '승리'}: ${names.join(', ')}` : '무승부 · 획득 승점 없음')}</b>${capture ? '' : `<div class="simple-score" aria-label="누적 점수">${summary.map(t => `<span><small><i style="background:${t.color}"></i>${esc(t.name)}</small> <strong>${final ? t.points : t.total}</strong></span>`).join('<span aria-hidden="true">:</span>')}</div>`}`;
+    $('#result-teams-title').textContent = capture ? (final ? '마지막 트리 · 누적 승점' : '팀별 트리와 승점') : '팀별 승점';
     if (capture) return captureSettlement(rows,me,final);
-    $('#result-teams').innerHTML = rows.map(t => `<article class="rt ${t.id === me ? 'mine' : ''}"><div class="rt-name"><i style="background:${t.color}"></i><span>${esc(t.name)}</span></div><div class="rt-pts">${final ? `${t.points}승점` : `+${t.pts} · 누적 ${t.total}`}</div>${capture ? `<div class="rt-meta">${t.place}위 · ${final ? '' : `장식 ${t.count}개 · `}${rankNumber.format(t.score)}점</div>` : ''}</article>`).join('');
+    $('#result-teams').innerHTML = rows.map(t => `<article class="rt ${t.id === me ? 'mine' : ''}"><div class="rt-name"><i style="background:${t.color}"></i><span>${esc(t.name)}</span></div><div class="rt-pts">${final ? `${t.points}승점` : `+${t.pts} · 누적 ${t.total}`}</div></article>`).join('');
     reveal.done = true;
   }
   function renderRoundResult(g, me, last) {
@@ -1563,7 +1568,7 @@
     return ids.map(id => {
       const upgrade = w.capture?.upgrades[id]; if (!upgrade) return '';
       const level = me.growth?.[id] || 1, cost = upgrade.base * level;
-      const benefit = id === 'ornamentCarry' ? `한 번에 ${level}개` : id === 'treeValue' ? `기본 가치 +${(level - 1) * upgrade.step}%` : `상대가 떼는 시간 +${(level - 1) * upgrade.step / 1000}초`;
+      const benefit = id === 'ornamentCarry' ? `한 번에 ${level}개` : id === 'treeValue' ? '트리 크기 증가 · 승점은 그대로' : `상대가 떼는 시간 +${(level - 1) * upgrade.step / 1000}초`;
       return `<div class="shop-row"><div class="si"><div class="sn">${esc(upgrade.label)} · ${level}단계</div><div class="sd">${benefit}</div>${lvTrack(level)}</div>${level < 10 ? `<button type="button" class="btn btn-primary" data-upgrade="${id}" ${wallet(me) < cost ? 'disabled' : ''}>${goldText(cost)}</button>` : ''}</div>`;
     }).join('');
   }
@@ -1829,7 +1834,7 @@
       const v = sm[b.id] ?? max, pct = Math.max(0, Math.min(100, v / max * 100)), out = el.has(b.id);
       const hit = snowPrev[b.id] != null && snowPrev[b.id] - v > 1;
       const tally = scores.get(b.id);
-      if (w.capture) return `<div class="sn-team ${b.id === myBase ? 'mine' : ''}"><div class="sn-name"><i style="background:${b.color}"></i>${esc(b.name)}<b>장식 ${WGame.G.capture?.counts[b.id] ?? '—'}</b></div><div class="sn-tally"><b>${rankNumber.format(tally?.score || 0)}점</b></div></div>`;
+      if (w.capture) return `<div class="sn-team ${b.id === myBase ? 'mine' : ''}"><div class="sn-name"><i style="background:${b.color}"></i>${esc(b.name)}<b>장식 ${WGame.G.capture?.counts[b.id] ?? '—'}</b></div><div class="sn-tally"><b>현재 ${rankNumber.format(tally?.score || 0)}승점</b></div></div>`;
       const value = pointsOn ? tally?.points : tally?.score;
       const status = out ? '탈락' : r.game?.tiebreak ? (r.game.duelSides?.includes(b.id) ? '생존' : '관전') : v <= 0 ? '부활 불가' : `HP ${Math.ceil(pct)}%`;
       const mine = b.id === myBase;
@@ -2102,7 +2107,7 @@
     $('#board-body').innerHTML = r.sides.map(sd => {
       const pct = Math.max(0, Math.min(100, sd.snowman / r.max * 100));
       let h = `<div class="bd-side ${sd.mine ? 'mine' : ''}"><div class="bd-head"><i style="background:${sd.color}"></i><b>${esc(sd.name || '')}</b>${sd.mine ? '<span class="chip">우리</span>' : ''}<span class="spacer"></span><span class="bd-kd">처치 ${sd.kills} · 사망 ${sd.deaths}</span></div>
-        ${sd.tree ? `<div class="bd-snow">트리 장식 ${sd.tree.count}개 · ${rankNumber.format(sd.tree.score)}점</div>` : `<div class="bd-snow" title="눈사람"><span>눈사람</span><div class="sn-bar"><i style="width:${pct}%;background:${pct > 50 ? '#7ad8ff' : pct > 25 ? '#ffd166' : '#ff6b6b'}"></i></div><b>${sd.elim ? '탈락' : sd.snowman}</b></div>`}`;
+        ${sd.tree ? `<div class="bd-snow">트리 장식 ${sd.tree.count}개 · 현재 ${rankNumber.format(sd.tree.points)}승점</div>` : `<div class="bd-snow" title="눈사람"><span>눈사람</span><div class="sn-bar"><i style="width:${pct}%;background:${pct > 50 ? '#7ad8ff' : pct > 25 ? '#ffd166' : '#ff6b6b'}"></i></div><b>${sd.elim ? '탈락' : sd.snowman}</b></div>`}`;
       if (sd.mine) {
         if (!sd.tree) h += `<div class="bd-vault"><i class="coin-ico"></i>${team ? '팀 금고' : '금고'} <b>${sd.vault.toLocaleString()}G</b></div>`;
         h += sd.players.map(p => `<div class="bd-pl"><div class="bd-pn"><b>${esc(p.name)}${p.me ? ' (나)' : ''}</b><span>${p.gold.toLocaleString()}G · 처치 ${p.kills} · 사망 ${p.deaths}</span></div></div>`).join('');
