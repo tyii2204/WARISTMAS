@@ -593,7 +593,7 @@ function nextRound(room) {
   room.game.round += 1;
   room.game.prepareReady = new Set();
   room.game.sunriseAt = now();
-  room.game.sunSpan = (room.settings.gatherSec + room.settings.battleSec + 30) * 1000;
+  room.game.sunSpan = (Capture.enabled(room) ? room.settings.prepareSec + room.settings.battleSec : room.settings.gatherSec + room.settings.battleSec + 30) * 1000;
   if (Capture.enabled(room)) { Game.prepareCaptureRound(room); return setPhase(room, 'prepare', room.settings.prepareSec); }
   setPhase(room, 'gather', room.settings.gatherSec);
 }

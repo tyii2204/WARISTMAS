@@ -87,6 +87,23 @@ const wait = async fn => { for (let n=0;n<180;n++) { if (fn()) return; await new
     assert.equal(Eco.invOf(r,a).gold,7000);
     await desk.waitForFunction(()=>WGame.G.capture?.trees.some(t=>t.id!=='center'));
     assert.ok(await desk.evaluate(()=>WGame.G.capture.trees.filter(t=>t.id!=='center').every(t=>t.items.length===0)));
+    const firstNight=g.night;
+    await desk.evaluate(()=>{
+      const fill=CanvasRenderingContext2D.prototype.fill, gate=Art.closedGate;
+      window.captureHqDraws=0;
+      CanvasRenderingContext2D.prototype.fill=function (...args) {
+        if (args[0]==='evenodd' && this.fillStyle==='rgba(9, 19, 42, 0.25)') window.captureHqDraws++;
+        return fill.apply(this,args);
+      };
+      Art.closedGate=function (...args) { window.captureHqDraws++; return gate.apply(this,args); };
+    });
+    for (const night of [false,true]) {
+      await desk.evaluate(n=>{ WGame.G.forceNight=n; },night);
+      await desk.waitForFunction(n=>WGame.G.night===n && WGame.G.flakes.length>0,night);
+      await desk.screenshot({path:`/tmp/opencode/solstice-prepare-${night?'night':'day'}.png`});
+    }
+    assert.equal(await desk.evaluate(()=>window.captureHqDraws),0);
+    await desk.evaluate(()=>{ WGame.G.forceNight=false; });
     await desk.locator('#btn-prepare-shop').click();
     assert.equal(await desk.locator('[data-stab=vault]').isVisible(),false);
     await desk.locator('[data-stab=tree]').click();
@@ -124,6 +141,7 @@ const wait = async fn => { for (let n=0;n<180;n++) { if (fn()) return; await new
       return projection && Math.abs(me.y-12-cam.y-innerHeight/(projection.zoom||WGame.G.zoom)/2)<4;
     });
     await desk.keyboard.press('e');
+    await desk.waitForFunction(()=>WGame.G.capture.trees[0].stripping?.[2]===0);
     await desk.locator('#cargo-hud').getByText('장식 1/2개 · 우리 팀 트리로').waitFor();
     assert.ok(await desk.evaluate(uid=>WGame.G.capture.carrying[uid]?.length===1,a));
     // Tap on the touch player to start detaching, then intercept the carrier with the actual tackle.
@@ -172,23 +190,25 @@ const wait = async fn => { for (let n=0;n<180;n++) { if (fn()) return; await new
     await wait(()=>two.ornaments.some(o=>o.star));
     Object.assign(two,point(home,0));
     await touch.locator('#final-kill-banner').getByText(/트리 완성!/).waitFor();
+    await touch.locator('#hud-snow .mine').getByText('현재 17승점',{exact:true}).waitFor();
     assert.equal(await touch.locator('#screen-game.finisher-active').count(),0);
     await touch.screenshot({path:'/tmp/opencode/grove-complete-mobile.png'});
     assert.ok(Rooms.adminSkipPhase(admin).ok);
     await desk.getByText('쟁탈전 라운드 정산',{exact:true}).waitFor();
     await desk.locator('#btn-result-skip').waitFor();
-    await desk.locator('.capture-result-tree .ct-count span').filter({hasText:'+100'}).first().waitFor();
+    await desk.locator('.capture-result-tree .ct-count span').getByText('+1',{exact:true}).first().waitFor();
     await touch.locator('#btn-result-skip').tap();
-    await touch.locator('.capture-result-tree.mine .ct-count b').getByText('1,700',{exact:true}).waitFor();
+    await touch.locator('.capture-result-tree.mine .ct-count b').getByText('17',{exact:true}).waitFor();
     const mobileTree = await touch.locator('.capture-result-tree.mine canvas').boundingBox();
     const mobileBody = await touch.locator('.result-body').boundingBox();
     assert.ok(mobileTree.y >= mobileBody.y && mobileTree.y + mobileTree.height <= mobileBody.y + mobileBody.height + 1);
     await touch.screenshot({path:'/tmp/opencode/grove-result-mobile.png'});
-    await desk.locator('.capture-result-tree .ct-count b').getByText('1,700',{exact:true}).waitFor();
+    await desk.locator('.capture-result-tree .ct-count b').getByText('17',{exact:true}).waitFor();
     await desk.screenshot({path:'/tmp/opencode/capture-result-desktop.png',animations:'disabled'});
     assert.equal(g.results[0].winner,opp);
     assert.ok((await emit(desk,'room:next')).ok && (await emit(touch,'room:next')).ok);
     await wait(() => g.round===2);
+    assert.equal(g.night,!firstNight);
     assert.equal(g.world.captureMap,'별빛 장터'); assert.equal(g.capture.teams[mine].items.length,0);
     assert.equal(g.capture.teams[opp].items.length,15); assert.equal(Eco.invOf(r,b).gold,36300);
     await Promise.all([desk,touch].map(p=>p.emulateMedia({reducedMotion:'reduce'})));
@@ -206,6 +226,7 @@ const wait = async fn => { for (let n=0;n<180;n++) { if (fn()) return; await new
       else assert.ok(Rooms.adminSkipPhase(admin).ok);
     }
     await desk.getByText('쟁탈전 최종 순위',{exact:true}).waitFor();
+    await desk.locator('.capture-result-tree .ct-count b').getByText('51',{exact:true}).waitFor();
     assert.equal(Profile.leaderboard(0,5,'capture').rows.find(u=>u.name==='CaptureTouch').score,1700);
     assert.equal(Profile.leaderboard(0,5,'team').total,0);
     await desk.locator('#btn-result-next').click();

@@ -1059,16 +1059,16 @@ function result(room) {
   const capture = Capture.enabled(room), survival = survivalOn(room);
   if (capture || survival) {
     const rows = capture ? Capture.rows(room,true) : g.world.bases.filter(b => g.survivalSides.has(b.id)).map(b => ({ id:b.id, name:b.name, color:b.color, score:0, melted:g.meltTick[b.id] })).sort((a,b) => b.melted - a.melted);
-    const metric = r => capture ? r.score : r.melted + (g.tiebreak?.melt && g.tiebreak.sides.includes(r.id) && !g.elim[r.id] ? 1 : 0);
+    const metric = r => capture ? r.points : r.melted + (g.tiebreak?.melt && g.tiebreak.sides.includes(r.id) && !g.elim[r.id] ? 1 : 0);
     if (g.tiebreak?.melt) rows.sort((a,b) => metric(b) - metric(a));
     const leaders = rows.filter(r => metric(r) === metric(rows[0]));
     const winners = g.tiebreak?.melt ? g.tiebreak.sides.filter(id => !g.elim[id]) : survival && leaders.length !== 1 ? [] : leaders.map(r => r.id);
     g.scoreSum ||= {};
     for (const [i, r] of rows.entries()) {
       r.place = i && metric(rows[i-1]) === metric(r) ? rows[i-1].place : i + 1;
-      r.win = winners.includes(r.id); r.pts = r.win ? 1 : 0;
+      r.win = winners.includes(r.id); r.pts = capture ? r.points : r.win ? 1 : 0;
       r.total = g.points[r.id] = (g.points[r.id] || 0) + r.pts;
-      g.scoreSum[r.id] = (g.scoreSum[r.id] || 0) + r.score;
+      if (!capture) g.scoreSum[r.id] = (g.scoreSum[r.id] || 0) + r.score;
     }
     return g.roundResult = { round:g.round, simple:capture ? 'capture' : 'survival', ranking:rows, winners, winner:winners.length === 1 ? winners[0] : null, draw:leaders.length > 1, tiebreak:!!g.tiebreak };
   }
