@@ -64,8 +64,19 @@ function leaderboard(page, pageSize) {
 }
 
 const MAX_LEVEL = 1000000;
+function rankingStatus() {
+  return db.prepare('SELECT max(id) AS season, (SELECT count(*) FROM ranking_stats) AS count FROM ranking_seasons').get();
+}
+const resetRanking = db.transaction((actor, expected) => {
+  const status = rankingStatus();
+  if (expected?.season !== status.season || expected?.count !== status.count || expected?.confirmed !== true) return { ok: false, error: '순위가 바뀌었어요. 초기화 버튼을 다시 눌러 범위를 확인해 주세요.' };
+  db.prepare('INSERT INTO ranking_archive SELECT ?, user_id, points, matches FROM ranking_stats').run(status.season);
+  db.prepare('DELETE FROM ranking_stats').run();
+  db.prepare('INSERT INTO ranking_seasons (started_at, started_by) VALUES (?, ?)').run(Date.now(), actor);
+  return { ok: true, ...rankingStatus() };
+});
 function setLevel(userId, level) {
   db.prepare('INSERT INTO profiles (user_id, xp) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET xp = excluded.xp').run(userId, xpFor(level, config.getValues()));
 }
 
-module.exports = { get, save, award, leaderboard, progress, removeAdminTitle, setLevel, MAX_LEVEL };
+module.exports = { get, save, award, leaderboard, rankingStatus, resetRanking, progress, removeAdminTitle, setLevel, MAX_LEVEL };

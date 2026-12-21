@@ -183,7 +183,7 @@ function createRoom(user, input, tutorial = false) {
     name, hostId: user.id, cfg,
     settings: sanitizeSettings(input || {}, cfg),
     status: 'lobby', players: new Map(), spectators: new Map(),
-    game: null, timers: {}, createdAt: now(), tutorial: tutorial ? { step: 'dig' } : null
+    game: null, timers: {}, createdAt: now(), tutorial: tutorial ? { step: 'move' } : null
   };
   rooms.set(room.id, room);
   const res = joinRoom(user, room.id, input.outfit);
@@ -356,7 +356,7 @@ function setReady(user, ready) {
       if (room.tutorial.step !== 'interest') return { ok: false, error: '먼저 연습 안내를 따라 해 보세요' };
       setPhase(room, 'battle', 0);
       Eco.vaultOf(room, 'practice').gold = 300;
-      tutorialStep(room, 'attack');
+      tutorialStep(room, 'snowman');
       return { ok: true };
     }
     if (ready) room.game.prepareReady.add(user.id); else room.game.prepareReady.delete(user.id);
@@ -522,7 +522,7 @@ function beginGame(room) {
   // 한 팀만 남았지만 털 금고가 있을 때: 남은 전투 시간을 줄임
   room.shortenBattle = (sec) => {
     const g = room.game; if (!rooms.has(room.id) || !g || g.phase !== 'battle') return;
-    const end = Math.min(g.phaseEndsAt || Infinity, now() + sec * 1000);
+    const end = now() + sec * 1000;
     g.phaseEndsAt = end; clearTimeout(room.timers.phase);
     room.timers.phase = setTimeout(() => onPhaseEnd(room), Math.max(0, end - now()));
     systemChat(room, `한 팀만 남았어요! ${Math.round((end - now()) / 1000)}초 안에 탈락한 팀의 금고를 털 수 있어요`);
@@ -542,11 +542,14 @@ function setPhase(room, phase, sec) {
   broadcastRoom(room);
 }
 
-const GUIDE = ['dig', 'tackle', 'bag', 'board', 'sell', 'buy', 'upgrade', 'deposit', 'interest', 'attack', 'loot', 'carry', 'done'];
+const GUIDE = ['move', 'sprint', 'dig', 'tackle', 'bag', 'board', 'sell', 'buy', 'upgrade', 'deposit', 'withdraw', 'interest', 'snowman', 'attack', 'special', 'ultimate', 'loot', 'carry', 'contribution', 'teamScore', 'done'];
+const TUTORIAL_NEXT = { snowman: 'attack', contribution: 'teamScore', teamScore: 'done' };
 const TUTORIAL_ACTIONS = {
+  move: [], sprint: [], snowman: ['tutorialNext'], contribution: ['tutorialNext'], teamScore: ['tutorialNext'],
   dig: ['dig', 'digCancel'], tackle: ['tackle'], bag: ['tutorialBag'], board: ['board', 'tutorialBoardDone'],
   sell: ['shopCheck', 'sell'], buy: ['shopCheck', 'ammo'], upgrade: ['shopCheck', 'upgrade'],
-  deposit: ['shopCheck', 'deposit'], interest: [], attack: ['throw', 'chargeStart', 'dig', 'digCancel'],
+  deposit: ['shopCheck', 'deposit'], withdraw: ['shopCheck', 'withdraw'], interest: [], attack: ['throw', 'chargeStart', 'dig', 'digCancel'],
+  special: ['throw', 'chargeStart'], ultimate: ['ult'],
   loot: ['loot', 'lootCancel', 'lootTake'], carry: [], done: []
 };
 function tutorialStep(room, step) { room.tutorial.step = step; broadcastRoom(room); }
@@ -561,13 +564,17 @@ function startTutorial(user, outfit) {
   Game.create(room, io, roomTeams(room), SOLO_HATS);
   setPhase(room, 'gather', 0);
   const g = room.game;
+  const start = g.pos.get(user.id);
+  const origin = { x: start.x, y: start.y };
   room.tutorialTick = () => {
     const step = room.tutorial.step, inv = Eco.invOf(room, user.id), s = g.pos.get(user.id);
+    if (step === 'move' && s && Math.hypot(s.x - origin.x, s.y - origin.y) >= 12) tutorialStep(room, 'sprint');
+    if (step === 'sprint' && s?.running) tutorialStep(room, 'dig');
     if (step === 'dig' && Eco.bagCount(inv)) tutorialStep(room, 'tackle');
     if (step === 'tackle' && room.tutorial.tackled && !s?.slide) tutorialStep(room, 'bag');
-    if (step === 'attack' && g.tutorialBotDown) tutorialStep(room, 'loot');
+    if (step === 'attack' && g.tutorialBotDown) { inv.ammo.frost = Math.max(inv.ammo.frost || 0, 6); Game.sendMe(room, user.id); tutorialStep(room, 'special'); }
     if (step === 'loot' && s?.cargo && !s.loot) tutorialStep(room, 'carry');
-    if (step === 'carry' && Eco.statOf(room, user.id).loot > 0) tutorialStep(room, 'done');
+    if (step === 'carry' && Eco.statOf(room, user.id).loot > 0) tutorialStep(room, 'contribution');
     else if (step === 'carry' && !s?.cargo) tutorialStep(room, 'loot');
   };
   return r;
@@ -726,9 +733,11 @@ function gameAction(user, name, payload) {
   const step = room.tutorial?.step;
   if (step && (!TUTORIAL_ACTIONS[step].includes(name) || payload?.fromVault === true ||
     name === 'ammo' && payload?.id !== 'basic' || name === 'upgrade' && payload?.stat !== 'move' ||
+    step === 'special' && name === 'throw' && payload?.ball !== 'frost' ||
     step === 'attack' && name === 'dig' && Eco.invOf(room, user.id).ammo.basic)) {
     return { ok: false, error: '지금은 위에 표시된 훈련만 할 수 있어요' };
   }
+  if (name === 'tutorialNext' && TUTORIAL_NEXT[step]) { tutorialStep(room, TUTORIAL_NEXT[step]); return { ok: true }; }
   if (name === 'emote') {
     const s = room.game.pos.get(user.id), emoji = payload?.emoji;
     if (!s || !['gather', 'prepare', 'battle'].includes(room.game.phase) || !['❤️', '😠', '👍', '😛', '🏆'].includes(emoji)) return { ok: false };
@@ -747,8 +756,14 @@ function gameAction(user, name, payload) {
     if (step === 'buy' && name === 'ammo') tutorialStep(room, 'upgrade');
     if (step === 'upgrade' && name === 'upgrade') tutorialStep(room, 'deposit');
     if (step === 'deposit' && name === 'deposit') {
-      Eco.applyInterest(room); Game.sendMe(room, user.id); tutorialStep(room, 'interest');
+      Eco.applyInterest(room); Game.sendMe(room, user.id); tutorialStep(room, 'withdraw');
     }
+    if (step === 'withdraw' && name === 'withdraw') tutorialStep(room, 'interest');
+    if (step === 'special' && name === 'throw') {
+      room.game.pos.get(user.id).ult = room.cfg.combat.ultChargeNeeded;
+      tutorialStep(room, 'ultimate');
+    }
+    if (step === 'ultimate' && name === 'ult') tutorialStep(room, 'loot');
   }
   return result;
 }

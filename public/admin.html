@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WARISTMAS 어드민</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=waristmas12">
-<link rel="stylesheet" href="/css/admin.css?v=waristmas12">
+<link rel="stylesheet" href="/css/style.css?v=match-finale">
+<link rel="stylesheet" href="/css/admin.css?v=match-finale">
 </head>
 <body class="admin">
 <canvas id="bg" aria-hidden="true"></canvas>
@@ -57,6 +57,7 @@
     <section data-page="settings" class="page active">
       <p class="muted small">저장하면 <b>다음에 만들어지는 방부터</b> 적용됩니다. 진행 중인 게임은 바뀌지 않아요.
         <button id="btn-reset" class="btn btn-danger" style="float:right">기본값으로 초기화</button></p>
+      <nav class="subtabs" id="settings-tabs" aria-label="경기 수치 분류"></nav>
       <div id="settings-grid" class="settings-grid"></div>
     </section>
 
@@ -146,7 +147,7 @@
   </main>
 </div>
 
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="status"></div>
 <script src="/js/pixel.js"></script>
 <script src="/js/worldgen.js"></script>
 <script src="/js/art-core.js"></script>
@@ -156,6 +157,6 @@
 <script src="/js/scene.js?v=waristmas11"></script>
 <script src="/js/hud-layout.js?v=animal-wardrobe"></script>
 <script src="/js/layout-editor.js?v=winter-atelier"></script>
-<script src="/js/admin.js?v=waristmas12"></script>
+<script src="/js/admin.js?v=match-finale"></script>
 </body>
 </html>

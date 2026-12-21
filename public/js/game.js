@@ -77,6 +77,7 @@
 
   function onWorld(w) {
     G.world = w; G.colors = w.colors || {}; G.speed = w.speed || 80; G.me = null; G.snaps = [];
+    G.follow = null; G.overview = false;
     G.tracks.clear(); G.meCorrection = null;
     G.ackSlide = false; G.slideUntil = 0; G.slideDir = null;
     resize();
@@ -114,7 +115,8 @@
   function onBattleSnap(s, meId) {
     const rt = performance.now();
     G.balls = (s.b || []).map(([id, x, y, type, dx, dy, sp, left, owner, rage]) => ({ id, x, y, type, dx, dy, sp, left, owner, rage, t0: rt }));
-    G.bm = s.me || null; G.boss = s.boss || null; G.dummies = s.dummies || []; G.dummyLocked = s.tb || s.lw;
+    G.bm = s.me || null; G.eliminated = s.el || []; G.duelSides = s.tb; G.lootWindow = !!s.lw;
+    G.boss = s.boss || null; G.dummies = s.dummies || []; G.dummyLocked = s.tb || s.lw;
     G.vaultLooks = s.vaultLooks;
     G.keepers = s.keepers || []; G.alarms = s.alarms || []; G.alarmReceivedAt = rt;
     if ((G.charge || G.aimTouch || G.mouseDown) && (G.bm?.frozen || G.bm?.dead || G.bm?.elim)) { G.charge = G.aimTouch = null; G.mouseDown = false; aimShow(null); }
@@ -195,18 +197,19 @@
   const specialBall = id => ['stone', 'ice', 'firework', 'magma', 'frost'].includes(id);
   /** 던지기 요청 (판정은 서버) */
   const tutorialStep = () => G.getState?.().room?.game?.tutorial?.step;
-  const mayAim = () => !tutorialStep() || tutorialStep() === 'attack';
+  const mayAim = () => !tutorialStep() || ['attack', 'special', 'ultimate'].includes(tutorialStep());
   let chargeSeq = 0;
   function throwAt(aim, ult) {
     const st = G.getState();
     if (!aim || !battleOn() || !mayAim() || st.role !== 'player' || meBlocked() || G.meDown) return;
     if (ult || G.ultMode) {
-      if (tutorialStep()) return;
+      if (tutorialStep() && tutorialStep() !== 'ultimate') return;
       G.ultMode = false;
       G.socket.emit('game:act', { name: 'ult', dx: aim.dx, dy: aim.dy }, (r) => { if (r && !r.ok && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); else if (r && r.ok && window.Sfx) Sfx.play('ult'); });
       if (G.hooks.onUltMode) G.hooks.onUltMode(false);
       return;
     }
+    if (tutorialStep() === 'ultimate') return;
     if (!hasAmmo()) return emptyAmmo();
     G.charge = null;
     const selected = G.ballSel;
@@ -509,17 +512,17 @@
     const st = G.getState(); if (!active() || st.role !== 'player') return null;
     const phase = st.room.game && st.room.game.phase;
     const step = tutorialStep();
-    if (phase === 'battle' && G.bm?.dead) return !step && !G.bm.elim ? { kind: 'shop', label: '보급 상점' } : null;
+    if (phase === 'battle' && G.bm?.dead) return !step && !G.bm.elim && G.bm.respawnIn != null ? { kind: 'shop', label: '보급 상점' } : null;
     if (G.dig) return { kind: 'digging', label: '파는 중…' };
     if (phase === 'battle' && G.bm && G.bm.loot) return { kind: 'looting', label: '터는 중…' };
-    if (phase === 'battle' && !st.room.game.tiebreak && (!step || step === 'loot')) { const l = nearestLoot(); if (l) return { kind: 'loot', label: '금고 털기', loot: l }; }
+    if (phase === 'battle' && (!st.room.game.tiebreak || G.lootWindow) && (!step || step === 'loot')) { const l = nearestLoot(); if (l) return { kind: 'loot', label: '금고 털기', loot: l }; }
     if (!step && ['gather', 'battle'].includes(phase) && nearDrop()) return { kind: 'pickup', label: '줍기' };
     if (phase === 'gather' && !insideAnyHQ() && (!step || step === 'dig')) { const p = nearestPile(); if (p) return { kind: 'dig', label: '파기', pile: p }; }
     if (phase === 'battle' && !step && !meBlocked() && !G.meDown && insideHQ()) return { kind: 'shop', label: '보급 상점' };
     if (phase === 'battle' && (!step || step === 'attack' && !G.bm?.ammo?.basic) && canDigAmmo()) return { kind: 'ammoDig', label: '눈 파기' };
     const shopOk = phase === 'prepare' || (phase === 'gather' && G.world.openInGather);
     if (G.my && G.my.down) return null;
-    if (shopOk && (!step || ['sell', 'buy', 'upgrade', 'deposit'].includes(step)) && inShopZone()) return { kind: 'shop', label: '상점' };
+    if (shopOk && (!step || ['sell', 'buy', 'upgrade', 'deposit', 'withdraw'].includes(step)) && inShopZone()) return { kind: 'shop', label: '상점' };
     return null;
   }
   function interact() {
@@ -621,10 +624,54 @@
   // 미니맵과 M 키는 큰 지도, 팀 상황판은 왼쪽 팀원 상태바.
   const mmBox = document.getElementById('hud-minimap'); if (mmBox) mmBox.addEventListener('click', toggleBigMap);
 
-  function cycleFollow() {
-    const st = G.getState(); if (st.role !== 'spectator') return;
-    const ids = st.room.players.map(p => p.userId); if (!ids.length) return;
-    const i = ids.indexOf(G.follow); G.follow = ids[(i + 1) % ids.length];
+  const specControls = document.getElementById('spectate-controls');
+  const specName = document.getElementById('spectate-name');
+  const prevSpec = document.getElementById('spectate-prev'), nextSpec = document.getElementById('spectate-next'), specMap = document.getElementById('spectate-map');
+  function cycleFollow(delta) {
+    const ids = G.followIds || [];
+    if (!ids.length) return;
+    const i = ids.indexOf(G.follow);
+    G.follow = ids[(Math.max(0, i) + (G.overview ? 0 : delta) + ids.length) % ids.length];
+    G.overview = false;
+  }
+  prevSpec.onclick = () => cycleFollow(-1);
+  nextSpec.onclick = () => cycleFollow(1);
+  specMap.onclick = () => { if (G.getState()?.role === 'spectator') G.overview = !G.overview; };
+  function spectateTarget(st, people, phase, isSpec, meId) {
+    const observing = isSpec || phase === 'battle' && (G.bm?.dead || G.bm?.elim);
+    specControls.classList.toggle('hidden', !observing || !['gather', 'prepare', 'battle'].includes(phase));
+    if (!observing) { G.follow = null; G.overview = false; G.followIds = []; return people.find(p => p.me); }
+    const base = isSpec ? null : myBase();
+    const sideOf = p => st.room.mode === 'team' ? p.team : 'p' + p.userId;
+    const canWatchRivals = isSpec || G.bm?.dead && G.eliminated?.includes(base?.id);
+    const live = new Map(people.filter(p => !(p.fl & FL.dead)).map(p => [p.id, p]));
+    const candidates = st.room.players.filter(p => p.connected && p.userId !== meId && live.has(p.userId) &&
+      (canWatchRivals || sideOf(p) === base?.id) &&
+      (phase !== 'battle' || (!G.eliminated?.includes(sideOf(p)) && (!G.duelSides || G.duelSides.includes(sideOf(p))))));
+    G.followIds = candidates.map(p => p.userId);
+    const selected = candidates.find(p => p.userId === G.follow) || candidates[0];
+    G.follow = selected?.userId ?? null;
+    const mapOn = isSpec && G.overview;
+    const label = mapOn ? '전체 맵 관전' : selected?.username || (base ? '우리 기지' : '관전할 선수 없음');
+    if (specName.textContent !== label) specName.textContent = label;
+    prevSpec.disabled = nextSpec.disabled = G.followIds.length < (mapOn ? 1 : 2);
+    specMap.classList.toggle('hidden', !isSpec);
+    specMap.setAttribute('aria-pressed', String(mapOn));
+    return live.get(G.follow) || (base ? { x: base.x * T + 8, y: (base.y + 2) * T + 8 } : { x: G.world.w * T / 2, y: G.world.h * T / 2 });
+  }
+  function drawOverview(people) {
+    const w = G.world, zoom = Math.min(cv.width * .91 / w.w, cv.height * .82 / w.h);
+    const x = (cv.width - w.w * zoom) / 2, y = (cv.height - w.h * zoom) / 2;
+    ctx.fillStyle = '#101f32'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.imageSmoothingEnabled = false; ctx.drawImage(G.mini, x, y, w.w * zoom, w.h * zoom);
+    ctx.strokeStyle = '#e7cb8a'; ctx.lineWidth = G.dpr * 2; ctx.strokeRect(x, y, w.w * zoom, w.h * zoom);
+    const dot = (px, py, color) => {
+      ctx.beginPath(); ctx.arc(x + px / T * zoom, y + py / T * zoom, 4 * G.dpr, 0, 2 * Math.PI);
+      ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = '#172336'; ctx.stroke();
+    };
+    for (const p of people) if (G.followIds.includes(p.id)) dot(p.x, p.y, p.color);
+    if (G.boss) dot(G.boss.x, G.boss.y, '#ffd883');
+    G.projection = null;
   }
 
   // ---------------------------------------------------------- 보간
@@ -730,8 +777,8 @@
     G.finishVisual = new Map(people.map(p => [p.id, { x: p.x, y: p.y }]));
 
     // 카메라
-    let target = people.find(p => p.me);
-    if (isSpec) { target = people.find(p => p.id === G.follow) || people[0]; if (target) G.follow = target.id; }
+    const target = spectateTarget(st, people, phase, isSpec, meId);
+    if (isSpec && G.overview) { drawOverview(people); drawMini(people); return; }
     const w = G.world, VW = view.width, VH = view.height, sw = VW - 2, sh = VH - 2;
     G.keyHints = [];
     if (target) {
@@ -967,7 +1014,7 @@
     if (!cinema && phase === 'battle' && !isSpec && G.charge) drawCharge(people.find(q => q.me), cx, cy, now);
     // 파기 진행 막대 + 상호작용 표시
     const meD = people.find(q => q.me);
-    if (phase === 'battle' && !st.room.game.tiebreak && (!st.room.game.tutorial || st.room.game.tutorial.step === 'loot')) drawLoots(cx, cy, t, meD, isSpec);
+    if (phase === 'battle' && (!st.room.game.tiebreak || G.lootWindow) && (!st.room.game.tutorial || st.room.game.tutorial.step === 'loot')) drawLoots(cx, cy, t, meD, isSpec);
     if (meD && phase === 'battle' && G.bm && G.bm.loot) {
       const L = G.bm.loot, f = L.sec > 0 ? 1 - Math.max(0, L.endsAt - (Date.now() + (st.clockSkew || 0))) / (L.sec * 1000) : 1;
       G.lootGauge = { x: meD.x - cx, y: meD.y - cy - 44, f: Math.max(0, Math.min(1, f)) };
@@ -999,8 +1046,6 @@
       const safe = w.objects.find(o => o.t === 'vault' && o.hq === home.id) || w.objects.find(o => o.t === 'vault' && o.x === home.x - 3 && o.y === home.y + WorldGen.HQ.inT);
       if (safe) tags.push({ x: safe.x * T + 16 - cx, y: safe.y * T - cy - 15, name: `금고 잔액 ${vault.gold.toLocaleString()}G`, interest: `예상 이자 +${vault.nextInterest.toLocaleString()}G` });
     }
-    const nearVault = phase === 'battle' && !isSpec && nearestLoot();
-    if (nearVault) tags.push({ x: nearVault.x - cx, y: nearVault.y - cy - 31, name: `털 수 있는 금액 ${(nearVault.amount || 0).toLocaleString()}G`, color: '#ffce5c', ink: '#ffdf8f' });
     ppl.forEach(p => {
       if ((p.fl & FL.dead) || p.id === cinema?.v) return;
       const x = Math.round(p.x - cx), y = Math.round(p.y - cy - 30);
@@ -1064,7 +1109,7 @@
   function drawTutorialSpotlight(step) {
     if (step === 'done' || !G.me) return;
     const home = myBase(), enemy = G.world.bases.find(b => b.id !== home?.id);
-    const base = step === 'loot' ? enemy : ['carry', 'sell', 'buy', 'upgrade', 'deposit', 'interest'].includes(step) ? home : null;
+    const base = step === 'loot' ? enemy : ['carry', 'sell', 'buy', 'upgrade', 'deposit', 'withdraw', 'interest'].includes(step) ? home : null;
     const vault = step === 'loot' && G.loots?.find(l => l.id === enemy?.id);
     const baseCenter = base && { x: (base.x + .5) * T, y: (base.y + 2.5) * T };
     const pile = step === 'dig' && (nearestPile() || G.piles.reduce((near, p) => p.full && (!near || Math.hypot(p.x * T + 8 - G.me.x, p.y * T + 10 - G.me.y) < Math.hypot(near.x * T + 8 - G.me.x, near.y * T + 10 - G.me.y)) ? p : near, null));

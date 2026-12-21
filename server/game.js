@@ -280,7 +280,7 @@ function shopOpen(room, uid, action = 'shopCheck') {
     if (!['shopCheck', 'ammo', 'deposit', 'withdraw', 'hireKeeper'].includes(action)) return '전투 중에는 눈덩이 구매, 금고 입출금, 경호원 고용만 할 수 있어요';
     const s = room.game.pos.get(uid);
     const t = Date.now();
-    if (s?.dead && !Combat.elimOf(room, uid) && !room.tutorial) {
+    if (s?.dead && Number.isFinite(s.respawnAt) && room.game.snowmen[Combat.sideOf(room, uid)] > 0 && !Combat.elimOf(room, uid) && !room.tutorial) {
       if (action === 'shopCheck') return null;
       if (action === 'ammo') return null; // Pocket purchases are available while waiting to respawn.
       return '금고와 경호원은 부활한 뒤 우리 본부에서 이용해 주세요';
@@ -684,10 +684,11 @@ const CHAR_GROWTH = ['move', 'hp', 'carry', 'throw', 'bag'];
 function snapshotFor(room, viewerId, spectator) {
   const g = room.game, w = g.world, list = [], t = Date.now();
   const mySide = room.players.has(viewerId) ? baseIdOf(room, room.players.get(viewerId)) : null;
+  const canWatchOpponents = spectator || g.phase === 'battle' && g.pos.get(viewerId)?.dead && !!g.elim?.[mySide];
   for (const [uid, s] of g.pos) {
     const bush = inBush(w, s.x, s.y);
     if (s.dead && g.phase === 'battle' && !sameSide(room, viewerId, uid) && !spectator) continue;   // 쓰러진 적은 안 보임
-    if (bush && !s.cargo && !spectator && !sameSide(room, viewerId, uid)) continue;
+    if (bush && !s.cargo && !canWatchOpponents && !sameSide(room, viewerId, uid)) continue;
     const inv = g.inv.get(uid);
     const sh = Math.max(...['luck', 'speed', 'drop'].map(id => Eco.level(inv, id))) * 4;
     const character = CHAR_GROWTH.map(id => Eco.level(inv, id));

@@ -21,6 +21,11 @@ html, body.admin { overflow: auto; height: auto; }
 .set-row input.bad { border-color: var(--red); }
 .unit { font-size: 11px; color: var(--muted); margin-left: 4px; }
 .subtabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
+#settings-tabs { padding:5px; background:#14283e; border:1px solid #9ab8ce; border-radius:10px; }
+#settings-tabs button { min-height:44px; color:#e3eff8; }
+#settings-tabs button.active { background:#ffdc91; color:#292013; }
+#settings-tabs button:focus-visible { outline:2px solid #fff2ca; outline-offset:2px; }
+#ranking-editor { word-break:keep-all; }
 .table-tools { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
 .table-wrap { overflow-x: auto; }
 #data-table { border-collapse: collapse; width: 100%; font-size: 13px; }

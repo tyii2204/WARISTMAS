@@ -29,6 +29,8 @@ router.use((req, res, next) => {
 });
 
 router.get('/me', (req, res) => res.json({ ok: true, user: req.user }));
+router.get('/ranking', (req, res) => res.set('Cache-Control', 'no-store').json({ ok: true, ...require('./profile').rankingStatus() }));
+router.post('/ranking/reset', (req, res) => res.json(require('./profile').resetRanking(req.user.id, req.body)));
 router.get('/feedback', (req, res) => {
   res.set('Cache-Control', 'no-store');
   const before = Number(req.query.before) || Number.MAX_SAFE_INTEGER;

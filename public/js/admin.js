@@ -82,9 +82,27 @@
     renderSettings(); renderTableTabs(); updateSavebar();
   }
 
+  const settingGroups = {
+    '경기 진행': ['room', 'phase', 'carry', 'tutorial'],
+    '채집·이동': ['gather', 'bag', 'stamina', 'river'],
+    '전투': ['combat', 'snowman', 'player', 'boss'],
+    '금고·상점': ['vault', 'shop', 'growth', 'coinflip'],
+    '점수·랭킹': ['score', 'ranking', 'reward'],
+    '화면·소리': ['layout', 'visuals', 'impact', 'notices', 'home', 'audio'],
+    '레벨·꾸미기': ['progression', 'cosmetics']
+  };
+  let settingGroup = Object.keys(settingGroups)[0];
+  function selectSettingGroup(group) {
+    settingGroup = group;
+    $$('#settings-tabs button').forEach(b => { b.classList.toggle('active', b.dataset.group === group); b.setAttribute('aria-pressed', String(b.dataset.group === group)); });
+    $$('#settings-grid [data-section]').forEach(card => card.classList.toggle('hidden', !settingGroups[group].includes(card.dataset.section)));
+    if (group === '화면·소리') window.dispatchEvent(new Event('resize'));
+  }
   function renderSettings() {
-    $('#settings-grid').innerHTML = Object.entries(draft.settings).map(([sk, sec]) => sk === 'ranking' ? `<div class="set-card glass" id="ranking-editor"><h4>${esc(sec.label)}</h4></div>` : `
-      <div class="set-card glass"><h4>${esc(sec.label)}</h4>${sk === 'layout' ? '<div id="layout-editor"></div>' : ''}
+    $('#settings-tabs').innerHTML = Object.keys(settingGroups).map(group => `<button type="button" data-group="${group}">${group}</button>`).join('');
+    $$('#settings-tabs button').forEach(b => b.onclick = () => selectSettingGroup(b.dataset.group));
+    $('#settings-grid').innerHTML = Object.entries(draft.settings).map(([sk, sec]) => sk === 'ranking' ? `<div class="set-card glass" data-section="ranking" id="ranking-editor"><h4>승점과 시즌 랭킹</h4></div>` : `
+      <div class="set-card glass" data-section="${sk}"><h4>${esc(sec.label)}</h4>${sk === 'layout' ? '<div id="layout-editor"></div>' : ''}
         ${sk === 'layout' ? '<details><summary>숫자로 위치 조정</summary>' : ''}${Object.entries(sec.items).map(([ik, it]) => `
           <div class="set-row">
             <label for="s-${sk}-${ik}">${esc(it.label)} ${it.type === 'text' ? '' : `<span class="range">(${it.min}~${it.max}${it.unit ? ' ' + esc(it.unit) : ''})</span>`}</label>
@@ -114,45 +132,29 @@
     sample.addEventListener('toggle', () => { if (sample.open) frame.src = '/?background-preview'; else frame.removeAttribute('src'); });
     mountRanking();
     LayoutEditor.mount($('#layout-editor'), phase => api(`/admin/hud-preview?phase=${phase}`));
+    selectSettingGroup(settingGroup);
   }
 
   function mountRanking() {
-    const root = $('#ranking-editor'), bands = draft.settings.ranking.bands;
-    root.insertAdjacentHTML('beforeend', `<p>상한과 받을 승점을 정해요. 다음 구간은 상한 바로 다음 점수부터 시작해요.</p>
-      <div class="rank-head" aria-hidden="true"><span>시작 점수</span><span>상한 (포함)</span><span>지급 승점</span><span></span></div><div id="rank-rows"></div>
-      <button type="button" class="btn btn-glass" id="rank-add">구간 추가</button>
-      <div class="rank-check"><label for="rank-score">라운드 점수로 시험</label><input type="number" id="rank-score" min="0" step="1" value="100"><output id="rank-result" for="rank-score" aria-live="polite"></output></div>`);
-    const rows = $('#rank-rows'), add = $('#rank-add'), maxScore = 10000001, trial = $('#rank-score');
-    function verify() {
-      let last = -1, valid = true;
-      [...rows.children].forEach((row, index) => {
-        const b = bands[index], issue = row.querySelector('.rank-error'), upper = row.querySelector('[data-key=max]'), points = row.querySelector('[data-key=points]');
-        row.querySelector('output').textContent = Number.isInteger(last) ? `${(last + 1).toLocaleString('ko-KR')}점` : '—';
-        const maxOk = !upper || Number.isInteger(b.max) && b.max > last && b.max <= maxScore;
-        const pointsOk = Number.isInteger(b.points) && b.points >= 0 && b.points <= 100;
-        upper?.setAttribute('aria-invalid', String(!maxOk)); points.setAttribute('aria-invalid', String(!pointsOk));
-        issue.textContent = !maxOk ? '이전보다 큰 정수 상한을 입력해 주세요.' : !pointsOk ? '승점은 0~100 사이 정수예요.' : '';
-        issue.hidden = maxOk && pointsOk; valid &&= maxOk && pointsOk;
-        last = b.max;
-      });
-      const score = trial.valueAsNumber;
-      $('#rank-result').textContent = !valid ? '먼저 구간을 고쳐 주세요.' : Number.isInteger(score) && score >= 0 ? `${bands.find(b => b.max === null || score <= b.max).points} 승점` : '0 이상의 정수 점수를 넣어 주세요.';
-      add.disabled = !valid || bands.length >= 20 || (bands.at(-2)?.max ?? -1) >= maxScore;
-      return valid;
-    }
-    const fieldValue = value => Number.isFinite(value) ? value : '';
-    function rowsMarkup() {
-      rows.innerHTML = bands.map((b, i) => `<div class="rank-row"><output aria-label="${i + 1} 구간 시작 점수"></output>
-        ${i === bands.length - 1 ? '<span>상한 없음</span>' : `<input type="number" min="0" max="${maxScore}" step="1" value="${fieldValue(b.max)}" aria-label="${i + 1} 구간 상한" aria-describedby="rank-error-${i}" data-key="max">`}
-        <input type="number" min="0" max="100" step="1" value="${fieldValue(b.points)}" aria-label="${i + 1} 구간 승점" aria-describedby="rank-error-${i}" data-key="points">
-        ${i < bands.length - 1 ? `<button type="button" class="btn btn-glass" data-remove aria-label="${i + 1} 구간 삭제">삭제</button>` : '<span></span>'}
-        <div id="rank-error-${i}" class="rank-error" hidden></div></div>`).join('');
-      verify();
-    }
-    rows.addEventListener('input', e => { const i = [...rows.children].indexOf(e.target.closest('.rank-row')); if (i >= 0 && e.target.dataset.key) { bands[i][e.target.dataset.key] = e.target.valueAsNumber; verify(); updateSavebar(); } });
-    rows.addEventListener('click', e => { if (e.target.matches('[data-remove]')) { bands.splice([...rows.children].indexOf(e.target.closest('.rank-row')), 1); rowsMarkup(); add.focus(); updateSavebar(); } });
-    add.addEventListener('click', () => { const last = bands.at(-2)?.max ?? -1; bands.splice(bands.length - 1, 0, { max: Math.min(maxScore, last + 100), points: bands.at(-1).points }); rowsMarkup(); rows.children[bands.length - 2].querySelector('[data-key=max]').focus(); updateSavebar(); });
-    trial.addEventListener('input', verify); rowsMarkup();
+    const editor = $('#ranking-editor');
+    editor.parentElement.prepend(editor);
+    editor.insertAdjacentHTML('beforeend', `<p>라운드 점수는 천 점당 1승점이에요. 천 점 미만은 0승점이에요.</p>
+      <div class="rank-check"><label for="rank-score">라운드 점수로 시험</label><input type="number" id="rank-score" step="1" value="1000"><output id="rank-result" for="rank-score" aria-live="polite"></output></div>
+      <p>시즌을 새로 시작해도 계정·경험치·꾸미기는 그대로예요.</p><button type="button" class="btn btn-danger" id="reset-ranking">랭킹 초기화…</button>`);
+    const trial = $('#rank-score'), button = $('#reset-ranking');
+    const calculate = () => { $('#rank-result').textContent = Number.isSafeInteger(trial.valueAsNumber) ? `${Math.max(0, Math.floor(trial.valueAsNumber / 1000))} 승점` : '정수 점수를 입력해 주세요.'; };
+    trial.addEventListener('input', calculate); calculate();
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const r = await api('/admin/ranking');
+        if (!r.ok) return toast(r.error, true);
+        if (!confirm(`현재 랭킹 ${r.count.toLocaleString('ko-KR')}명의 기록을 이전 시즌으로 보관하고 빈 순위에서 다시 시작할까요? 계정·경험치·꾸미기는 유지돼요.`)) return;
+        const done = await api('/admin/ranking/reset', { season: r.season, count: r.count, confirmed: true });
+        if (!done.ok) return toast(done.error, true);
+        toast('랭킹을 초기화했어요. 이제 완료하는 정식 경기부터 새로 집계해요.');
+      } finally { button.disabled = false; }
+    });
   }
 
   // ---------------------------------------------------------- 아이템 표

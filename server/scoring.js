@@ -1,11 +1,12 @@
 const Eco = require('./economy');
 
-const fields = ['kill', 'death', 'damage', 'snowman', 'loot', 'earned', 'vault'];
+const fields = ['kill', 'finalKill', 'death', 'damage', 'snowman', 'melt', 'loot', 'earned', 'vault'];
 const weight = (w, k) => Number(w[k]) || 0;
 const income = (s, includeLoot = false) => ['sold', 'reward', 'killGold', 'flipProfit', 'interest', ...(includeLoot ? ['loot'] : [])].reduce((n, k) => n + (s[k] || 0), 0);
 function contribution(stats, w = {}) {
   return {
     kill: stats.kills * weight(w, 'kill'), death: -stats.deaths * weight(w, 'death'),
+    finalKill: (stats.finalKills || 0) * weight(w, 'finalKill'),
     damage: stats.dmg * weight(w, 'damage'), snowman: (stats.smDmg + stats.smHeal) * weight(w, 'snowman'),
     loot: stats.lootN * weight(w, 'loot') + stats.loot * weight(w, 'lootGold'),
     earned: income(stats) * weight(w, 'gold')
@@ -27,16 +28,14 @@ function sides(room) {
   return g.world.bases.map(b => {
     const v = g.vaults?.[b.id], balance = Math.max(0, (v?.gold || 0) - (v?.pending || 0));
     const all = parts[b.id]; all.vault = balance * weight(w, 'vaultGold');
+    all.melt = g.snowmen?.[b.id] === 0 ? -weight(w, 'meltPenalty') : 0;
     const breakdown = Object.fromEntries(Object.entries(all).map(([k, n]) => [k, Math.round(n)]));
-    return { id: b.id, score: Math.max(0, totalOf(breakdown)), breakdown, balance, earned: earned[b.id] || 0,
+    return { id: b.id, score: totalOf(breakdown), breakdown, balance, earned: earned[b.id] || 0,
       vaultStatus: g.phase !== 'battle' ? 'safe' : g.lootable?.[b.id]?.outstanding ? 'carried' : g.lootable?.[b.id]?.looted ? 'looted' : g.lootable?.[b.id]?.by != null ? 'opening' : 'safe' };
   });
 }
 
-function victoryPoints(score, rules = {}) {
-  if (rules.bands?.length) return rules.bands.find(r => r.max === null || score <= r.max)?.points ?? 0;
-  return score <= (rules.firstMax ?? 100) ? (rules.firstPoints ?? 0) : score <= (rules.secondMax ?? 1000) ? (rules.secondPoints ?? 1) : (rules.lastPoints ?? 2);
-}
+const victoryPoints = score => Math.max(0, Math.floor(score / 1000));
 
 function giveSupport(room) {
   const g = room.game, rows = g.results?.at(-1)?.ranking || [];
