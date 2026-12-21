@@ -17,7 +17,7 @@
     const field = (fn) => { const f = new Float32Array(gw * gh); for (let i = 0; i < gw * gh; i++) f[i] = fn(i) ? 1 : 0; return f; };
     const blur = (f) => { for (let pass = 0; pass < 2; pass++) { const o = new Float32Array(f.length); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { let sum = 0, n = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const xx = x + i, yy = y + j; if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue; const wt = (i || j) ? 1 : 2; sum += f[yy * gw + xx] * wt; n += wt; } o[y * gw + x] = sum / n; } f = o; } return f; };
     const fI = blur(field(i => g[i] === 'i')), fD = blur(field(i => g[i] === 'd')), fB = field(i => g[i] === 'b'), fG = field(i => g[i] === 'g');
-    const sol = world.solid || '';
+    const sol = world.solid || '', packed = world.capture && blur(fG);
     // 그늘: 나무·바위·벽 근처 (맵 가장자리 숲은 조금만)
     const fO = field(i => sol[i] === '1' && g[i] !== 'i');
     const samp = (f, px, py) => {
@@ -33,12 +33,6 @@
     const ICE = [P.ice[1], P.ice[2], P.ice[3], P.ice[4], P.ice[5], P.ice[6]];
     const PAVE = ['#4e4255', '#6b5a68', '#87727c', '#a38f93', '#c0aeab'];
     const WOOD = [P.wood[1], P.wood[2], P.wood[3], P.wood[4], P.wood[5]];
-    const festival = world.capture ? {
-      plaza: { court:['#a6b9d1','#ccdced','#e2ecf5'], path:'#b5cbdf' },
-      market: { court:['#b6959b','#dfbfba','#f5d9c5'], path:'#d4ad95' },
-      grove: { court:['#90afa7','#b9d4c9','#d6e7db'], path:'#a1c6b8' }
-    }[world.scene] : null;
-    const fPath = festival && blur(fG), pathColor = festival && C(festival.path);
     for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
       const tx = (x / T) | 0, ty = (y / T) | 0, t0 = g[ty * gw + tx];
       let c;
@@ -54,10 +48,6 @@
         if (ly === 0) v = 0.08; else if (ly === 1) v += 0.18; else if (ly === 5) v -= 0.18;
         if (seam === 0 && ly) v = 0.12;
         c = ramp(WOOD, v, x, y);
-      } else if (t0 === 'k' && festival) {
-        const px = x % T, py = y % T, edge = Math.min(px, py, T - 1 - px, T - 1 - py);
-        const motif = Math.abs(px - 7) + Math.abs(py - 7), stone = festival.court;
-        c = edge === 0 || H(tx, ty, seed) < .16 ? stone[0] : motif === 5 || motif === 0 ? stone[2] : stone[1];
       } else if (t0 === 'k') {
         const row = (y / 6) | 0, bx = (x + (row % 2) * 6) % 12, by = y % 6;
         c = (by === 0 || bx === 0) ? P.stone[0] : by === 1 ? P.stone[3] : H(((x + (row % 2) * 6) / 12) | 0, row, seed) < 0.5 ? P.stone[2] : P.stone[1];
@@ -103,19 +93,16 @@
           v -= Math.min(0.32, samp(fO, x, y) * 0.34);
           if (vd > 0.36) v += (vd - 0.36) * 1.4;   // 길가에 쌓인 밝은 눈 둑
           if (vi > 0.36) v -= (vi - 0.36) * 0.6;
-          if (samp(fG, x, y) > 0.5) v -= 0.06;
+          if (packed) {
+            // Foot-packed snow uses the same blue/lilac snow ramp, never exposed masonry.
+            const slope = samp(packed,x,y)+(n1-.5)*.20;
+            v -= Math.max(0,slope-.25)*.28;
+            if (slope>.33 && slope<.49) v += .07;
+          } else if (samp(fG, x, y) > 0.5) v -= 0.06;
           c = H(x, y, seed + 9) > 0.9975 ? '#ffffff' : ramp(SNOW, v, x, y);
         }
       }
       const [r, gg, b] = C(c), i = (y * W + x) * 4;
-      if (festival && t0 !== 'k') {
-        const blend = Math.max(0, samp(fPath, x, y) - .17) * .85;
-        d[i] = r + (pathColor[0] - r) * blend;
-        d[i + 1] = gg + (pathColor[1] - gg) * blend;
-        d[i + 2] = b + (pathColor[2] - b) * blend;
-        d[i + 3] = 255;
-        continue;
-      }
       d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
@@ -188,6 +175,31 @@
     });
   }
   const SNOWT = [P.snow[2], P.snow[3], P.snow[4], P.snow[5], P.snow[6]];
+
+  // Same stepped pine palette at native ornament-tree resolution, not an enlarged small sprite.
+  function snowyFir() {
+    return cached('snowy-fir-capture', 124, 155, b => {
+      const cx=62;
+      for (let y=128;y<153;y++) for (let x=cx-7;x<=cx+7;x++) {
+        b.p(x,y,ramp(P.bark,.76-(x-cx+7)*.047+(H(x,y>>2,15)-.5)*.33,x,y));
+      }
+      for (const [i,[top,bottom,wide]] of [[61,133,58],[42,109,49],[23,85,38],[1,60,26]].entries()) {
+        for (let y=top;y<=bottom+2;y++) {
+          const k=(y-top)/(bottom-top), width=wide*Math.min(1,k)**.76;
+          for (let x=Math.ceil(cx-width);x<=cx+width;x++) {
+            const dx=x-cx, ex=dx/Math.max(1,width), grain=H(x>>1,y>>1,i+5)-.5;
+            if (y>bottom-3 && H(x>>2,2,i+10)>(bottom+3-y)*.17) continue;
+            const lip=.68+.085*Math.sin(dx*.25+i)+.048*Math.sin(dx*.62-i)+grain*.06;
+            const light=.77-.24*ex+grain*.14;
+            const outer= Math.abs(ex)>.86;
+            const drift = k>.83 && Math.abs(ex)>.49 && H(x>>2,y>>2,i+27)>.79;
+            if (drift || k<lip && (!outer || k<lip-.08)) b.p(x,y,ramp(SNOWT,light-k*.12,x,y));
+            else b.p(x,y,ramp(P.pine,light-k*.22-(k<lip+.035||outer?.23:0),x,y));
+          }
+        }
+      }
+    },false);
+  }
 
   // ----------------------------------------------------------- 풀숲 · 바위 · 눈더미 · 구덩이
   function bush(v = 0) {
@@ -487,5 +499,5 @@
   function override(name, img) {
     oldOverride(name, img); A.override(name, img);
   }
-  Object.assign(Old, { override, bigTree, renderGround, tree, bush, rock, pile, hole, snowman, lamp, gift, fence, hqFront, hqRoof, hqBack, hqSide, objectSprite, castShadow: A.castShadow, lightSprite: A.lightSprite, silhouetteOf: A.silhouetteOf });
+  Object.assign(Old, { override, bigTree, renderGround, tree, snowyFir, bush, rock, pile, hole, snowman, lamp, gift, fence, hqFront, hqRoof, hqBack, hqSide, objectSprite, castShadow: A.castShadow, lightSprite: A.lightSprite, silhouetteOf: A.silhouetteOf });
 })();

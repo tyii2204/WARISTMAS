@@ -30,7 +30,7 @@ test('exactly three smaller maps have a dry path from every base to every tree',
     assert.equal(w.piles.length, 0);
     assert.equal(w.trees.length, n+1);
     assert.equal(w.bridge,undefined);
-    assert.ok(!/[ic]/.test(w.ground));
+    assert.match(w.ground,/^[sg]+$/);
     assert.equal(w.objects.filter(o=>o.t==='captureStall').length,n);
     assert.ok(!w.objects.some(o=>/^(hq|counter|vault|snowman)/.test(o.t)));
     for (const b of w.bases) {
@@ -39,6 +39,8 @@ test('exactly three smaller maps have a dry path from every base to every tree',
       assert.ok(Math.abs(Math.atan2(b.shop.fy,b.shop.fx)-expected)<.001);
       assert.ok((own.x-(b.x*16+8))*b.shop.fx+(own.y-(b.y*16+12))*b.shop.fy>0);
       assert.ok(World.inHQ(b,b.x,b.y));
+      assert.ok(w.objects.some(o=>o.t==='flag' && Math.hypot(o.x-b.x,o.y-b.y)<5));
+      assert.ok(w.objects.filter(o=>o.t==='lamp' && Math.hypot(o.x-b.x,o.y-b.y)<5).length>=2);
       const queue = [[b.x,b.y]], seen = new Set();
       for (let i = 0; i < queue.length; i++) {
         const [x,y] = queue[i], key = y*w.w+x;
@@ -55,8 +57,7 @@ test('capture starts with salary, upgrades capacity, enforces one winner per orn
   const r = room(), g = r.game, [a,b,c] = [1,2,3].map(id => g.pos.get(id));
   const stash = g.capture.center, loc = g.world.trees.find(t => t.id === 'center');
   assert.equal(Eco.invOf(r,1).gold, 7000);
-  assert.equal(g.capture.teams.a.items.length, 9);
-  assert.ok(Object.values(g.capture.teams).every(t=>t.items.every(o=>!o.star)));
+  assert.ok(Object.values(g.capture.teams).every(t=>t.items.length===0));
   assert.equal(stash.items.length, 15);
   assert.equal(Game.action(r,1,'deposit',{amount:1000}).ok, false);
   assert.equal(Game.action(r,1,'upgrade',{stat:'bag'}).ok, false);
@@ -96,15 +97,15 @@ test('capture starts with salary, upgrades capacity, enforces one winner per orn
   assert.equal(stash.items.length,0);
   const round = Game.battleResult(r);
   assert.equal(round.winner,'b');
-  assert.equal(round.ranking[0].score,1000);
+  assert.equal(round.ranking[0].score,100);
   assert.equal(round.ranking[0].tree.items.reduce((v,o)=>v+o[4],0),round.ranking[0].score);
   const oldSeed = g.world.seed, oldGold = Eco.invOf(r,1).gold;
   g.round++; Game.prepareCaptureRound(r);
   assert.notEqual(g.world.seed,oldSeed);
   assert.equal(g.capture.center.items.length,15);
-  assert.equal(g.capture.teams.a.items.length,9);
-  assert.equal(g.capture.teams.b.items.length,10);
-  assert.equal(Eco.invOf(r,1).gold - oldGold,9000);
+  assert.equal(g.capture.teams.a.items.length,0);
+  assert.equal(g.capture.teams.b.items.length,1);
+  assert.equal(Eco.invOf(r,1).gold,oldGold);
 });
 
 test('central star detaches last; wiring a full fir emits one completion and preserves the scored star', () => {
@@ -123,15 +124,15 @@ test('central star detaches last; wiring a full fir emits one completion and pre
     Capture.tick(r,Date.now()+2100);
     assert.equal(team.items.some(o=>o.star),i===14);
   }
-  assert.equal(new Set(team.items.filter(o=>!o.star).map(o=>o.slot)).size,23);
+  assert.equal(new Set(team.items.filter(o=>!o.star).map(o=>o.slot)).size,14);
   assert.equal(g.fx.filter(f=>f.k==='treeChange'&&f.op==='detach').length,15);
   assert.equal(g.fx.filter(f=>f.k==='treeChange'&&f.op==='attach').length,15);
   assert.equal(g.fx.filter(f=>f.k==='treeComplete').length,1);
   Capture.tick(r,Date.now()+2200);
   assert.equal(g.fx.filter(f=>f.k==='treeComplete').length,1);
   const row=Capture.rows(r,true).find(t=>t.id==='a');
-  assert.equal(row.score,2730);
-  assert.equal(row.tree.items.reduce((v,o)=>v+o[4],0),2730);
+  assert.equal(row.score,1785);
+  assert.equal(row.tree.items.reduce((v,o)=>v+o[4],0),1785);
   assert.equal(row.tree.complete,true);
   g.round++; Game.prepareCaptureRound(r);
   assert.equal(g.capture.teams.a.items.filter(o=>o.star).length,1);

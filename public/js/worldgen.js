@@ -112,12 +112,12 @@
     const scene = scenes.includes(opt.scene) ? opt.scene : null;
     const creek = scene === 'creek', grove = scene === 'grove';
     const mx = Math.floor(W / 2), my = Math.floor(H / 2);
-    const capture = !!opt.capture;
-    const cx = mx + (capture ? (creek ? 6 : 0) : creek ? 10 : grove ? 8 : 0), cy = my - (capture ? (scene === 'plaza' ? 1 : 6) : creek ? 7 : grove ? 5 : 0);
+    const cx = mx + (creek ? 10 : grove ? 8 : 0), cy = my - (creek ? 7 : grove ? 5 : 0);
+    let bridge = null;
 
     // 2) 기지(본부) 자리
     const order = SLOT_ORDER[Math.min(8, Math.max(1, bases.length))] || SLOT_ORDER[8];
-    const baseInfo = bases.map((b, k) => {
+    const baseInfo = opt.captureLayout?.homes || bases.map((b, k) => {
       if (scene) {
         const side = k % 2, rank = Math.floor(k / 2), count = Math.ceil((bases.length - side) / 2);
         const bx = side ? W - 11 : 10;
@@ -130,6 +130,11 @@
       return { id: b.id, color: b.color, x: bx, y: by, snowman: { x: bx + 3, y: by + 5 }, spawn: { x: bx, y: by + 4 }, door: { x: bx, y: by + 2 } };
     });
 
+    if (opt.captureLayout) {
+      opt.captureLayout.paint({setG, reserve, addSolid, objects, inb});
+    } else paintOriginalLayout();
+
+    function paintOriginalLayout() {
     // 3) 가운데 광장: 큰 트리 둘레 원형 길 (8단계 — 참고 그림처럼 길이 트리로 모임)
     const plazaRx = 6.2, plazaRy = 4.6;
     reserve(cx, cy, 4);
@@ -194,7 +199,7 @@
     if (grove) ponds.push([mx - 8, my + 4, 9, 7]);
     else if (scene === 'plaza') ponds.push([mx - 5, my + 12, 7, 4]);
     else if (!creek) for (const [rx, ry] of [[Math.round(W * 0.09), Math.round(H * 0.09)], [Math.round(W * 0.07), Math.round(H * 0.07)], [5, 4]]) { const p = tryPond(rx, ry); if (p) { ponds.push(p); break; } }
-    const bridge = creek ? { x: mx, y: my } : null;
+    bridge = creek ? { x: mx, y: my } : null;
     if (bridge) {
       // The same drawn deck, bank and rail tiles define the route and obstacles.
       for (let y = 0; y < H; y++) {
@@ -266,7 +271,7 @@
       objects.push({ t: 'hqback', x: L, y: Tp + 1, ...own });
       objects.push({ t: 'hqside', x: L, y: b.y + HQ.inT, ...own });
       objects.push({ t: 'hqside', x: b.x + HQ.right, y: b.y + HQ.inT, ...own, v: 1 });
-      if (!capture) { objects.push({ t: 'vault', x: b.x - 3, y: b.y + HQ.inT, ...own }); addSolid(b.x - 3, b.y + HQ.inT, 2, 1); }
+      objects.push({ t: 'vault', x: b.x - 3, y: b.y + HQ.inT, ...own }); addSolid(b.x - 3, b.y + HQ.inT, 2, 1);
       objects.push({ t: 'counter', x: b.x + 1, y: b.y + HQ.inT, ...own }); addSolid(b.x + 1, b.y + HQ.inT, 3, 1);
       objects.push({ t: 'maptable', x: b.x - 4, y: b.y, ...own }); addSolid(b.x - 4, b.y, 2, 1);
       objects.push({ t: 'crate', x: b.x + 4, y: b.y, v: 0, ...own }); addSolid(b.x + 4, b.y);
@@ -275,7 +280,7 @@
       objects.push({ t: 'hqroof', x: L, y: Tp, ...own });
       // 바깥: 눈사람, 깃발, 장작
       // 큰 팀 눈사람: 2x2 칸 (x~x+1, y-1~y)
-      objects.push({ t: capture ? 'captureTree' : 'snowman', x: b.snowman.x, y: b.snowman.y, team: b.id, color: b.color });
+      objects.push({ t: 'snowman', x: b.snowman.x, y: b.snowman.y, team: b.id, color: b.color });
       addSolid(b.snowman.x, b.snowman.y - 1, 2, 2);
       // 마당 장식: 가로등 · 울타리 · 선물 상자 (7단계)
       objects.push({ t: 'lamp', x: b.x - 2, y: b.y + 6 }); addSolid(b.x - 2, b.y + 6);
@@ -290,9 +295,8 @@
     baseInfo.forEach(placeHQ);
 
     // 6) 광장 한가운데 큰 크리스마스트리 + 둘레 울타리 + 선물
-    objects.push({ t: capture ? 'captureTree' : 'bigtree', x: cx - 1, y: cy - 1 });
+    objects.push({ t: 'bigtree', x: cx - 1, y: cy - 1 });
     addSolid(cx - 1, cy - 1, 3, 2);
-    if (!capture) {
     for (let x = -3; x <= 3; x++) { objects.push({ t: 'fenceH', x: cx + x, y: cy - 3, ring: 1 }); objects.push({ t: 'fenceH', x: cx + x, y: cy + 2, ring: 1 }); addSolid(cx + x, cy - 3); addSolid(cx + x, cy + 2); }
     for (let y = -2; y <= 1; y++) { objects.push({ t: 'fenceV', x: cx - 3, y: cy + y, ring: 1 }); objects.push({ t: 'fenceV', x: cx + 3, y: cy + y, ring: 1 }); addSolid(cx - 3, cy + y); addSolid(cx + 3, cy + y); }
     [[-2, 1, 0], [2, 1, 1], [-2, 0, 2], [2, 0, 0], [-1, 1, 1], [1, 1, 2]].forEach(([x, y, v]) => { objects.push({ t: 'gift', x: cx + x, y: cy + y, v, color: ['#e5483f', '#3f88c4', '#e9b949'][v] }); addSolid(cx + x, cy + y); });
@@ -320,7 +324,7 @@
     for (let y = 6; y < H - 6; y++) for (let x = 6; x < W - 6; x++) {
       if (!free(x, y) || reserved[idx(x, y)] || keep[idx(x, y)] || ground[idx(x, y)] !== 's') continue;
       const f = fbm(x, y, seed + 11);
-      const lakeShore = grove && Math.abs(Math.hypot((x - mx + 8) / 9, (y - my - 4) / 7) - 1.43) < .42;
+      const lakeShore = grove && !opt.captureLayout && Math.abs(Math.hypot((x - mx + 8) / 9, (y - my - 4) / 7) - 1.43) < .42;
       if (f > (lakeShore ? .48 : grove ? .58 : .64) && hash(x, y, seed + 21) < (lakeShore ? .46 : .3)) {
         let near = false;
         for (let j = -2; j <= 2 && !near; j++) for (let i = -1; i <= 1; i++) if (treeAt[idx(x + i, y + j)]) { near = true; break; }
@@ -424,49 +428,84 @@
   function generateCapture(index, bases) {
     const spec = captureMaps[index % captureMaps.length];
     const { seed, w, h, scene } = spec, cx = w >> 1, cy = h >> 1;
-    const objects = [], trees = [], ground = [], solid = [], bush = [];
-    const center = { x: cx, y: cy };
-    const treeAt = (x, y, team, color) => {
-      objects.push({ t:'captureTree', x, y, team, color });
-      trees.push({ id:team || 'center', x:x * TILE + 8, y:y * TILE + 12, color });
-    };
-    treeAt(cx, cy, null, '#ffd68a');
+    const trees = [];
     const homes = bases.map((b,i) => {
       const a = Math.PI * (scene === 'plaza' ? 1 : scene === 'market' ? .90 : 1.13) + i * 2 * Math.PI / bases.length;
       const x = Math.round(cx + (cx - 9) * Math.cos(a)), y = Math.round(cy + (cy - 9) * Math.sin(a));
       const d = Math.hypot(cx - x, cy - y), fx = (cx - x) / d, fy = (cy - y) / d;
       const shop = { x:x - Math.round(fx * 3), y:y - Math.round(fy * 3), fx, fy };
-      treeAt(x + Math.round(fx * 4), y + Math.round(fy * 4), b.id, b.color);
-      objects.push({ t:'captureStall', x:shop.x, y:shop.y, fx, fy, color:b.color });
       return { id:b.id, name:b.name, color:b.color, x, y, shop, spawn:{ x,y }, door:{ x,y } };
     });
-    const dist = (x,y,o) => Math.hypot(x-o.x,y-o.y);
-    const lane = (x,y,b) => {
-      const dx=b.x-cx, dy=b.y-cy, d=dx*dx+dy*dy, u=((x-cx)*dx+(y-cy)*dy)/d;
-      return u >= 0 && u <= 1.05 && Math.hypot(x-cx-dx*u,y-cy-dy*u) < 2;
-    };
-    const blockers = new Set(objects.filter(o => o.t !== 'captureTree' || o.team).map(o => o.y*w+o.x));
-    blockers.add(cy*w+cx); blockers.add(cy*w+cx-1); blockers.add(cy*w+cx+1);
-    for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
-      const d=dist(x,y,center), edge=Math.min(x,y,w-1-x,h-1-y), roll=hash(x,y,seed);
-      const radial=homes.some(b=>lane(x,y,b)), home=homes.some(b=>dist(x,y,b)<6 || dist(x,y,b.shop)<4);
-      const ring=scene==='plaza' && Math.abs(d-11)<1.6;
-      const market=scene==='market' && (Math.abs(y-cy-7)<2 || Math.abs(y-cy+7)<2) && Math.abs(x-cx)<20;
-      const garden=scene==='grove' && Math.abs(Math.abs(x-cx)+Math.abs(y-cy)-12)<1.5;
-      const plaza=scene==='market' ? Math.abs(x-cx)<7 && Math.abs(y-cy)<6 : d<7;
-      let obstacle=edge===0 || blockers.has(y*w+x), hide=false;
-      let tile=plaza || ring ? 'k' : radial || market || garden || home ? 'g' : 's';
-      if (!obstacle && !radial && !home && !plaza && !ring && !market && !garden && edge>0) {
-        if (edge<3 ? roll < .55 : scene==='grove' ? Math.sin(x*.55)*Math.cos(y*.47)>.24 && roll<.29 : roll < (scene==='market' ? .019 : .032)) {
-          const t=edge<3 || scene==='grove' ? 'tree' : 'rock';
-          objects.push({ t,x,y,v:Math.floor(roll*27)%4, edge:edge<3, big:scene==='plaza' }); obstacle=true;
-        } else if (edge>3 && (scene==='grove' ? roll>.91 : roll>.972)) { objects.push({ t:'bush',x,y,v:(roll*41)|0 }); hide=true; }
+    const paint = ({setG,reserve,addSolid,objects,inb}) => {
+      const taken = new Set(homes.map(b=>b.y*w+b.x));
+      const put = (t,x,y,props={}) => {
+        const key=y*w+x;
+        if (!inb(x,y) || Math.min(x,y,w-1-x,h-1-y)<4 || taken.has(key)) return;
+        taken.add(key); objects.push({ t,x,y,...props }); reserve(x,y,1);
+        if (t!=='tuft') addSolid(x,y);
+      };
+      const treeAt = (x,y,team,color) => {
+        put('captureTree',x,y,{team,color});
+        trees.push({id:team||'center',x:x*TILE+8,y:y*TILE+12,color});
+      };
+      treeAt(cx,cy,null,'#e9b949');
+      addSolid(cx-1,cy,3);
+      for (const b of homes) {
+        reserve(b.x,b.y,8);
+        const {fx,fy}=b.shop;
+        treeAt(b.x+Math.round(fx*4),b.y+Math.round(fy*4),b.id,b.color);
+        put('captureStall',b.shop.x,b.shop.y,{fx,fy,color:b.color});
       }
-      if ((ring || market || garden) && !obstacle && !home && !radial && roll>.94) objects.push({ t:'lamp',x,y });
-      ground.push(tile); solid.push(+obstacle); bush.push(+hide);
-    }
-    objects.sort((a,b)=>a.y-b.y||a.x-b.x);
-    return { seed,w,h,scene,tile:TILE, ground:ground.join(''), solid:solid.join(''), bush:bush.join(''), objects, bases:homes, piles:[], captureMap:spec.name, trees };
+      const patch = (px,py,rx,ry,ring=false) => {
+        for (let y=Math.floor(py-ry-1);y<=py+ry+1;y++) for (let x=Math.floor(px-rx-1);x<=px+rx+1;x++) {
+          const r=Math.hypot((x-px)/rx,(y-py)/ry)+(noise(x,y,3,seed+23)-.5)*.22;
+          if (r<1.23) reserve(x,y,1);
+          if (r<1 && (!ring || r>.70)) setG(x,y,'g');
+        }
+      };
+      patch(cx,cy,scene==='plaza'?9:7,scene==='plaza'?7:5,true);
+      for (const side of [-1,1]) {
+        put('lamp',cx+side*6,cy+2);
+        put('gift',cx+side*3,cy+1,{v:1,color:side<0?'#e5483f':'#3f88c4'});
+        put('gift',cx+side*2,cy-1,{v:0});
+        if (scene==='market') {
+          put('lamp',cx+side*12,cy-5);
+          for (let d=0;d<3;d++) put('fenceH',cx+side*(10+d),cy-7);
+          put('gift',cx+side*11,cy-6,{v:1,color:'#b95b48'});
+        } else if (scene==='grove') {
+          put('tree',cx+side*10,cy-5,{v:1});
+          put('tree',cx+side*12,cy-3,{v:2});
+          put('rock',cx+side*9,cy+5,{v:1,big:true});
+        } else {
+          put('lamp',cx+side*5,cy-5);
+          put('rock',cx+side*9,cy-3,{v:2,big:true});
+        }
+      }
+      for (const [i,b] of homes.entries()) {
+        const {fx,fy}=b.shop;
+        const prop = (t,f,s,extra) => put(t,Math.round(b.x+f*fx-s*fy),Math.round(b.y+f*fy+s*fx),extra);
+        patch(b.x,b.y,5.6,4.2);
+        patch(b.shop.x,b.shop.y,3.3,2.6);
+        // Packed-snow track curves around the team's fir; the snowfield stays open on either side.
+        const length=Math.hypot(cx-b.x,cy-b.y), bend=scene==='grove'?4:scene==='market'?3:2;
+        for (let d=3;d<length-5;d+=.65) {
+          const side=Math.sin(Math.PI*d/length)*bend*(i%2?-1:1), x=b.x+d*fx-side*fy, y=b.y+d*fy+side*fx;
+          reserve(Math.round(x),Math.round(y),2);
+          if (hash(Math.round(x),Math.round(y),seed+31)>.16) setG(Math.round(x),Math.round(y),'g');
+        }
+        for (const s of [-1,1]) {
+          prop('lamp',1,s*3.5);
+          prop('gift',3.8,s*2.4,{v:s<0?0:1,color:b.color});
+          prop('tree',-4.9,s*4.6,{v:s<0?1:2});
+          prop('tuft',2,s*5,{v:2});
+          for (const f of [-3,-2]) prop(Math.abs(fx)>Math.abs(fy)?'fenceH':'fenceV',f,s*4.6);
+        }
+        prop('flag',-1,-3.3,{color:b.color});
+        prop('deco',-3.4,3.1,{v:'logs'});
+      }
+    };
+    const world=generate(seed,bases,{w,h,scene,piles:0,captureLayout:{homes,paint}});
+    return {...world,bridge:undefined,scene,captureMap:spec.name,trees};
   }
   return { generate, generateCapture, captureMaps, scenes, winterSize, solidAt, feetBlocked, feetAtGate, inWater, TILE, hash, noise, HQ, inHQ };
 });

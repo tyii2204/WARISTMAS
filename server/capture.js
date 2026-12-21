@@ -35,7 +35,7 @@ function beginRound(room) {
   c.drops = [];
   c.center = { items: fill(c, FULL, true) };
   for (const b of g.world.bases) {
-    const t = c.teams[b.id] ||= { items: fill(c, 9), growth: {} };
+    const t = c.teams[b.id] ||= { items: [], growth: {} };
     t.celebrated = complete(t);
     const members = [...room.players.values()].filter(p => p.team === b.id);
     for (const p of members) {
