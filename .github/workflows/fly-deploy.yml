@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: fly-production
@@ -21,12 +22,32 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 30
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
           cache: npm
       - run: npm ci
       - run: node --test test/winter-*.cjs
+      - name: Set lobby version from merged pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Search only the deployed commit's ancestry, even for queued runs and manual redeploys.
+          number=''
+          for commit in $(git rev-list --first-parent -n 30 HEAD); do
+            number=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" \
+              --jq ".[] | select(.merged_at != null and .base.ref == \"main\" and .merge_commit_sha == \"$commit\") | .number")
+            if [[ -n "$number" ]]; then break; fi
+          done
+          if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::Could not find a merged pull request for this revision.'
+            exit 1
+          fi
+          version="$((number / 10)).$((number % 10))"
+          grep -Eq '<div class="version">v[0-9]+\.[0-9]+</div>' public/index.html
+          sed -Ei "s|<div class=\"version\">v[0-9]+\.[0-9]+</div>|<div class=\"version\">v${version}</div>|" public/index.html
+          echo "Lobby version v${version} (pull request #${number})"
       - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
       - name: Deploy WARISTMAS
         env:
