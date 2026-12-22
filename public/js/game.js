@@ -24,6 +24,8 @@
   };
   const cv = document.getElementById('world');
   const ctx = cv.getContext('2d');
+  const unhookPanel = document.getElementById('tree-unhook');
+  const unhookProgress = unhookPanel.querySelector('progress');
   const view = Art.mk(10, 10), vctx = view.getContext('2d');   // 원본 해상도 화면 (나중에 확대)
 
   // ---------------------------------------------------------- 연결
@@ -78,6 +80,7 @@
   }
 
   function onWorld(w) {
+    unhookPanel.hidden = true;
     G.world = w; G.colors = w.colors || {}; G.speed = w.speed || 80; G.me = null; G.snaps = [];
     G.follow = null; G.overview = false; G.capture = null; G.treeShakes = new Map(); G.ornamentGlows = new Map();
     G.tracks.clear(); G.meCorrection = null;
@@ -148,7 +151,7 @@
       const isNear = near(f);
       if (f.k === 'treeChange' || f.k === 'treeComplete') {
         const central = f.side === 'center', tree=G.capture?.trees.find(t=>t.id===f.side);
-        const [dx,dy] = CaptureArt.locate(f.item || [true,'#ffe679',0],central,!f.item || !!tree?.complete,tree?.goal);
+        const [dx,dy] = CaptureArt.locate(f.item || [true,'#ffe679',0],central,tree?.goal);
         const z=CaptureArt.size(central,tree), complete=f.k==='treeComplete';
         G.treeShakes.set(f.side,{ at:rt, op:f.op, complete });
         if (f.op==='attach') {
@@ -905,7 +908,7 @@
       if (center) lights.push([x,y-87,'#ffc974',63,.63]);
       const tree=G.capture?.trees.find(t=>t.id===(o.team||'center'));
       const star=tree?.items.find(item=>item[0]);
-      if (star && (center || tree.complete)) lights.push([x,y+CaptureArt.locate(star,center,tree.complete)[1]*CaptureArt.size(center,tree),'#ffdb83',51,.62]);
+      if (star) lights.push([x,y+CaptureArt.locate(star,center,tree.goal)[1]*CaptureArt.size(center,tree),'#ffdb83',51,.62]);
     }
     for (const o of roofs) if (!o.open) addLights(o, Art.objectSprite(o, t));
     fit(shadowCv, VW, VH); sctx.clearRect(0, 0, VW, VH);
@@ -1118,13 +1121,10 @@
     if (meD && phase === 'battle' && G.bm && G.bm.loot) {
       const L = G.bm.loot, f = L.sec > 0 ? 1 - Math.max(0, L.endsAt - (Date.now() + (st.clockSkew || 0))) * (L.rate || 1) / (L.sec * 1000) : 1;
       G.lootGauge = { x: meD.x - cx, y: meD.y - cy - 44, f: Math.max(0, Math.min(1, f)) };
-    } else if (meD && G.capture?.unhook) {
-      const { startsAt, endsAt } = G.capture.unhook;
-      progressBar(meD.x - cx, meD.y - cy - 44, Math.max(0, Math.min(1, (Date.now() + (st.clockSkew || 0) - startsAt) / (endsAt - startsAt))));
-    } else if (meD && G.dig) {
+    } else if (meD && !G.capture?.unhook && G.dig) {
       const f = 1 - Math.max(0, G.dig.endsAt - Date.now()) / (G.dig.sec * 1000);
       progressBar(meD.x - cx, meD.y - cy - 38, f);
-    } else if (meD && !isSpec) {
+    } else if (meD && !isSpec && !G.capture?.unhook) {
       const n = nearInfo();
       if (n && n.kind === 'dig') { const px = n.pile.wx + 8 - cx, py = n.pile.wy - 6 - cy; keyHint(px, py, 'E'); }
       if (n?.kind === 'pickup') { const d = nearDrop(); if (d) keyHint(d[1] - cx, d[2] - cy - 17, 'E'); }
@@ -1203,6 +1203,17 @@
     drawDmg(cx, cy, now, Z);
     if (G.lootGauge) lootRing(G.lootGauge, Z);
     ctx.restore();
+    const unhook = !cinema && !isSpec && meD && phase === 'battle' && G.capture?.unhook;
+    if (unhookPanel.hidden !== !unhook) unhookPanel.hidden = !unhook;
+    if (unhook) {
+      const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
+      const x = clamp((ox + (meD.x - cx) * Z) / G.dpr, 80, (cv.width / G.dpr) - 80);
+      const y = clamp((oy + (meD.y - cy - 50) * Z) / G.dpr, 88, (cv.height / G.dpr) - 12);
+      unhookPanel.style.left = `${Math.round(x)}px`;
+      unhookPanel.style.top = `${Math.round(y)}px`;
+      const pct = Math.floor(clamp((Date.now() + (st.clockSkew || 0) - unhook.startsAt) / (unhook.endsAt - unhook.startsAt) * 100, 0, 100));
+      if (unhookProgress.value !== pct) unhookProgress.value = pct;
+    }
     if (!cinema && st.room.game.tutorial) {
       drawTutorialSpotlight(st.room.game.tutorial.step);
       drawTutorialDirection(st.room.game.tutorial.step);

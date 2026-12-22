@@ -7,11 +7,9 @@ const keys = ['KeyE', 'KeyF', 'KeyG', 'KeyH'];
 const enabled = room => room.settings.variant === 'capture';
 const pickupKey = room => keys[room.cfg.capture?.pickupKey] || keys[0];
 const fail = error => ({ ok: false, error });
-const shared = ['treeValue', 'treeGuard'];
 const upgrades = {
   ornamentCarry: { label: '장식 운반 한도', step: 1, base: 700 },
-  treeValue: { label: '트리 성장', base: 900 },
-  treeGuard: { label: '장식 보호', step: 250, base: 750 }
+  treeGuard: { label: '장식 보호', step: 250, base: 750, detachMs: 1150 }
 };
 const price = (id, to) => upgrades[id].base * (to - 1);
 const side = (room, uid) => room.players.get(uid)?.team;
@@ -20,11 +18,10 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const capacity = (room, uid) => Eco.level(room.game.inv.get(uid), 'ornamentCarry');
 const fill = (c, n, withStar = false) => Array.from({ length: n + +withStar }, (_, i) => ({ id: ++c.seq, slot: i, star: i === n, color: i === n ? '#ffe679' : COLORS[i % COLORS.length], cut:i % 4 }));
 const complete = t => t.items.filter(o => !o.star).length >= t.goal && t.items.some(o => o.star);
-const look = t => [Eco.level(t,'treeValue'),Eco.level(t,'treeGuard')];
 const itemView = o => [o.star,o.color,o.slot,o.cut];
 const bottomFirst = (a,b) => +a.star - +b.star || a.slot - b.slot;
 const orderedItems = t => [...t.items].sort(bottomFirst);
-const treeView = t => ({ items:orderedItems(t).map(itemView), levels:look(t), complete:complete(t), goal:t.goal });
+const treeView = t => ({ items:orderedItems(t).map(itemView), guard:Eco.level(t,'treeGuard'), complete:complete(t), goal:t.goal });
 const slotOf = (t, star) => {
   const slots = new Set(t.items.filter(o => o.star === star).map(o => o.slot));
   let slot = 0; while (slots.has(slot)) slot++;
@@ -39,12 +36,14 @@ function beginRound(room) {
   c.center = { items: fill(c, c.goal, true), goal:c.goal };
   for (const b of g.world.bases) {
     const t = c.teams[b.id] ||= { items: [], growth: {}, goal:c.goal };
-    t.celebrated = complete(t);
+    const previousCount = t.items.length;
+    t.items = [];
+    t.celebrated = false;
     const members = [...room.players.values()].filter(p => p.team === b.id);
     for (const p of members) {
       const inv = Eco.invOf(room, p.userId);
       if (g.round === 1) inv.gold = 7000;
-      else Eco.credit(inv, Math.floor(t.items.length * 2000 / members.length), false);
+      else Eco.credit(inv, Math.floor(previousCount * 2000 / members.length), false);
     }
   }
 }
@@ -76,7 +75,8 @@ function act(room, uid, name, p) {
   const stash = tree(room, loc.id), item = target(stash);
   if (!item) return fail('이 트리에는 남은 장식이 없어요');
   if (s.unhook) return { ok: true };
-  const ms = (loc.id === 'center' ? 750 : 1150) + (Eco.level(stash, 'treeGuard') - 1) * upgrades.treeGuard.step;
+  const guard = upgrades.treeGuard;
+  const ms = loc.id === 'center' ? 750 : guard.detachMs + (Eco.level(stash, 'treeGuard') - 1) * guard.step;
   s.unhook = { tree: loc.id, item: item.id, startsAt: t, endsAt: t + ms };
   return { ok: true };
 }
@@ -147,7 +147,7 @@ function treeFx(g, loc, op, item) {
 function upgrade(room, uid, p) {
   const id = p.stat;
   if (!Object.hasOwn(upgrades, id)) return fail('없는 강화예요');
-  const inv = Eco.invOf(room, uid), holder = shared.includes(id) ? state(room).teams[side(room, uid)] : inv;
+  const inv = Eco.invOf(room, uid), holder = id === 'treeGuard' ? state(room).teams[side(room, uid)] : inv;
   const next = Eco.level(holder, id) + 1;
   if (next > 10) return fail('최대 단계예요');
   const cost = price(id, next);
@@ -177,7 +177,7 @@ function view(room, uid) {
   return { trees: room.game.world.trees.map(loc => ({ ...loc, ...treeView(tree(room,loc.id)), stripping:stripping[loc.id] })),
     drops: c.drops.map(d => [d.id, d.x, d.y, d.item.star, d.item.color, d.item.cut]), carrying: Object.fromEntries([...room.game.pos].filter(([, p]) => p.ornaments?.length).map(([id, p]) => [id, p.ornaments.map(itemView)])),
     counts: Object.fromEntries(Object.entries(c.teams).map(([id,t]) => [id,t.items.length])), cap: capacity(room, uid), unhook: s?.unhook || null,
-    levels: { ornamentCarry: Eco.level(inv, 'ornamentCarry'), treeValue: Eco.level(myTree, 'treeValue'), treeGuard: Eco.level(myTree, 'treeGuard') } };
+    levels: { ornamentCarry: Eco.level(inv, 'ornamentCarry'), treeGuard: Eco.level(myTree, 'treeGuard') } };
 }
 
 module.exports = { enabled, RANGE, pickupKey, beginRound, act, speed, spill, tick, upgrade, rows, view, upgrades, price };

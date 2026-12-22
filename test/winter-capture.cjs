@@ -82,7 +82,7 @@ test('configured center count controls completion, with a last star that always 
   }
 });
 
-test('capture starts with salary, upgrades capacity, enforces one winner per ornament, and preserves only mounted ornaments', () => {
+test('capture starts with salary, upgrades capacity, enforces one winner per ornament and clears the trees each round', () => {
   const r = room(), g = r.game, [a,b,c] = [1,2,3].map(id => g.pos.get(id));
   const stash = g.capture.center, loc = g.world.trees.find(t => t.id === 'center');
   assert.equal(Eco.invOf(r,1).gold, 7000);
@@ -91,8 +91,9 @@ test('capture starts with salary, upgrades capacity, enforces one winner per orn
   assert.equal(Game.action(r,1,'deposit',{amount:1000}).ok, false);
   assert.equal(Game.action(r,1,'upgrade',{stat:'bag'}).ok, false);
   assert.ok(Game.action(r,1,'upgrade',{stat:'ornamentCarry'}).ok);
-  assert.ok(Game.action(r,1,'upgrade',{stat:'treeValue'}).ok);
-  assert.equal(Eco.meView(r,2).growth.treeValue, 2);
+  assert.equal(Game.action(r,1,'upgrade',{stat:'treeValue'}).ok, false);
+  assert.ok(Game.action(r,1,'upgrade',{stat:'treeGuard'}).ok);
+  assert.equal(Eco.meView(r,2).growth.treeGuard, 2);
   battle(r);
   Object.assign(a,{x:loc.x,y:loc.y+25});
   assert.equal(Game.action(r,1,'dig',{}).error,'돌바닥에서는 눈을 팔 수 없어요');
@@ -130,19 +131,47 @@ test('capture starts with salary, upgrades capacity, enforces one winner per orn
   assert.equal(round.winner,'b');
   assert.equal(round.ranking[0].pts,1);
   assert.equal(round.ranking[0].tree.items.reduce((v,o)=>v+o[4],0),round.ranking[0].pts);
-  const oldSeed = g.world.seed, oldGold = Eco.invOf(r,1).gold;
+  const oldSeed = g.world.seed, oldGold = Eco.invOf(r,1).gold, winnerGold = Eco.invOf(r,3).gold;
   g.round++; Game.prepareCaptureRound(r);
   assert.notEqual(g.world.seed,oldSeed);
   assert.equal(g.capture.center.items.length,15);
   assert.equal(g.capture.teams.a.items.length,0);
-  assert.equal(g.capture.teams.b.items.length,1);
+  assert.equal(g.capture.teams.b.items.length,0);
   assert.equal(Eco.invOf(r,1).gold,oldGold);
+  assert.equal(Eco.invOf(r,3).gold,winnerGold+2000);
+  assert.equal(Eco.meView(r,2).growth.treeGuard,2);
+});
+
+test('stealing from a protected team tree takes longer and leaving range cancels progress', () => {
+  const r=room(),g=r.game;
+  const guard=Capture.upgrades.treeGuard;
+  assert.ok(Game.action(r,1,'upgrade',{stat:'treeGuard'}).ok);
+  battle(r);
+  const home=g.world.trees.find(t=>t.id==='a'), p=g.pos.get(3);
+  g.capture.teams.a.items.push(g.capture.center.items.shift());
+  const near={x:home.x,y:home.y+25};
+  Object.assign(p,near);
+  assert.ok(Game.action(r,3,'ornamentDetach',{id:'a'}).ok);
+  let u=Capture.view(r,3).unhook;
+  assert.equal(u.endsAt-u.startsAt,guard.detachMs+guard.step);
+  assert.equal(Capture.view(r,1).unhook,null);
+  Capture.tick(r,u.startsAt+guard.detachMs);
+  assert.equal(g.capture.teams.a.items.length,1);
+  p.y+=Capture.RANGE;
+  Capture.tick(r,u.endsAt-1);
+  assert.equal(Capture.view(r,3).unhook,null);
+  assert.equal(g.capture.teams.a.items.length,1);
+  Object.assign(p,near);
+  assert.ok(Game.action(r,3,'ornamentDetach',{id:'a'}).ok);
+  Capture.tick(r,p.unhook.endsAt);
+  assert.equal(g.capture.teams.a.items.length,0);
+  assert.equal(p.ornaments.length,1);
 });
 
 test('central star detaches last; wiring a full fir emits one completion and preserves the scored star', () => {
   const r=room(),g=r.game;
-  assert.ok(Game.action(r,1,'upgrade',{stat:'treeValue'}).ok);
-  assert.deepEqual(Capture.view(r,2).trees.find(t=>t.id==='a').levels,[2,1]);
+  assert.ok(Game.action(r,1,'upgrade',{stat:'treeGuard'}).ok);
+  assert.equal(Capture.view(r,2).trees.find(t=>t.id==='a').guard,2);
   battle(r);
   const player=g.pos.get(1), center=g.world.trees.find(t=>t.id==='center'), home=g.world.trees.find(t=>t.id==='a');
   const team=g.capture.teams.a;
@@ -169,10 +198,10 @@ test('central star detaches last; wiring a full fir emits one completion and pre
   assert.equal(row.tree.complete,true);
   assert.equal(Game.battleResult(r).ranking[0].total,17);
   g.round++; Game.prepareCaptureRound(r);
-  assert.equal(g.capture.teams.a.items.filter(o=>o.star).length,1);
+  assert.equal(g.capture.teams.a.items.length,0);
   assert.equal(g.capture.teams.b.items.filter(o=>o.star).length,0);
-  assert.equal(Game.battleResult(r).ranking[0].total,34);
-  assert.equal(Game.finalStandings(r).sides[0].points,34);
+  assert.equal(Game.battleResult(r).ranking[0].total,17);
+  assert.equal(Game.finalStandings(r).sides[0].points,17);
 });
 
 test('optional snowman survival awards one bonus without ending combat or replacing contribution', () => {
