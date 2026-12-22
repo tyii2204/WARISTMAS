@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=capture-round-trees">
+<link rel="stylesheet" href="/css/style.css?v=combined-mode-ranking">
 </head>
 <body>
   <canvas id="bg" aria-hidden="true"></canvas>
@@ -44,7 +44,7 @@
       </div>
     </div>
     <aside id="main-rank" aria-labelledby="main-rank-title">
-      <div class="rank-head"><h2 id="main-rank-title">랭킹</h2><span>정식 경기 평균 기여도</span></div>
+      <div class="rank-head"><h2 id="main-rank-title">랭킹</h2><span>정식 경기 평균 점수</span></div>
       <div class="rank-modes" role="group" aria-label="메인 랭킹 경기 유형"></div>
       <div id="rank-summary" aria-live="polite">순위를 불러오는 중…</div>
       <button id="btn-ranking" class="btn btn-glass" type="button">전체 순위 보기</button>
@@ -58,11 +58,11 @@
       </div>
     </aside>
     <button id="btn-scene-motion" class="btn btn-glass scene-motion" type="button" aria-pressed="false">배경 움직임 멈추기</button>
-    <div class="version">v4.1</div>
+    <div class="version">v4.2</div>
   </section>
 
   <dialog id="ranking-dialog" class="avatar-dialog" aria-labelledby="ranking-title">
-    <header class="rank-head"><div><h2 id="ranking-title">전체 순위</h2><p id="rank-description">정식 경기의 평균 기여도예요.</p></div><form method="dialog"><button class="btn btn-icon" aria-label="순위 닫기">×</button></form></header>
+    <header class="rank-head"><div><h2 id="ranking-title">전체 순위</h2><p id="rank-description">기록이 있는 모드의 경기당 평균 점수를 같은 비중으로 합산해 평균을 내요.</p></div><form method="dialog"><button class="btn btn-icon" aria-label="순위 닫기">×</button></form></header>
     <div class="rank-modes" role="group" aria-label="전체 순위 경기 유형"></div>
     <div id="rank-full" aria-live="polite"></div>
     <footer class="rank-pages"><button id="rank-prev" class="btn btn-glass" type="button">이전</button><span id="rank-page"></span><button id="rank-next" class="btn btn-glass" type="button">다음</button></footer>
@@ -461,6 +461,6 @@
 <script src="/js/game.js?v=capture-round-trees"></script>
 <script src="/js/hud-layout.js?v=animal-wardrobe"></script>
 <script src="/js/vault-art.js?v=glacier-vault"></script>
-<script src="/js/app.js?v=capture-round-trees"></script>
+<script src="/js/app.js?v=combined-mode-ranking"></script>
 </body>
 </html>

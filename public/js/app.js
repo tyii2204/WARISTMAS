@@ -116,9 +116,9 @@
     window.syncWaristmasAvatar?.();
   }
 
-  let rankPage = 0, rankMode = 'solo';
+  let rankPage = 0, rankMode = 'combined';
   const rankRequests = { summary: 0, full: 0 };
-  const rankModes = { solo: '개인전', team: '팀전', capture: '쟁탈전', legacy: '이전 통합 기록' };
+  const rankModes = { combined: '세 모드 평균', team: '팀전', capture: '쟁탈전', solo: '개인전' };
   const rankNumber = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 });
   function rankRows(rows) {
     return `<ol class="rank-list" aria-label="평균 기여도 순위">${rows.map(r => `<li value="${r.rank}"><span class="rank-place">${r.rank}위</span><span class="rank-person"><b>${esc(r.name)}</b><small>Lv. ${r.level}${r.title ? ` · ${esc(r.title)}` : ''} · ${rankNumber.format(r.matches)}경기</small></span><strong>${rankNumber.format(r.score)}점</strong></li>`).join('')}</ol>`;
@@ -135,7 +135,7 @@
       target.querySelector('button').onclick = () => loadRanking(page); return;
     }
     if (r.rows.length) target.innerHTML = rankRows(r.rows);
-    else target.textContent = mode === 'legacy' ? '보존된 통합 기록이 없어요.' : `아직 ${rankModes[mode]} 기록이 없어요. 정식 경기를 완료하면 기록돼요.`;
+    else target.textContent = `아직 ${mode === 'combined' ? '정식 경기' : rankModes[mode]} 기록이 없어요. 정식 경기를 완료하면 기록돼요.`;
     if (full) {
       rankPage = r.page;
       $('#rank-page').textContent = `${r.page + 1} / ${Math.max(1, Math.ceil(r.total / 30))}`;
@@ -149,7 +149,7 @@
       if (!mode || rankMode === mode) return;
       rankMode = mode;
       $$('[data-rank-mode]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.rankMode === mode)));
-      $('#rank-description').textContent = mode === 'legacy' ? '모드를 구분할 수 없는 예전 기록이에요. 새 경기는 여기에 추가되지 않아요.' : mode === 'capture' ? '정식 쟁탈전에서 트리에 배달한 장식의 경기당 평균 가치예요.' : `${rankModes[mode]} 정식 경기의 평균 기여도예요.`;
+      $('#rank-description').textContent = mode === 'combined' ? '기록이 있는 모드의 경기당 평균 점수를 같은 비중으로 합산해 평균을 내요.' : mode === 'capture' ? '정식 쟁탈전에서 트리에 배달한 장식의 경기당 평균 가치예요.' : `${rankModes[mode]} 정식 경기의 평균 기여도예요.`;
       loadRanking();
       if ($('#ranking-dialog').open) loadRanking(0);
     });

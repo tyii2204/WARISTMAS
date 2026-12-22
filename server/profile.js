@@ -52,17 +52,23 @@ const award = db.transaction((matchId, players, mode) => {
   }
 });
 
-function leaderboard(page, pageSize, mode = 'solo') {
+function leaderboard(page, pageSize, mode = 'combined') {
   const cfg = config.getValues(), limit = Math.max(1, Math.min(30, pageSize || 30));
-  const table = mode === 'legacy' ? 'ranking_stats' : mode === 'capture' ? 'ranking_capture_stats' : 'ranking_mode_stats';
-  const filter = table === 'ranking_mode_stats' ? 'WHERE r.mode = ?' : '';
-  const params = filter ? [mode === 'team' ? 'team' : 'solo'] : [];
-  const total = db.prepare(`SELECT count(*) AS n FROM ${table} r ${filter}`).get(...params).n;
+  const perMode = 'SELECT user_id, matches, CAST(points AS REAL) / matches AS score';
+  const capture = `${perMode} FROM ranking_capture_stats`;
+  const original = `${perMode} FROM ranking_mode_stats`;
+  // Each stored row is one played mode, even when its score is zero.
+  const singleOriginal = mode === 'team' || mode === 'solo';
+  const scores = singleOriginal ? `${original} WHERE mode = ?` : mode === 'capture' ? capture :
+    `SELECT user_id, SUM(matches) AS matches, AVG(score) AS score
+     FROM (${original} UNION ALL ${capture}) GROUP BY user_id`;
+  const params = singleOriginal ? [mode] : [];
+  const total = db.prepare(`SELECT count(*) AS n FROM (${scores})`).get(...params).n;
   const offset = Math.min(Math.max(0, page || 0), Math.floor(Math.max(0, total - 1) / limit)) * limit;
   const rows = db.prepare(`SELECT COALESCE(u.display_name, u.username) AS name, u.is_admin, p.xp, p.outfit,
-      r.matches, CAST(r.points AS REAL) / r.matches AS score
-    FROM ${table} r JOIN profiles p ON p.user_id = r.user_id JOIN users u ON u.id = r.user_id
-    ${filter} ORDER BY score DESC, r.matches DESC, r.user_id LIMIT ? OFFSET ?`).all(...params, limit, offset);
+      r.matches, r.score
+    FROM (${scores}) r JOIN profiles p ON p.user_id = r.user_id JOIN users u ON u.id = r.user_id
+    ORDER BY r.score DESC, r.matches DESC, r.user_id LIMIT ? OFFSET ?`).all(...params, limit, offset);
   return { total, page: offset / limit, rows: rows.map((r, i) => {
     const { level } = progress(r.xp, cfg), outfit = Avatar.clean(r.outfit ? JSON.parse(r.outfit) : null);
     const title = outfit.title && !Avatar.lockReason(cfg.cosmetics, 'title', outfit.title, level, !!r.is_admin) ? Avatar.titleOf(cfg.cosmetics, outfit.title).name : '';
