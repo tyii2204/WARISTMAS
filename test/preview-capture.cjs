@@ -82,7 +82,7 @@ const wait = async fn => { for (let n=0;n<180;n++) { if (fn()) return; await new
     await adminLobby.locator('#btn-create').click();
     await checkCards(adminLobby);
     assert.equal(await adminLobby.locator('#rule-unavailable').isVisible(),false);
-    await adminLobby.screenshot({path:'/tmp/opencode/admin-room-mode-preview.png'});
+    await adminLobby.screenshot({path:'/tmp/opencode/admin-room-mode-preview.png',animations:'disabled'});
     await adminLobby.locator('.rule-card[data-rule=capture]').click();
     await adminLobby.locator('#rf-name').fill('관리자 쟁탈전');
     await adminLobby.locator('#rf-submit').click();
