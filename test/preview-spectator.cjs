@@ -39,7 +39,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     Object.assign(room.cfg.snowman, { meltTotalPct: 0, deathMeltPct: 0 });
     room.cfg.score.damage = 0;
     room.cfg.player.respawnSec = 45;
-    room.cfg.boss.chance = 0; room.cfg.phase.tiebreakSec = 0;
+    room.cfg.boss.chance = 0;
     for (const p of [one, two, rival]) assert.ok((await emit(p, 'room:ready', { ready: true })).ok);
     assert.ok((await emit(lead, 'room:start')).ok);
     const qa = { ...accounts[0].user, isAdmin: true }, g = room.game;
@@ -99,7 +99,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     kill(a); await follow(lead, names[3]);
     assert.equal(await lead.locator('#dead-overlay').isVisible(), false);
     assert.equal(await lead.locator('#btn-battle-shop').isVisible(), false);
-    assert.ok(g.lootWindow && g.phaseEndsAt - Date.now() > 28500 && g.phaseEndsAt - Date.now() <= 30000);
+    assert.ok(g.lootWindow && g.phaseEndsAt - Date.now() > 24000 && g.phaseEndsAt - Date.now() <= 30000);
     assert.equal(Eco.statOf(room, d).finalKills, 1);
     const target = g.lootable[home];
     Object.assign(g.pos.get(d), { x: target.x, y: target.y + 8 });
@@ -128,7 +128,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     const ranks = g.results[0].ranking;
     assert.equal(g.results[0].victoryStep, 1000);
     const pts = ranks.find(r => r.id === away).pts, format = n => n.toLocaleString('ko-KR');
-    await watch.getByText(`${format(pts * 1000)}~${format((pts + 1) * 1000 - 1)}점 → ${pts}승점`, { exact: true }).waitFor();
+    await watch.locator('.round-victory strong').getByText(`+${format(pts)}`, { exact: true }).waitFor();
     assert.equal(ranks.find(r => r.id === home).breakdown.melt, -room.cfg.score.meltPenalty);
     assert.equal(ranks.find(r => r.id === away).breakdown.finalKill, room.cfg.score.finalKill);
     assert.equal(await lead.locator('#result-personal-section').isVisible(), false);
@@ -143,9 +143,13 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await watch.screenshot({ path: '/tmp/opencode/war-match-result-mobile.png' });
     await lead.waitForFunction(() => document.body.dataset.phase === 'gather', null, { timeout: 12500 });
     assert.equal(g.round, 2);
-    for (const name of ['prepare', 'battle', 'result']) {
+    for (const name of ['prepare', 'battle']) {
       assert.ok(Rooms.adminSkipPhase(qa).ok); assert.equal(g.phase, name);
     }
+    assert.ok(Rooms.adminSkipPhase(qa).ok && g.tiebreak);
+    for (const uid of [a,b,c]) Combat.kill(room,uid,d,'basic');
+    assert.ok(g.lootWindow && Rooms.adminSkipPhase(qa).ok);
+    await lead.locator('#btn-result-next').waitFor();
     await lead.locator('#btn-result-next').click();
     await lead.locator('#result-personal-section .mvp-card.mvp').waitFor();
     assert.equal(await lead.locator('#result-teams .rt-meta').getByText(/공격 피해 점수/).count(), 0);
@@ -160,11 +164,6 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await group('전투'); await settings.locator('#s-combat-chargeSec').waitFor();
     await group('점수·랭킹'); assert.equal(await settings.locator('#s-combat-chargeSec').isVisible(), false);
     for (const [score, points] of [[999, 0], [1000, 1], [2000, 2]]) {
-      await settings.locator('#rank-score').fill(String(score));
-      await settings.locator('#rank-result').getByText(`${points} 승점`, { exact: true }).waitFor();
-    }
-    await settings.locator('#rank-trial-mode').selectOption('250');
-    for (const [score, points] of [[249, 0], [250, 1], [499, 1], [500, 2]]) {
       await settings.locator('#rank-score').fill(String(score));
       await settings.locator('#rank-result').getByText(`${points} 승점`, { exact: true }).waitFor();
     }

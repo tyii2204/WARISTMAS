@@ -91,6 +91,7 @@ function fullState(room) {
     game: room.game ? {
       round: room.game.round, totalRounds: room.settings.rounds, phase: room.game.phase, night: !!room.game.night,
       phaseEndsAt: room.game.phaseEndsAt, sunriseAt: room.game.sunriseAt, sunSpan: room.game.sunSpan, prepareReady: [...room.game.prepareReady],
+      lootWindow: room.game.phase === 'battle' && !!room.game.lootWindow,
       results: room.game.results, nextReady: [...(room.game.nextReady || [])], final: room.game.final || null, tiebreak: room.game.phase === 'battle' && !!room.game.tiebreak, meltDuel: room.game.phase === 'battle' && !!room.game.tiebreak?.melt, duelSides: room.game.phase === 'battle' ? room.game.tiebreak?.sides : undefined,
       tutorial: room.tutorial ? { step: room.tutorial.step, n: GUIDE.indexOf(room.tutorial.step) + 1, total: GUIDE.length - 1, text: room.cfg.tutorial[room.tutorial.step] } : null
     } : null,
@@ -521,14 +522,9 @@ function beginGame(room) {
   room.status = 'playing'; room.countdownEndsAt = null;
   room.game = { matchId: crypto.randomUUID(), round: 0, phase: null, phaseEndsAt: null, prepareReady: new Set(), results: [] };
   Game.create(room, io, roomTeams(room), SOLO_HATS);
-  // 눈사람이 한 팀만 남으면 시간 전에 전투 끝
+  // 전멸로 승부가 나고 약탈 시간이 없으면 바로 정산
   room.endBattle = () => { if (rooms.has(room.id) && room.game && room.game.phase === 'battle') { clearTimeout(room.timers.phase); onPhaseEnd(room); } };
-  room.onMeltDuel = () => {
-    clearTimeout(room.timers.phase);
-    systemChat(room, '눈사람이 동시에 녹았어요! 모두 체력을 회복하고, 마지막까지 살아남은 팀이 이겨요. 부활은 없어요.');
-    broadcastRoom(room);
-  };
-  // 한 팀만 남았지만 털 금고가 있을 때: 남은 전투 시간을 줄임
+  // 한 팀만 남으면 기존 전투 제한 시간을 최종 약탈 시간으로 대체
   room.shortenBattle = (sec) => {
     const g = room.game; if (!rooms.has(room.id) || !g || g.phase !== 'battle') return;
     const end = now() + sec * 1000;
@@ -604,23 +600,12 @@ function onPhaseEnd(room) {
   if (g.phase === 'gather') return setPhase(room, 'prepare', room.settings.prepareSec);
   if (g.phase === 'prepare') return setPhase(room, 'battle', room.settings.battleSec);
   if (g.phase === 'battle') {
-    if (g.tiebreak?.melt && g.tiebreak.sides.filter(id => !g.elim[id]).length > 1) return;
-    // 1등 눈사람 HP가 같았던 팀만 생존전에 참가
-    if (Game.survivalOn(room) && !Game.survivalComplete(room)) {
-      g.phaseEndsAt = null;
-      broadcastRoom(room);
-      return;
-    }
-    const tied = !Capture.enabled(room) && !Game.survivalOn(room) && !g.tiebreak && !g.lootWindow && Game.tiedTop(room);
-    const tb = Number(room.cfg.phase.tiebreakSec) || 0;
-    if (tied && tb > 0) {
-      Game.startDuel(room, tied);
-      g.phaseEndsAt = now() + tb * 1000;
-      room.timers.phase = setTimeout(() => onPhaseEnd(room), tb * 1000);
-      const names = tied.map(id => (g.world.bases.find(b => b.id === id) || {}).name).join(', ');
-      systemChat(room, `눈사람 HP 동점! 단판 생존전 ${tb}초 (${names}) — 한 명이 쓰러지면 팀 탈락, 부활은 없어요`);
-      g.fx.push({ k: 'tiebreak', sides: tied, sec: tb });
-      broadcastRoom(room);
+    if (g.ending) return;
+    if (Game.battleDeadline(room)) {
+      if (!g.lootWindow) {
+        systemChat(room, '단판 승부전! 남은 팀은 체력을 모두 회복하고 부활 없이 마지막까지 싸워요.');
+        broadcastRoom(room);
+      }
       return;
     }
     const r = Game.battleResult(room); g.results.push(r);

@@ -42,6 +42,7 @@
       G.snaps.push(s); if (G.snaps.length > 2) G.snaps.shift();
       G.snowmen = s.sm || {};
       G.scores = s.scores || [];
+      G.members = s.members || {};
       G.capture = s.capture || null;
       G.my = s.my || G.my; G.traps = s.tr || []; G.drops = s.dr || [];
       const meId = state.user && state.user.id;
@@ -120,7 +121,7 @@
     G.boss = s.boss || null; G.dummies = s.dummies || []; G.dummyLocked = s.tb || s.lw;
     G.vaultLooks = s.vaultLooks;
     G.keepers = s.keepers || []; G.alarms = s.alarms || []; G.alarmReceivedAt = rt;
-    if ((G.charge || G.aimTouch || G.mouseDown) && (G.bm?.frozen || G.bm?.dead || G.bm?.elim || carried().length)) { G.charge = G.aimTouch = null; G.mouseDown = false; aimShow(null); }
+    if ((G.charge || G.aimTouch || G.mouseDown) && (G.lootWindow || G.bm?.frozen || G.bm?.dead || G.bm?.elim || carried().length)) { G.charge = G.aimTouch = null; G.mouseDown = false; aimShow(null); }
     G.loots = (s.lt || []).map(([id, x, y, done, amount, coins]) => ({ id, x, y, done: !!done, amount, coins }));
     if (G.bm?.ammo && !(G.bm.ammo[G.ballSel] > 0)) {
       const rank = ['basic', 'stone', 'ice', 'firework', 'magma', 'frost'];
@@ -218,7 +219,7 @@
   /** 던지기 요청 (판정은 서버) */
   const tutorialStep = () => G.getState?.().room?.game?.tutorial?.step;
   const carried = () => G.capture?.carrying[G.getState()?.user?.id] || [];
-  const mayAim = () => !carried().length && (!tutorialStep() || ['attack', 'special', 'ultimate'].includes(tutorialStep()));
+  const mayAim = () => !G.lootWindow && !carried().length && (!tutorialStep() || ['attack', 'special', 'ultimate'].includes(tutorialStep()));
   let chargeSeq = 0;
   function throwAt(aim, ult) {
     const st = G.getState();
@@ -555,7 +556,7 @@
       if (t) return { kind:'ornamentDetach', id:t.id, point:[t.x,t.y], label:t.items.every(o => o[0]) ? '별 떼기' : '장식 떼기', key:'E' };
     }
     if (G.dig) return { kind: 'digging', label: '파는 중…' };
-    if (phase === 'battle' && G.bm && G.bm.loot) return { kind: 'looting', label: '터는 중…' };
+    if (phase === 'battle' && G.bm?.loot) return { kind: 'looting', label: G.bm.loot.helper ? '금고 열기 돕는 중…' : G.bm.loot.helpers ? `함께 여는 중 · ${G.bm.loot.helpers + 1}명` : '금고 여는 중…' };
     if (phase === 'battle' && (!st.room.game.tiebreak || G.lootWindow) && (!step || step === 'loot')) { const l = nearestLoot(); if (l) return { kind: 'loot', label: '금고 털기', loot: l }; }
     if (!step && ['gather', 'battle'].includes(phase) && nearDrop()) return { kind: 'pickup', label: '줍기' };
     if (phase === 'gather' && !insideAnyHQ() && (!step || step === 'dig')) { const p = nearestPile(); if (p) return { kind: 'dig', label: '파기', pile: p }; }
@@ -588,6 +589,7 @@
     });
   }
   function canDigAmmo() {
+    if (G.lootWindow) return false;
     const step = tutorialStep();
     return !!((!step || step === 'attack' && !G.bm?.ammo?.basic) && G.me && G.world && G.bm && !meBlocked() && !G.meDown && !G.my?.waterIceMs && !G.bm.loot && !insideAnyHQ() && !WorldGen.inWater(G.world, G.me.x, G.me.y) && !WorldGen.onCaptureStone(G.world,G.me.x,G.me.y));
   }
@@ -863,7 +865,10 @@
     const draw = [];
     for (let r = r0; r <= r1; r++) for (const o of G.rows[r]) {
       if (o.wx < cx - 130 || o.wx > cx + VW + 130) continue;
-      if (o.t === 'snowman') o.melt = 1 - (G.snowmen[o.team] ?? smMax()) / smMax();
+      if (o.t === 'snowman') {
+        if (phase === 'battle' && st.room.game.tiebreak) continue;
+        o.melt = 1 - (G.snowmen[o.team] ?? smMax()) / smMax();
+      }
       if (o.t === 'vault') {
         const next = G.vaultLooks?.[o.hq];
         if (next && o.vaultLooks && next.some((lv, i) => lv > o.vaultLooks[i])) { o.glintAt = now; o.glintGold = next[0] > o.vaultLooks[0]; }
@@ -1111,7 +1116,7 @@
     const meD = people.find(q => q.me);
     if (phase === 'battle' && !w.capture && (!st.room.game.tiebreak || G.lootWindow) && (!st.room.game.tutorial || st.room.game.tutorial.step === 'loot')) drawLoots(cx, cy, t, meD, isSpec);
     if (meD && phase === 'battle' && G.bm && G.bm.loot) {
-      const L = G.bm.loot, f = L.sec > 0 ? 1 - Math.max(0, L.endsAt - (Date.now() + (st.clockSkew || 0))) / (L.sec * 1000) : 1;
+      const L = G.bm.loot, f = L.sec > 0 ? 1 - Math.max(0, L.endsAt - (Date.now() + (st.clockSkew || 0))) * (L.rate || 1) / (L.sec * 1000) : 1;
       G.lootGauge = { x: meD.x - cx, y: meD.y - cy - 44, f: Math.max(0, Math.min(1, f)) };
     } else if (meD && G.capture?.unhook) {
       const { startsAt, endsAt } = G.capture.unhook;

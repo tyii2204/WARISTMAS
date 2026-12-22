@@ -175,35 +175,37 @@ test('central star detaches last; wiring a full fir emits one completion and pre
   assert.equal(Game.finalStandings(r).sides[0].points,34);
 });
 
-test('survival ranks different melt times ahead of contribution', () => {
+test('optional snowman survival awards one bonus without ending combat or replacing contribution', () => {
   const r = room('original',true), g = r.game;
   battle(r);
   Eco.addStat(r,1,'dmg',10000);
   g.snowmen.a = 0; Game.tick(r);
-  assert.equal(Game.survivalComplete(r),false);
   g.snowmen.b = 0; Game.tick(r);
-  assert.equal(Game.survivalComplete(r),true);
   assert.equal(g.tiebreak,null);
+  assert.equal(g.ending,false);
+  assert.ok(Combat.battleDeadline(r));
+  Combat.kill(r,3,1,'basic');
   const res = Combat.result(r);
-  assert.deepEqual(res.winners,['b']);
-  assert.equal(res.ranking.reduce((sum,x) => sum+x.pts,0),1);
+  assert.deepEqual(res.winners,['a']);
+  assert.equal(res.ranking.find(row=>row.id==='b').survivalBonus,1);
+  assert.ok(res.ranking[0].pts >= 9);
 });
 
-for (const survival of [false,true]) test(`simultaneous natural melt starts a full-health team wipe duel (survival points ${survival})`, async () => {
+for (const survival of [false,true]) test(`deadline starts a full-health team wipe duel and a single final raid (survival points ${survival})`, async () => {
   const r = room('original',survival), g = r.game;
   battle(r);
   r.cfg.snowman.meltTotalPct = 100;
-  r.cfg.phase.tiebreakSec = 0;
-  let starts = 0, ends = 0, loots = 0;
-  r.onMeltDuel = () => starts++;
+  let ends = 0, loots = 0;
   r.endBattle = () => ends++;
-  r.shortenBattle = () => loots++;
+  r.shortenBattle = sec => { assert.equal(sec,30); loots++; };
   Eco.vaultOf(r,'a').gold = 10000;
-  g.snowmen.a = g.snowmen.b = .001;
+  g.snowmen.a = .001; g.snowmen.b = 30;
   Object.assign(g.pos.get(1),{hp:1,freezeUntil:Date.now()+10000});
   Object.assign(g.pos.get(2),{hp:0,dead:true,respawnAt:Infinity});
   Game.tick(r);
-  assert.equal(starts,1);
+  assert.equal(g.tiebreak,null);
+  assert.deepEqual(Combat.snapExtra(r,3).members.a, [[1,0],[2,2]]);
+  assert.ok(Game.battleDeadline(r));
   assert.equal(g.phaseEndsAt,null);
   assert.deepEqual(g.tiebreak.sides,['a','b']);
   for (const [uid,s] of g.pos) {
@@ -218,8 +220,12 @@ for (const survival of [false,true]) test(`simultaneous natural melt starts a fu
   assert.equal(g.ending,false);
   Combat.kill(r,2,3,'basic');
   await new Promise(setImmediate);
-  assert.equal(ends,1);
-  assert.equal(loots,0);
+  assert.equal(ends,0);
+  assert.equal(loots,1);
+  assert.equal(g.lootWindow,true);
+  assert.equal(Combat.throwBall(r,3,{dx:1}).ok,false);
+  assert.equal(Game.battleDeadline(r),false);
+  assert.equal(loots,1);
   const result = Combat.result(r);
   assert.equal(result.winner,'b');
   assert.equal(result.tiebreak,true);
