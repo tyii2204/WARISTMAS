@@ -412,7 +412,7 @@
   $('#btn-create').addEventListener('click', async () => {
     const capture = ruleModal.querySelector('[data-rule="capture"]'), availability = r => {
       if (r?.ok) state.captureEnabled = r.captureEnabled;
-      capture.hidden = state.captureEnabled === false;
+      capture.hidden = state.captureEnabled === false && !state.user?.isAdmin;
       ruleModal.querySelector('#rule-unavailable').classList.toggle('hidden', !capture.hidden);
       if (capture.hidden && document.activeElement === capture) ruleModal.querySelector('.rule-card').focus();
     };

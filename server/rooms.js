@@ -188,7 +188,7 @@ function socketOf(userId) {
 function createRoom(user, input, tutorial = false) {
   if (membership.has(user.id)) return { ok: false, error: '이미 다른 방에 있습니다' };
   const cfg = config.getValues();           // 이 순간의 수치를 방에 복사 (진행 중 변경 영향 없음)
-  if (input?.variant === 'capture' && Number(cfg.capture.enabled) === 0) return { ok:false, error:'지금은 쟁탈전 방을 만들 수 없어요' };
+  if (input?.variant === 'capture' && Number(cfg.capture.enabled) === 0 && !user.isAdmin) return { ok:false, error:'지금은 쟁탈전 방을 만들 수 없어요' };
   if (rooms.size >= cfg.room.maxRooms) return { ok: false, error: '방이 너무 많습니다. 잠시 뒤 다시 시도하세요' };
   const name = String(input.name || '').trim().slice(0, 20) || `${user.username}의 방`;
   const room = {
