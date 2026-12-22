@@ -149,7 +149,7 @@
       try {
         const r = await api('/admin/ranking');
         if (!r.ok) return toast(r.error, true);
-        if (!confirm(`현재 개인전·팀전 랭킹 ${r.count.toLocaleString('ko-KR')}개 기록을 이전 시즌으로 보관하고 빈 순위에서 다시 시작할까요? 이전 통합 기록과 계정·경험치·꾸미기는 유지돼요.`)) return;
+        if (!confirm(`현재 평균 킬 랭킹 ${r.count.toLocaleString('ko-KR')}개 기록을 이전 시즌으로 보관하고 빈 순위에서 다시 시작할까요? 기존 점수 기록과 계정·경험치·꾸미기는 유지돼요.`)) return;
         const done = await api('/admin/ranking/reset', { season: r.season, count: r.count, confirmed: true });
         if (!done.ok) return toast(done.error, true);
         toast('랭킹을 초기화했어요. 이제 완료하는 정식 경기부터 새로 집계해요.');

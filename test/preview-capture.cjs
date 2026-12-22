@@ -287,6 +287,7 @@ const wait = async fn => { for (let n=0;n<180;n++) { if (fn()) return; await new
       Object.assign(g.pos.get(a),point(tree,0));
       await desk.waitForFunction(y=>Math.abs(WGame.G.me.y-y)<8,point(tree,0).y);
       await desk.screenshot({path:`/tmp/opencode/grove-map-${n}.png`});
+      Eco.addStat(r, b, 'kills', n);
       assert.ok(Rooms.adminSkipPhase(admin).ok);
       if(n===2) { await emit(desk,'room:next'); await emit(touch,'room:next'); }
       else assert.ok(Rooms.adminSkipPhase(admin).ok);
@@ -294,8 +295,10 @@ const wait = async fn => { for (let n=0;n<180;n++) { if (fn()) return; await new
     await desk.getByText('쟁탈전 최종 순위',{exact:true}).waitFor();
     await desk.locator('.capture-result-tree .ct-count b').getByText('17',{exact:true}).waitFor();
     assert.equal(await desk.locator('.capture-result-tree .ct-complete').count(),0);
-    assert.equal(Profile.leaderboard(0,5,'capture').rows.find(u=>u.name==='CaptureTouch').score,1700);
-    assert.equal(Profile.leaderboard(0,5,'team').total,0);
+    const captureRank = Profile.leaderboard(0,5).rows.find(u=>u.name==='CaptureTouch');
+    assert.equal(captureRank.matches,1);
+    assert.equal(captureRank.averageKills,5);
+    assert.equal(Profile.get(b).xp,1700);
     await desk.locator('#btn-result-next').click();
     await touch.locator('#btn-lobby-leave').tap(); await touch.locator('#confirm-yes').tap();
     await desk.locator('#btn-lobby-leave').click(); await desk.locator('#confirm-yes').click();

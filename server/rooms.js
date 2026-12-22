@@ -617,7 +617,7 @@ function onPhaseEnd(room) {
     if (g.round >= room.settings.rounds) {
       g.final = Game.finalStandings(room);
       if (!room.tutorial) {
-        Profile.award(g.matchId, g.final.players.filter(p => room.players.get(p.uid)?.connected), Capture.enabled(room) ? 'capture' : room.settings.mode);
+        Profile.award(g.matchId, g.final.players.filter(p => room.players.get(p.uid)?.connected));
         for (const p of room.players.values()) {
           const profile = Profile.get(p.userId, room.cfg.cosmetics); p.level = profile.level;
           socketOf(p.userId)?.emit('profile:xp', profile);

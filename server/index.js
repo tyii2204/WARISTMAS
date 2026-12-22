@@ -49,7 +49,7 @@ app.get('/api/me', (req, res) => {
 });
 app.get('/api/leaderboard', (req, res) => {
   const page = Math.max(0, Math.floor(Number(req.query.page) || 0));
-  res.json({ ok: true, ...require('./profile').leaderboard(page, req.query.compact === '1' ? 5 : 30, req.query.mode) });
+  res.json({ ok: true, ...require('./profile').leaderboard(page, req.query.compact === '1' ? 5 : 30) });
 });
 app.post('/api/profile', (req, res) => {
   const user = auth.userFromToken((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));

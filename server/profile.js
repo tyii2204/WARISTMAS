@@ -37,56 +37,43 @@ function removeAdminTitle(userId) {
   db.prepare('UPDATE profiles SET outfit = ? WHERE user_id = ?').run(JSON.stringify(outfit), userId);
 }
 
-const award = db.transaction((matchId, players, mode) => {
-  if (!['solo', 'team', 'capture'].includes(mode)) throw new TypeError('A ranked match must have a known mode');
+const award = db.transaction((matchId, players) => {
+  const { season } = db.prepare('SELECT max(id) AS season FROM ranking_seasons').get();
   const addMatch = db.prepare('INSERT OR IGNORE INTO match_xp (match_id, user_id) SELECT ?, id FROM users WHERE id = ?');
   const addXp = db.prepare('INSERT INTO profiles (user_id, xp) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET xp = xp + excluded.xp');
-  const addRanking = db.prepare(`INSERT INTO ranking_mode_stats (mode, user_id, points, matches) VALUES (?, ?, ?, 1)
-    ON CONFLICT(mode, user_id) DO UPDATE SET points = points + excluded.points, matches = matches + 1`);
-  const addCapture = db.prepare(`INSERT INTO ranking_capture_stats (user_id, points, matches) VALUES (?, ?, 1)
-    ON CONFLICT(user_id) DO UPDATE SET points = points + excluded.points, matches = matches + 1`);
+  const addRanking = db.prepare(`INSERT INTO ranking_kill_stats (season, user_id, kills, matches) VALUES (?, ?, ?, 1)
+    ON CONFLICT(season, user_id) DO UPDATE SET kills = kills + excluded.kills, matches = matches + 1`);
   for (const p of players) if (addMatch.run(matchId, p.uid).changes) {
     const points = Math.max(0, Math.round(p.score) || 0);
     addXp.run(p.uid, points);
-    if (mode === 'capture') addCapture.run(p.uid, points); else addRanking.run(mode, p.uid, points);
+    addRanking.run(season, p.uid, Number.isSafeInteger(p.kills) && p.kills > 0 ? p.kills : 0);
   }
 });
 
-function leaderboard(page, pageSize, mode = 'combined') {
+function leaderboard(page, pageSize) {
   const cfg = config.getValues(), limit = Math.max(1, Math.min(30, pageSize || 30));
-  const perMode = 'SELECT user_id, matches, CAST(points AS REAL) / matches AS score';
-  const capture = `${perMode} FROM ranking_capture_stats`;
-  const original = `${perMode} FROM ranking_mode_stats`;
-  // Each stored row is one played mode, even when its score is zero.
-  const singleOriginal = mode === 'team' || mode === 'solo';
-  const scores = singleOriginal ? `${original} WHERE mode = ?` : mode === 'capture' ? capture :
-    `SELECT user_id, SUM(matches) AS matches, AVG(score) AS score
-     FROM (${original} UNION ALL ${capture}) GROUP BY user_id`;
-  const params = singleOriginal ? [mode] : [];
-  const total = db.prepare(`SELECT count(*) AS n FROM (${scores})`).get(...params).n;
+  const { season, count: total } = rankingStatus();
   const offset = Math.min(Math.max(0, page || 0), Math.floor(Math.max(0, total - 1) / limit)) * limit;
   const rows = db.prepare(`SELECT COALESCE(u.display_name, u.username) AS name, u.is_admin, p.xp, p.outfit,
-      r.matches, r.score
-    FROM (${scores}) r JOIN profiles p ON p.user_id = r.user_id JOIN users u ON u.id = r.user_id
-    ORDER BY r.score DESC, r.matches DESC, r.user_id LIMIT ? OFFSET ?`).all(...params, limit, offset);
+      r.matches, CAST(r.kills AS REAL) / r.matches AS averageKills
+    FROM ranking_kill_stats r JOIN profiles p ON p.user_id = r.user_id JOIN users u ON u.id = r.user_id
+    WHERE r.season = ? ORDER BY averageKills DESC, r.matches DESC, r.user_id LIMIT ? OFFSET ?`).all(season, limit, offset);
   return { total, page: offset / limit, rows: rows.map((r, i) => {
     const { level } = progress(r.xp, cfg), outfit = Avatar.clean(r.outfit ? JSON.parse(r.outfit) : null);
     const title = outfit.title && !Avatar.lockReason(cfg.cosmetics, 'title', outfit.title, level, !!r.is_admin) ? Avatar.titleOf(cfg.cosmetics, outfit.title).name : '';
-    return { rank: offset + i + 1, name: r.name, level, title, score: r.score, matches: r.matches };
+    return { rank: offset + i + 1, name: r.name, level, title, averageKills: r.averageKills, matches: r.matches };
   }) };
 }
 
 const MAX_LEVEL = 1000000;
 function rankingStatus() {
-  return db.prepare('SELECT max(id) AS season, (SELECT count(*) FROM ranking_mode_stats) + (SELECT count(*) FROM ranking_capture_stats) AS count FROM ranking_seasons').get();
+  return db.prepare(`WITH current AS (SELECT max(id) AS season FROM ranking_seasons)
+    SELECT season, (SELECT count(*) FROM ranking_kill_stats WHERE season = current.season) AS count FROM current`).get();
 }
 const resetRanking = db.transaction((actor, expected) => {
   const status = rankingStatus();
   if (expected?.season !== status.season || expected?.count !== status.count || expected?.confirmed !== true) return { ok: false, error: '순위가 바뀌었어요. 초기화 버튼을 다시 눌러 범위를 확인해 주세요.' };
-  db.prepare('INSERT INTO ranking_mode_archive SELECT ?, mode, user_id, points, matches FROM ranking_mode_stats').run(status.season);
-  db.prepare('INSERT INTO ranking_capture_archive SELECT ?, user_id, points, matches FROM ranking_capture_stats').run(status.season);
-  db.prepare('DELETE FROM ranking_mode_stats').run();
-  db.prepare('DELETE FROM ranking_capture_stats').run();
+  // Existing rows remain attached to their season; only the new season is shown.
   db.prepare('INSERT INTO ranking_seasons (started_at, started_by) VALUES (?, ?)').run(Date.now(), actor);
   return { ok: true, ...rankingStatus() };
 });
