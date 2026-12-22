@@ -1356,6 +1356,11 @@ body.ipad[data-screen=game] .toast.show { transform:translate(-50%, -50%); }
 .rule-card:focus-visible { outline:2px solid #fff; outline-offset:3px; }
 .rule-card[hidden] { display:none; }
 #final-kill-banner.tree-finale span { background:#153934f2; border-color:#ffe193; text-shadow:0 2px #192a38; }
+.tree-unhook { position:absolute; z-index:6; width:144px; padding:6px 10px 8px; transform:translate(-50%,-100%); border:1px solid #e9c17d; border-radius:6px; background:#14263af5; color:#fff0ca; box-shadow:0 3px 0 #10192a90; text-align:center; font-size:13px; font-weight:700; line-height:1.3; pointer-events:none; }
+.tree-unhook progress { display:block; width:100%; height:7px; margin-top:5px; appearance:none; overflow:hidden; border:0; border-radius:2px; background:#34485c; accent-color:#ffd166; }
+.tree-unhook progress::-webkit-progress-bar { background:#34485c; }
+.tree-unhook progress::-webkit-progress-value { background:#ffd166; }
+.tree-unhook progress::-moz-progress-bar { background:#ffd166; }
 .shop-tree-scene { display:grid; grid-template-columns:minmax(90px,138px) 1fr; align-items:center; gap:12px; padding:6px 14px; border:1px solid #507f76; border-radius:8px; background:radial-gradient(ellipse at 18% 73%,#295f56,#142e3c 64%); }
 .shop-tree-scene canvas { display:block; width:100%; height:auto; image-rendering:pixelated; }
 .shop-tree-scene strong, .shop-tree-scene span { display:block; color:#fff0b4; }

@@ -39,17 +39,17 @@
     c.restore();
   }
 
-  const size = (center, tree) => center ? 1.08 : .75 + .014 * ((tree?.levels?.[0] ?? 1) + (tree?.levels?.[1] ?? 1) - 2) + .012 * Math.min(15,tree?.items?.length ?? 0);
-  function locate(item, center = false, complete = true, goal = 14) {
+  const size = (center, tree, count = tree?.items?.length ?? 0) => center ? 1.08 : .66 + .28 * Math.min(1, count / ((tree?.goal ?? 14) + 1));
+  function locate(item, center = false, goal = 14) {
     const [star,,slot] = item;
-    if (star) return slot===0 || center ? (center || complete ? [0,-144,center?1.65:1.38] : [17,-24,.84]) : [18-slot%4*12,-30-Math.floor(slot%12/4)*12,.64];
+    if (star) return [0,center ? -144 : -146,center ? 1.65 : 1.38];
     const layout=goal>14 ? denseSlots : slots;
     const i=slot||0, [x,y]=layout[i%layout.length];
     const layer=Math.floor(i/layout.length), dx=layer ? ((layer*5)%11)-5 : 0, dy=layer ? 4+((layer*7)%13) : 0;
     return [x+dx,y+dy,layer ? .65 : goal>14 ? .76 : 1];
   }
 
-  function makeTree(c,color,value,guard,center) {
+  function makeTree(c,color,guard,center) {
     c.drawImage(Art.pile(1),-29,-12,42,17);
     c.drawImage(Art.pile(0),7,-10,30,14);
     c.imageSmoothingEnabled=false;
@@ -68,7 +68,7 @@
     }
     if (!center) {
       const { P, shade }=window.__art;
-      const w=25+guard, h=8+Math.floor(value/3);
+      const w=25+guard, h=8;
       rect(c,P.wood[1],-w/2,-h-2,w,h+2);
       rect(c,P.wood[3],-w/2+2,-h-1,w-4,h);
       rect(c,shade(color,.82),-w/2+3,-h,w-6,Math.max(2,h-3));
@@ -80,20 +80,20 @@
 
   function draw(c, x, y, tree, opt = {}) {
     if (!tree) return;
-    const center = opt.center ?? tree.id==='center', s=(opt.scale ?? 1)*size(center,tree);
-    const [value=1,guard=1] = tree.levels || [], color=tree.color || '#ffdb81';
-    const key=[color,value,guard,center].join(':');
+    const center = opt.center ?? tree.id==='center', s=(opt.scale ?? 1)*size(center,tree,opt.count);
+    const { guard=1,color='#ffdb81' } = tree;
+    const key=[color,guard,center].join(':');
     if (!grove.has(key)) {
       if (grove.size>90) grove.clear();
       const cv=document.createElement('canvas'); cv.width=130; cv.height=182;
-      const p=cv.getContext('2d'); p.translate(65,174); makeTree(p,color,value,guard,center); grove.set(key,cv);
+      const p=cv.getContext('2d'); p.translate(65,174); makeTree(p,color,guard,center); grove.set(key,cv);
     }
     c.save(); c.translate(Math.round(x),Math.round(y)); c.scale(s,s); c.imageSmoothingEnabled=false;
     if (opt.sway) c.rotate(opt.sway);
     const art=grove.get(key);
     c.drawImage(opt.light ? opt.light(art) : art,-65,-174);
     for (const [i,item] of (tree.items||[]).entries()) {
-      const [dx,dy,r]=locate(item,center,tree.complete,tree.goal), active=i===opt.active;
+      const [dx,dy,r]=locate(item,center,tree.goal), active=i===opt.active;
       const itemKey=`${+item[0]}:${item[2]}`;
       const glow=opt.glows?.get(itemKey)||0;
       const stripping=tree.stripping?.[0]===item[0]&&tree.stripping?.[2]===item[2];

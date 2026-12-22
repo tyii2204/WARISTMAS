@@ -1566,7 +1566,8 @@
     return ids.map(id => {
       const upgrade = w.capture?.upgrades[id]; if (!upgrade) return '';
       const level = me.growth?.[id] || 1, cost = upgrade.base * level;
-      const benefit = id === 'ornamentCarry' ? `한 번에 ${level}개` : id === 'treeValue' ? '트리 크기 증가 · 승점은 그대로' : `상대가 떼는 시간 +${(level - 1) * upgrade.step / 1000}초`;
+      const timing = n => `${rankNumber.format((upgrade.detachMs + (n - 1) * upgrade.step) / 1000)}초`;
+      const benefit = id === 'ornamentCarry' ? `한 번에 ${level}개` : `상대가 장식 하나를 떼는 데 ${timing(level)}${level < 10 ? ` → 강화 후 ${timing(level + 1)}` : ''}`;
       return `<div class="shop-row"><div class="si"><div class="sn">${esc(upgrade.label)} · ${level}단계</div><div class="sd">${benefit}</div>${lvTrack(level)}</div>${level < 10 ? `<button type="button" class="btn btn-primary" data-upgrade="${id}" ${wallet(me) < cost ? 'disabled' : ''}>${goldText(cost)}</button>` : ''}</div>`;
     }).join('');
   }
@@ -1616,7 +1617,7 @@
       html += '<p class="muted-note">분야마다 독립적으로 10단계까지 강화해요. 한 분야가 엔젤이 되어도 나머지는 계속 올릴 수 있어요.</p>';
     } else if (shopTab === 'tree') {
       const tree = WGame.G.capture?.trees.find(t=>t.id===mySide());
-      html += `<div class="shop-tree-scene"><canvas width="142" height="154" aria-hidden="true"></canvas><div><strong>우리 팀 트리</strong><span>${esc(treeProgress(tree))}</span><p>지갑의 골드로 트리를 강화해요. 팀원 모두에게 적용돼요.</p></div></div>` + captureGrowthRows(['treeValue', 'treeGuard'], me, w);
+      html += `<div class="shop-tree-scene"><canvas width="142" height="154" aria-hidden="true"></canvas><div><strong>우리 팀 트리</strong><span>${esc(treeProgress(tree))}</span><p>장식을 달면 트리가 커져요. 장식 보호를 강화하면 상대가 장식을 떼는 데 더 오래 걸려요.</p></div></div>` + captureGrowthRows(['treeGuard'], me, w);
     } else if (shopTab === 'ammo') {
       if (dead) html += '<p class="shop-guide">부활을 기다리는 동안 보유 골드로 눈덩이를 살 수 있어요.</p>';
       const balls = (w.snowballs || []).filter(r => !training || r.id === 'basic');
@@ -1677,7 +1678,7 @@
     if (treePreview) {
       const ownTree=WGame.G.capture?.trees.find(t=>t.id===mySide());
       const base=w.bases.find(b=>b.id===mySide());
-      paintTree(treePreview,{ ...ownTree, color:base?.color, levels:[me.growth.treeValue,me.growth.treeGuard] },{scale:.88});
+      paintTree(treePreview,{ ...ownTree, color:base?.color, guard:me.growth.treeGuard },{scale:.88});
     }
     if (training) {
       body.querySelectorAll('[data-from-vault], [data-max]').forEach(b => b.remove());

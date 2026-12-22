@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=original-showdown">
+<link rel="stylesheet" href="/css/style.css?v=capture-round-trees">
 </head>
 <body>
   <canvas id="bg" aria-hidden="true"></canvas>
@@ -58,7 +58,7 @@
       </div>
     </aside>
     <button id="btn-scene-motion" class="btn btn-glass scene-motion" type="button" aria-pressed="false">배경 움직임 멈추기</button>
-    <div class="version">v4.0</div>
+    <div class="version">v4.1</div>
   </section>
 
   <dialog id="ranking-dialog" class="avatar-dialog" aria-labelledby="ranking-title">
@@ -180,6 +180,9 @@
     <div class="elim-banner hidden" id="elim-banner"></div>
     <output class="respawn-count hidden" id="dead-overlay" aria-label="부활까지 남은 초"></output>
     <div id="last-life" class="hidden" role="status">부활 불가 · 마지막 생존자가 쓰러지면 팀 탈락이에요</div>
+    <div id="tree-unhook" class="tree-unhook" hidden>
+      <span id="tree-unhook-label">장식 떼는 중</span><progress max="100" value="0" aria-labelledby="tree-unhook-label"></progress>
+    </div>
     <div id="spectate-controls" class="spectate-controls hidden" role="group" aria-label="관전 시점">
       <button id="spectate-prev" class="btn btn-glass" type="button" aria-label="이전 선수">‹</button>
       <output id="spectate-name">관전</output>
@@ -454,10 +457,10 @@
 <script src="/js/impact.js?v=waristmas13"></script>
 <script src="/js/scene.js?v=waristmas16"></script>
 <script src="/js/audio.js?v=waristmas18"></script>
-<script src="/js/capture-art.js?v=capture-starlight"></script>
-<script src="/js/game.js?v=original-showdown"></script>
+<script src="/js/capture-art.js?v=capture-round-trees"></script>
+<script src="/js/game.js?v=capture-round-trees"></script>
 <script src="/js/hud-layout.js?v=animal-wardrobe"></script>
 <script src="/js/vault-art.js?v=glacier-vault"></script>
-<script src="/js/app.js?v=admin-room-modes"></script>
+<script src="/js/app.js?v=capture-round-trees"></script>
 </body>
 </html>
