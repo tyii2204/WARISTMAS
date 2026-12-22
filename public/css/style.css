@@ -1156,9 +1156,9 @@ body:is([data-phase=result],[data-phase=final]) #screen-game #hud-top :is(#hud-r
 #main-rank { grid-area:rank; width:100%; max-width:290px; justify-self:end; align-self:center; padding:14px; border:1px solid #a7cedb78; border-top:2px solid #ffe2a2; border-radius:12px; background:#132840e8; box-shadow:0 10px 24px #0b1a2c55; word-break:keep-all; }
 .rank-head h2 { margin:0; font-size:clamp(19px,2.6vw,28px); color:#fff0c6; }
 .rank-head span, .rank-head p, #rank-summary { color:#d3e2f1; font-size:13px; line-height:1.7; }
-.rank-head p { margin:4px 0 0; }
+.rank-head p { margin:4px 0 0; word-break:keep-all; }
 .rank-modes { display:flex; flex-wrap:wrap; gap:5px; margin-top:9px; }
-.rank-modes .btn { min-height:44px; padding:5px 9px; font-size:12px; }
+.rank-modes .btn { min-width:44px; min-height:44px; padding:5px 7px; font-size:12px; }
 .rank-modes .btn[aria-pressed="true"] { background:#ffe3a1; color:#152940; border-color:#ffe3a1; }
 .rank-modes .btn:focus-visible { outline:2px solid #fff0c6; outline-offset:2px; }
 #rank-summary, #rank-full { margin-block:12px; }
