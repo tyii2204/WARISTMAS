@@ -80,45 +80,48 @@ test('new experience thresholds preserve levels and progress without importing o
   }
 });
 
-test('the new leaderboard ranks by average, including zero scores and excluding duplicate matches', (t) => {
+test('the kill leaderboard counts zero-kill games, ignores old scores and duplicate matches, and preserves past seasons', (t) => {
   const dir = fixture(t);
   const seed = start(dir, `
     const assert = require('node:assert/strict'), auth = require('./server/auth'), profile = require('./server/profile'), { db } = require('./server/db');
-    const [a,b,c,d,e] = ['RankOne','RankTwo','RankThree','LegacyOnly','CaptureOnly'].map(name => auth.register(name, 'test-player-pass').user.id);
+    const [a,b,c,d] = ['RankOne','RankTwo','RankThree','LegacyOnly'].map(name => auth.register(name, 'test-player-pass').user.id);
     db.prepare('INSERT INTO profiles (user_id,xp,contribution,outfit) VALUES (?,?,?,?)').run(a, 1950, 10000, '{"style":6}');
     db.prepare('INSERT INTO match_xp (match_id,user_id) VALUES (?,?)').run('old',a);
-    profile.award('old',[{uid:a,score:500}], 'solo');
+    profile.award('old',[{uid:a,score:500,kills:99}]);
     assert.deepEqual(profile.leaderboard(0,30).rows, []);
     assert.equal(profile.get(a).xp,1950);
     assert.equal(profile.get(a).outfit.style,6);
     db.prepare('INSERT INTO ranking_stats VALUES (?,?,?)').run(c, 650, 2);
     db.prepare('INSERT INTO ranking_stats VALUES (?,?,?)').run(d, 9999, 1);
-    profile.award('new-1',[{uid:a,score:151},{uid:b,score:80},{uid:c,score:0}], 'solo');
-    profile.award('new-2',[{uid:a,score:0}], 'solo');
-    profile.award('new-2',[{uid:a,score:500}], 'team');
-    assert.deepEqual(profile.leaderboard(0,30,'team').rows, []);
-    profile.award('team-1',[{uid:a,score:100}], 'team');
+    db.prepare('INSERT INTO ranking_mode_stats VALUES (?,?,?,?)').run('team', d, 300, 1);
+    db.prepare('INSERT INTO ranking_capture_stats VALUES (?,?,?)').run(d, 800, 2);
+    assert.equal(profile.leaderboard(0,30).total,0);
+    profile.award('solo-1',[{uid:a,score:151,kills:5},{uid:b,score:800,kills:2},{uid:c,score:900,kills:0}]);
+    profile.award('solo-2',[{uid:a,score:0,kills:0}]);
+    profile.award('solo-2',[{uid:a,score:500,kills:99}]);
+    profile.award('team-1',[{uid:a,score:100,kills:2}]);
     assert.equal(profile.get(a).xp,2201);
     assert.equal(profile.get(a).outfit.style,6);
-    profile.award('capture-1',[{uid:a,score:95},{uid:c,score:100},{uid:e,score:75}], 'capture');
+    profile.award('capture-1',[{uid:a,score:95,kills:3}]);
   `);
   assert.equal(seed.status, 0, seed.stderr);
   const check = start(dir, `
     const assert = require('node:assert/strict'), profile = require('./server/profile'), {db} = require('./server/db');
-    const rank = profile.leaderboard(0,30,'solo');
+    const rank = profile.leaderboard(0,30);
     assert.equal(rank.total,3);
-    assert.deepEqual(rank.rows.map(r => [r.rank,r.name,r.score,r.matches]), [[1,'RankTwo',80,1],[2,'RankOne',75.5,2],[3,'RankThree',0,1]]);
-    const combined = profile.leaderboard(0,30);
-    assert.equal(combined.total,4);
-    assert.deepEqual(combined.rows.map(r => [r.rank,r.name,r.score,r.matches]), [[1,'RankOne',270.5/3,4],[2,'RankTwo',80,1],[3,'CaptureOnly',75,1],[4,'RankThree',50,2]]);
-    assert.deepEqual(profile.leaderboard(1,2,'combined').rows, combined.rows.slice(2));
-    assert.equal(profile.leaderboard(999,1).page,3);
-    assert.deepEqual(profile.leaderboard(0,30,'legacy'), combined);
-    assert.deepEqual(profile.leaderboard(0,30,'team').rows.map(r => [r.name,r.score,r.matches]), [['RankOne',100,1]]);
+    assert.deepEqual(rank.rows.map(r => [r.rank,r.name,r.averageKills,r.matches]), [[1,'RankOne',2.5,4],[2,'RankTwo',2,1],[3,'RankThree',0,1]]);
+    assert.deepEqual(profile.leaderboard(1,2).rows, rank.rows.slice(2));
+    assert.equal(profile.leaderboard(999,1).page,2);
     const seed = profile.rankingStatus();
     assert.ok(profile.resetRanking(null,{...seed,confirmed:true}).ok);
-    assert.equal(db.prepare('SELECT count(*) AS n FROM ranking_mode_archive WHERE season = ?').get(seed.season).n, 4);
-    assert.equal(profile.leaderboard(0,30,'combined').total, 0);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM ranking_kill_stats WHERE season = ?').get(seed.season).n, 3);
+    assert.equal(profile.leaderboard(0,30).total, 0);
+    profile.award('solo-1',[{uid:1,score:500,kills:99}]);
+    assert.equal(profile.leaderboard(0,30).total, 0);
+    profile.award('new-season-1',[{uid:1,score:0,kills:3}]);
+    assert.equal(profile.leaderboard(0,30).rows[0].averageKills, 3);
+    assert.equal(db.prepare('SELECT points FROM ranking_mode_stats').get().points, 300);
+    assert.equal(db.prepare('SELECT points FROM ranking_capture_stats').get().points, 800);
     assert.deepEqual(db.prepare('SELECT points, matches FROM ranking_stats ORDER BY points').all().map(r => [r.points,r.matches]), [[650,2],[9999,1]]);
   `);
   assert.equal(check.status, 0, check.stderr);

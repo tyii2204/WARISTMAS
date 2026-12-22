@@ -179,7 +179,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     settings.once('dialog', d => d.accept());
     await reset.click(); await settings.getByText(/랭킹을 초기화했어요/).waitFor();
     assert.deepEqual(Profile.rankingStatus(), { season: before.season + 1, count: 0 });
-    assert.equal(db.prepare('SELECT count(*) AS n FROM ranking_mode_archive WHERE season = ?').get(before.season).n, before.count);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM ranking_kill_stats WHERE season = ?').get(before.season).n, before.count);
     assert.deepEqual(Profile.get(d), profile);
     assert.deepEqual(errors, []);
     console.log('spectating, respawn shop, final loot and delivery, round and final results, reduced motion and ranking reset verified');

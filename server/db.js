@@ -90,6 +90,13 @@ CREATE TABLE IF NOT EXISTS ranking_seasons (
   started_by INTEGER
 );
 INSERT OR IGNORE INTO ranking_seasons (id, started_at) VALUES (1, 0);
+CREATE TABLE IF NOT EXISTS ranking_kill_stats (
+  season INTEGER NOT NULL REFERENCES ranking_seasons(id),
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kills INTEGER NOT NULL CHECK (kills >= 0),
+  matches INTEGER NOT NULL CHECK (matches > 0),
+  PRIMARY KEY (season, user_id)
+);
 CREATE TABLE IF NOT EXISTS ranking_archive (
   season INTEGER NOT NULL REFERENCES ranking_seasons(id),
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

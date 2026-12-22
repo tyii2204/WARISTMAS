@@ -48,7 +48,7 @@ async function walk(page, player, points, stop = () => false) {
   const account = await post('register', { username: 'TutorialQA', password: 'fixture-password' });
   const uid = account.user.id;
   assert.equal((await post('profile', { title: 9, version: 2 }, account.token)).ok, false);
-  Profile.award('fixture-1', [{ uid, score: 1400 }], 'solo'); Profile.award('fixture-1', [{ uid, score: 1400 }], 'solo');
+  Profile.award('fixture-1', [{ uid, score: 1400, kills: 0 }]); Profile.award('fixture-1', [{ uid, score: 1400, kills: 0 }]);
   assert.equal(Profile.get(uid).xp, 1400);
   Profile.setLevel(uid, 15);
   const originalXp = Profile.get(uid).xp;

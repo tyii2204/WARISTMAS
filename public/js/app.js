@@ -116,44 +116,31 @@
     window.syncWaristmasAvatar?.();
   }
 
-  let rankPage = 0, rankMode = 'combined';
+  let rankPage = 0;
   const rankRequests = { summary: 0, full: 0 };
-  const rankModes = { combined: '세 모드 평균', team: '팀전', capture: '쟁탈전', solo: '개인전' };
   const rankNumber = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 });
   function rankRows(rows) {
-    return `<ol class="rank-list" aria-label="평균 기여도 순위">${rows.map(r => `<li value="${r.rank}"><span class="rank-place">${r.rank}위</span><span class="rank-person"><b>${esc(r.name)}</b><small>Lv. ${r.level}${r.title ? ` · ${esc(r.title)}` : ''} · ${rankNumber.format(r.matches)}경기</small></span><strong>${rankNumber.format(r.score)}점</strong></li>`).join('')}</ol>`;
+    return `<ol class="rank-list" aria-label="경기당 평균 킬 순위">${rows.map(r => `<li value="${r.rank}"><span class="rank-place">${r.rank}위</span><span class="rank-person"><b>${esc(r.name)}</b><small>Lv. ${r.level}${r.title ? ` · ${esc(r.title)}` : ''} · ${rankNumber.format(r.matches)}경기</small></span><strong>${rankNumber.format(r.averageKills)}킬</strong></li>`).join('')}</ol>`;
   }
   async function loadRanking(page) {
     const full = page !== undefined, scope = full ? 'full' : 'summary', target = $(`#rank-${scope}`);
-    const request = ++rankRequests[scope], mode = rankMode;
+    const request = ++rankRequests[scope];
     target.textContent = '순위를 불러오는 중…';
     if (full) { $('#rank-prev').disabled = $('#rank-next').disabled = true; $('#rank-page').textContent = ''; }
-    const r = await api(`/api/leaderboard?mode=${mode}&${full ? `page=${page}` : 'compact=1'}`);
-    if (request !== rankRequests[scope] || mode !== rankMode) return;
+    const r = await api(`/api/leaderboard?${full ? `page=${page}` : 'compact=1'}`);
+    if (request !== rankRequests[scope]) return;
     if (!r.ok) {
       target.innerHTML = '<p>순위를 불러오지 못했어요.</p><button type="button" class="btn btn-glass">다시 시도</button>';
       target.querySelector('button').onclick = () => loadRanking(page); return;
     }
     if (r.rows.length) target.innerHTML = rankRows(r.rows);
-    else target.textContent = `아직 ${mode === 'combined' ? '정식 경기' : rankModes[mode]} 기록이 없어요. 정식 경기를 완료하면 기록돼요.`;
+    else target.textContent = '아직 기록이 없어요. 랭킹 개편 이후 완료한 정식 경기부터 집계해요.';
     if (full) {
       rankPage = r.page;
       $('#rank-page').textContent = `${r.page + 1} / ${Math.max(1, Math.ceil(r.total / 30))}`;
       $('#rank-prev').disabled = r.page === 0; $('#rank-next').disabled = (r.page + 1) * 30 >= r.total;
     }
   }
-  $$('.rank-modes').forEach(group => {
-    group.innerHTML = Object.entries(rankModes).map(([id, label]) => `<button class="btn btn-glass" type="button" data-rank-mode="${id}" aria-pressed="${id === rankMode}">${label}</button>`).join('');
-    group.addEventListener('click', e => {
-      const mode = e.target.closest('[data-rank-mode]')?.dataset.rankMode;
-      if (!mode || rankMode === mode) return;
-      rankMode = mode;
-      $$('[data-rank-mode]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.rankMode === mode)));
-      $('#rank-description').textContent = mode === 'combined' ? '기록이 있는 모드의 경기당 평균 점수를 같은 비중으로 합산해 평균을 내요.' : mode === 'capture' ? '정식 쟁탈전에서 트리에 배달한 장식의 경기당 평균 가치예요.' : `${rankModes[mode]} 정식 경기의 평균 기여도예요.`;
-      loadRanking();
-      if ($('#ranking-dialog').open) loadRanking(0);
-    });
-  });
   $('#btn-ranking').onclick = () => { $('#ranking-dialog').showModal(); loadRanking(0); };
   $('#rank-prev').onclick = () => loadRanking(rankPage - 1);
   $('#rank-next').onclick = () => loadRanking(rankPage + 1);
