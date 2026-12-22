@@ -208,10 +208,11 @@ function flipStart(room, uid, p) {
   const cfg = room.cfg, cf = cfg.coinflip, inv = invOf(room, uid);
   if (inv.flip) return no('진행 중인 뽑기가 있어요');
   if (p.coupon) {
-    const c = inv.bag.find(b => junkEffect(cfg, b.id) === 'coupon' && b.n > 0);
-    if (!c) return no('행운 쿠폰이 없어요');
-    c.n -= 1; inv.bag = inv.bag.filter(b => b.n > 0);
-    inv.flip = { stake: 0, pot: Math.round(cf.couponStake), streak: 0, coupon: true };
+    const coupons = inv.bag.filter(b => junkEffect(cfg, b.id) === 'coupon');
+    const count = coupons.reduce((n, b) => n + b.n, 0);
+    if (!count) return no('행운 쿠폰이 없어요');
+    inv.bag = inv.bag.filter(b => !coupons.includes(b));
+    inv.flip = { stake: 0, pot: count * Math.round(cf.couponStake), streak: 0, coupon: true };
     return ok();
   }
   const stake = Math.min(inv.gold, Math.floor(Number(p.stake) || 0));

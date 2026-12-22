@@ -47,13 +47,13 @@ test('stamina purchase raises the player cap and phase refill, but not teammates
   assert.equal(g.pos.get(2).st, max);
 });
 
-test('team gold score divides by all team members, including zero earners and leavers', () => {
+test('restored team gold score sums all contributors, including leavers', () => {
   const r = setup('gather', [1, 2, 3]);
   r.settings.mode = 'team'; r.cfg.score.gold = 2;
   r.players.get(1).team = r.players.get(2).team = 'p1';
   r.players.delete(3); r.game.sideOfLeft[3] = 'p1';
   Eco.addStat(r, 1, 'sold', 300); Eco.addStat(r, 3, 'sold', 150);
-  assert.equal(Scoring.sides(r).find(x => x.id === 'p1').breakdown.earned, 300);
+  assert.equal(Scoring.sides(r).find(x => x.id === 'p1').breakdown.earned, 900);
 });
 
 test('settlement display omits disabled weights, but keeps loot if either setting is active', () => {
@@ -358,6 +358,20 @@ test('melted snowman disables respawns without killing surviving teammates', () 
   assert.deepEqual(g.fx.filter(f => f.k === 'finalkill').map(f => f.v), [3]);
 });
 
+test('normal victory grants one raid window even when both vaults start empty', () => {
+  const r = setup('battle'), g = r.game;
+  const scheduled = [];
+  r.shortenBattle = sec => scheduled.push(sec);
+  g.snowmen.p2 = 0;
+  Combat.kill(r, 2, 1, 'basic');
+  assert.equal(g.battleWinner, 'p1');
+  assert.equal(g.lootWindow, true);
+  Combat.tick(r, 1);
+  assert.equal(Combat.battleDeadline(r), false);
+  assert.deepEqual(scheduled, [30]);
+  assert.equal(Combat.result(r).winner, 'p1');
+});
+
 test('tiebreak emits a final kill for its deciding attack and ranks that side first', () => {
   const r = setup('battle'), g = r.game;
   g.finalKill = true; // a previous elimination must not suppress the duel finale
@@ -370,24 +384,22 @@ test('tiebreak emits a final kill for its deciding attack and ranks that side fi
   assert.equal(result.winner, 'p1'); assert.equal(result.ranking[0].place, 1);
 });
 
-test('survival tiebreak eliminates a whole team on its first death and gives survivors a timeout tie', () => {
+test('showdown keeps a team in after its first death and has no second timer', () => {
   const r = setup('battle', [1, 2, 3, 4]), g = r.game;
   r.players.get(4).team = 'p2';
   const original = g.combatH.baseIdOf;
   g.combatH.baseIdOf = uid => uid === 4 ? 'p2' : original(uid);
   Combat.startDuel(r, ['p1', 'p2', 'p3']);
-  const statueHP = g.snowmen.p2;
+  assert.equal(g.snowmenBeforeDuel.p2, r.cfg.snowman.hp);
   Combat.kill(r, 2, 1, 'basic'); Combat.tick(r, 1);
-  assert.equal(g.snowmen.p2, statueHP);
+  assert.equal(g.snowmen.p2, 0);
   assert.equal(g.pos.get(2).respawnAt, Infinity);
   assert.equal(g.pos.get(2).dead, true);
   assert.equal(g.pos.get(4).dead, false);
-  assert.ok(Combat.elimOf(r, 4));
+  assert.equal(Combat.elimOf(r, 4), false);
   assert.ok(!g.fx.some(f => f.k === 'finalkill'));
-  Eco.addStat(r, 1, 'kills', 100);
-  const result = Combat.result(r);
-  assert.deepEqual([...result.winners].sort(), ['p1', 'p3']);
-  assert.deepEqual(result.ranking.slice(0, 2).map(t => t.place), [1, 1]);
+  assert.equal(Combat.battleDeadline(r), true);
+  assert.equal(g.phaseEndsAt, null);
 });
 
 test('throwing has no cooldown; server charge alone sets range, speed and power', () => {
@@ -526,7 +538,7 @@ test('raid transfers one bundle at a time and hides the balance and upgrades fro
   v.gold = 2430; v.growth = { interest: 6, security: 3 };
   const rivalRow = id => Game.snapshotFor(r, id, false).scores.find(row => row[0] === 'p2');
   assert.deepEqual(rivalRow(1).slice(1, 3), [0, null]);
-  assert.deepEqual(rivalRow(2).slice(1, 3), [0, 2430]); // Solo score excludes vault points; own balance is still visible.
+  assert.deepEqual(rivalRow(2).slice(1, 3), [2430, 2430]); // Only the owner sees the vault's contribution.
   assert.equal(Game.snapshotFor(r, 1, false).vaultLooks.p2, undefined);
   Object.assign(s, { x: l.x, y: l.y + 11 });
   assert.ok(Combat.lootStart(r, 1).ok);
@@ -651,7 +663,7 @@ test('settlement counts team earnings, not support or duplicate loot conversion'
   r.players.get(3).team = 'p3';
   for (const [id, k, n] of [[1, 'sold', 300], [2, 'killGold', 50], [2, 'loot', 200], [2, 'lootN', 1], [1, 'support', 900]]) Eco.addStat(r, id, k, n);
   const team = Scoring.sides(r).find(t => t.id === 'p1');
-  assert.equal(team.earned, 550); assert.equal(team.breakdown.earned, 18);
+  assert.equal(team.earned, 550); assert.equal(team.breakdown.earned, 35);
   assert.equal(Game.snapshotFor(r, 1, false).scores.find(([id]) => id === 'p1')[2], 420);
   assert.equal(Game.snapshotFor(r, 2, false).scores.find(([id]) => id === 'p1')[2], 420);
   assert.equal(Game.snapshotFor(r, 3, false).scores.find(([id]) => id === 'p1')[2], null);
@@ -678,8 +690,7 @@ test('score edges, one vault per team, support and final ties', () => {
   g.scoreSum.p1 = 101; assert.deepEqual(Combat.finalStandings(r).sides.map(t => t.place), [1, 1]);
 });
 
-test('solo grants one victory point per 250 contribution and excludes team-only adjustments', () => {
-  assert.deepEqual([-250, 0, 249, 250, 499, 500].map(s => Scoring.victoryPoints(s, 'solo')), [0, 0, 0, 1, 1, 2]);
+test('solo uses the restored side score and 1,000-point bands without changing personal contribution', () => {
   const r = setup('battle');
   Eco.addStat(r, 1, 'dmg', 249.3);
   Eco.addStat(r, 1, 'sold', 3);
@@ -687,10 +698,49 @@ test('solo grants one victory point per 250 contribution and excludes team-only 
   Eco.vaultOf(r, 'p1').gold = 20000;
   r.game.snowmen.p2 = 0;
   const result = Combat.result(r);
-  assert.equal(result.victoryStep, 250);
-  assert.deepEqual(result.ranking.map(t => [t.score, t.pts]), [[499, 1], [250, 1]]);
+  assert.equal(result.victoryStep, 1000);
+  assert.deepEqual(result.ranking.map(t => [t.score, t.pts]), [[1249, 1], [299, 0]]);
   assert.deepEqual(result.players.map(p => p.score), [499, 250]);
-  assert.ok(!result.scoreFields.includes('vault') && !result.scoreFields.includes('melt'));
+  assert.ok(result.scoreFields.includes('vault') && result.scoreFields.includes('melt'));
+});
+
+test('coupon starts one round with the full stash; team board shows only own sale estimates', () => {
+  const r = setup('gather', [1, 2, 3]);
+  r.settings.mode = 'team'; r.players.get(1).team = r.players.get(2).team = 'p1'; r.players.get(3).team = 'p3';
+  const inv = Eco.invOf(r, 1), coupon = r.cfg.tables.junk.find(e => e.effect === 'coupon');
+  const snow = { kind:'item', id:r.cfg.tables.items[0].id, grade:r.cfg.tables.grades[0].id };
+  for (let i = 0; i < 3; i++) Eco.addToBag(inv, { kind:'junk', id:coupon.id });
+  Eco.addToBag(inv, snow);
+  const board = Game.action(r, 2, 'board', {});
+  assert.equal(board.sides.find(s => s.id === 'p1').players[0].sale, Eco.unitPrice(r.cfg, snow));
+  assert.equal(Game.action(r, 3, 'board', {}).sides.find(s => s.id === 'p1').players, undefined);
+  assert.ok(Eco.flipStart(r, 1, { coupon:true, count:1 }).ok);
+  assert.equal(inv.flip.pot, 3 * r.cfg.coinflip.couponStake);
+  assert.equal(Eco.bagCount(inv), 1);
+  assert.equal(Eco.flipStart(r, 1, { coupon:true }).ok, false);
+});
+
+test('same-team raid assistants accelerate only while present and cannot take the gold', t => {
+  t.mock.timers.enable({ apis:['Date'], now:10000 });
+  const r = setup('battle', [1, 2, 3, 4]), g = r.game;
+  r.settings.mode = 'team';
+  for (const [uid, team] of [[1,'p1'],[2,'p2'],[3,'p1'],[4,'p4']]) r.players.get(uid).team = team;
+  Object.assign(r.cfg.vault, { lootSec:6, lootAssistPct:50 });
+  const vault = g.lootable.p2;
+  for (const uid of [1,3,4]) Object.assign(g.pos.get(uid), { x:vault.x,y:vault.y });
+  assert.ok(Combat.lootStart(r, 1).ok);
+  assert.equal(Combat.lootStart(r, 4).ok, false);
+  t.mock.timers.tick(1500);
+  assert.equal(Combat.lootStart(r, 3).endsAt, 14500);
+  assert.equal(Combat.snapExtra(r, 3).me.loot.helper, true);
+  assert.equal(Combat.lootTake(r, 3, { amount:100 }).ok, false);
+  t.mock.timers.tick(1000);
+  Combat.lootCancel(r, 3, '');
+  assert.equal(g.pos.get(1).loot.endsAt, 15500);
+  assert.ok(Combat.lootStart(r, 3).ok);
+  t.mock.timers.tick(2000); Combat.tick(r, 0);
+  assert.equal(g.pos.get(1).loot.ready, true);
+  assert.equal(g.pos.get(3).loot, null);
 });
 
 test('special ammo is only sold in packs of six, from wallet and vault', () => {

@@ -138,14 +138,12 @@
   function mountRanking() {
     const editor = $('#ranking-editor');
     editor.parentElement.prepend(editor);
-    editor.insertAdjacentHTML('beforeend', `<p>개인전은 250점당, 팀전은 1,000점당 1승점이에요.</p>
-      <label for="rank-trial-mode">시험할 경기 유형</label><select id="rank-trial-mode"><option value="1000">팀전</option><option value="250">개인전</option></select>
+    editor.insertAdjacentHTML('beforeend', `<p>오리지널은 라운드 점수 1,000점당 1승점이에요.</p>
       <div class="rank-check"><label for="rank-score">라운드 점수로 시험</label><input type="number" id="rank-score" step="1" value="1000"><output id="rank-result" for="rank-score" aria-live="polite"></output></div>
       <p>시즌을 새로 시작해도 계정·경험치·꾸미기는 그대로예요.</p><button type="button" class="btn btn-danger" id="reset-ranking">랭킹 초기화…</button>`);
     const trial = $('#rank-score'), button = $('#reset-ranking');
-    const mode = $('#rank-trial-mode');
-    const calculate = () => { $('#rank-result').textContent = Number.isSafeInteger(trial.valueAsNumber) ? `${Math.max(0, Math.floor(trial.valueAsNumber / Number(mode.value)))} 승점` : '정수 점수를 입력해 주세요.'; };
-    trial.addEventListener('input', calculate); mode.addEventListener('change', calculate); calculate();
+    const calculate = () => { $('#rank-result').textContent = Number.isSafeInteger(trial.valueAsNumber) ? `${Math.max(0, Math.floor(trial.valueAsNumber / 1000))} 승점` : '정수 점수를 입력해 주세요.'; };
+    trial.addEventListener('input', calculate); calculate();
     button.addEventListener('click', async () => {
       button.disabled = true;
       try {

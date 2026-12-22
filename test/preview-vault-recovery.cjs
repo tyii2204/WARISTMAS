@@ -53,7 +53,7 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     assert.ok(Rooms.switchTeam(accounts[2].user, other).ok);
     assert.equal(leaderOf(other), c);
     for (const p of [mate, enemy]) assert.ok((await emit(p, 'room:ready', { ready: true })).ok);
-    room.cfg.room.startCountdownSec = 0; room.cfg.room.teamMinPerTeam = 1; room.cfg.boss.chance = 100; room.cfg.phase.tiebreakSec = 0;
+    room.cfg.room.startCountdownSec = 0; room.cfg.room.teamMinPerTeam = 1; room.cfg.boss.chance = 100;
     Object.assign(room.cfg.layout, { touch_moveStickX: 12, touch_moveStickY: 54, touch_aimStickX: 83, touch_aimStickY: 64 });
     const started = await emit(host, 'room:start'); assert.ok(started.ok, started.error);
     await host.waitForFunction(() => document.body.dataset.phase === 'gather');
@@ -359,6 +359,9 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
 
     g.snowmen[other] = g.snowmen[own] - 1;
     assert.ok(Rooms.adminSkipPhase(qa).ok);
+    assert.ok(g.tiebreak && g.phase === 'battle');
+    Combat.kill(room,c,a,'basic');
+    assert.ok(g.lootWindow && Rooms.adminSkipPhase(qa).ok);
     assert.equal(g.phase, 'result');
     assert.ok(g.roundResult.ranking.some(t => t.name === '눈바람'));
     assert.ok(g.phaseEndsAt - Date.now() >= 9800);
@@ -366,13 +369,15 @@ const emit = (p, event, payload = {}) => p.evaluate(([e, data]) => new Promise((
     await delay(300); assert.equal(g.round, 1);
     await host.waitForFunction(() => document.body.dataset.phase === 'gather', null, { timeout: 12000 });
     assert.equal(g.round, 2);
-    room.cfg.phase.tiebreakSec = 30; room.cfg.snowman.meltTotalPct = 0;
+    room.cfg.snowman.meltTotalPct = 0;
     assert.ok(Rooms.adminSkipPhase(qa).ok);
     assert.ok(Rooms.adminSkipPhase(qa).ok);
     assert.equal(g.snowmen[other], g.snowmen[own]);
     assert.ok(Rooms.adminSkipPhase(qa).ok);
-    await host.locator('#big-banner').getByText('단판 생존전!').waitFor();
+    await host.locator('#big-banner').getByText('단판 승부전!').waitFor();
     Combat.kill(room, b, c, 'basic');
+    assert.equal(g.elim[own],undefined);
+    Combat.kill(room, a, c, 'basic');
     await enemy.waitForFunction(() => !!WGame.G.finisher);
     assert.equal(g.elim[own] > 0, true);
     if (g.phase === 'battle') assert.ok(Rooms.adminSkipPhase(qa).ok);

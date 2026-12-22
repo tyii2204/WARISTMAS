@@ -163,6 +163,8 @@ function onPhase(room, phase) {
   if (phase === 'gather') {
     g.night = !room.tutorial && Math.random() < 0.5;
     g.elim = {};
+    g.lootWindow = false;
+    if (g.snowmenBeforeDuel) { g.snowmen = g.snowmenBeforeDuel; g.snowmenBeforeDuel = null; }
     g.rstats = new Map();
     if (g.round > 1) {
       Eco.carryOver(room);
@@ -205,6 +207,7 @@ function canMove(room) { const ph = room.game && room.game.phase; return ph === 
 function pilePx(p) { return { x: p.x * 16 + 8, y: p.y * 16 + 10 }; }
 
 function startDig(room, uid, payload) {
+  if (room.game.phase === 'battle' && room.game.lootWindow) return { ok:false, error:'최종 약탈 중에는 눈덩이를 캐지 못해요' };
   const g = room.game;
   const actor = g.pos.get(uid);
   if (actor && g.world.bases.some(base => feetInHQ(base, actor.x, actor.y))) return { ok: false, error: '본부 안에서는 눈을 팔 수 없어요' };
@@ -321,6 +324,7 @@ function shopOpen(room, uid, action = 'shopCheck') {
 const DIRV = [[0, 1], [0, -1], [-1, 0], [1, 0]];
 function tackle(room, uid, p) {
   const g = room.game, s = g.pos.get(uid), ga = room.cfg.gather, t = Date.now();
+  if (g.lootWindow) return { ok: false, error: '최종 약탈 중에는 태클할 수 없어요' };
   if (g.phase !== 'gather' && g.phase !== 'battle') return { ok: false, error: '태클은 채집·전투 시간에만 할 수 있어요' };
   if (!s || s.slide) return { ok: false };
   if (WorldGen.inWater(g.world, s.x, s.y)) return { ok: false, error: '물 위에서는 태클할 수 없어요' };
@@ -413,6 +417,7 @@ function pickup(room, uid, p) {
 }
 function placeTrap(room, uid, p) {
   const g = room.game, s = g.pos.get(uid), inv = Eco.invOf(room, uid), ga = room.cfg.gather;
+  if (g.lootWindow) return { ok: false, error: '최종 약탈 중에는 덫을 깔 수 없어요' };
   if (g.phase !== 'gather' && g.phase !== 'battle') return { ok: false, error: '덫은 채집·전투 시간에만 깔 수 있어요' };
   if (g.phase === 'battle' && (Combat.frozen(s, Date.now()) || Combat.elimOf(room, uid))) return { ok: false, error: '지금은 덫을 깔 수 없어요' };
   const rows = Eco.trapRows(room.cfg);
@@ -469,7 +474,10 @@ function board(room, uid) {
     if (captures) row.tree = { count: captures.get(b.id).count, points: captures.get(b.id).points };
     if (mine) {
       if (!captures) row.vault = Eco.vaultOf(room, b.id).gold;
-      row.players = ps.map(p => ({ name: p.username, me: p.userId === uid, gold: Eco.invOf(room, p.userId).gold, kills: st(p.userId).kills, deaths: st(p.userId).deaths }));
+      row.players = ps.map(p => {
+        const inv = Eco.invOf(room, p.userId);
+        return { name: p.username, me: p.userId === uid, gold: inv.gold, sale: Eco.bagValue(room.cfg, inv), kills: st(p.userId).kills, deaths: st(p.userId).deaths };
+      });
     }
     return row;
   });
@@ -747,7 +755,7 @@ function snapshotFor(room, viewerId, spectator) {
     if (s.slide) f |= GFLAG.slide;
     if (t < (s.waterFreezeUntil || 0)) f |= GFLAG.waterIce;
     list.push([uid, Math.round(s.x * 10) / 10, Math.round(s.y * 10) / 10, s.dir, s.moving ? 1 : 0, bush ? 1 : 0, s.dig ? 1 : 0, Math.max(...character), sh,
-      f, Math.round(hp / max * 100), Math.round(s.vx || 0), Math.round(s.vy || 0), Math.round(hp), g.phase === 'gather' ? s.bagValue || 0 : 0, Math.round(max), s.cargo ? (spectator || mySide !== baseIdOf(room, room.players.get(uid)) ? -1 : s.cargo.amount) : 0,
+      f, Math.round(hp / max * 100), Math.round(s.vx || 0), Math.round(s.vy || 0), Math.round(hp), g.phase === 'gather' && mySide && mySide === baseIdOf(room, room.players.get(uid)) ? s.bagValue || 0 : 0, Math.round(max), s.cargo ? (spectator || mySide !== baseIdOf(room, room.players.get(uid)) ? -1 : s.cargo.amount) : 0,
       character.filter(level => level >= 10).length]);
   }
   const snap = { t, p: list, sm: g.snowmen };
@@ -793,7 +801,6 @@ function stop(room) { clearInterval(room.timers && room.timers.tick); }
 
 function battleResult(room) { return Combat.result(room); }
 function finalStandings(room) { return Combat.finalStandings(room); }
-function tiedTop(room) { return Combat.tiedTop(room); }
 
 function hudPreview(cfg, phase, teams) {
   const teamsUsed = teams.slice(0, 2), players = [
@@ -819,4 +826,4 @@ function hudPreview(cfg, phase, teams) {
   return { world: worldPayload(room), snapshot: snapshotFor(room, 1, false), me: Eco.meView(room, 1), state };
 }
 
-module.exports = { tiedTop, startDuel: Combat.startDuel, survivalOn: Combat.survivalOn, survivalComplete: Combat.survivalComplete, prepareCaptureRound, finalStandings, battleResult, create, worldPayload, onPhase, input, stop, tick, blocked, snapshotFor, action, adminAction, sendMe, cancelDig, hudPreview };
+module.exports = { battleDeadline: Combat.battleDeadline, prepareCaptureRound, finalStandings, battleResult, create, worldPayload, onPhase, input, stop, tick, blocked, snapshotFor, action, adminAction, sendMe, cancelDig, hudPreview };
