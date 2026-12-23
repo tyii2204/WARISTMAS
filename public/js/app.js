@@ -61,6 +61,19 @@
     if (timeout) state.socket.timeout(timeout).emit(ev, data || {}, (err, result) => res(err ? { ok: false, error: '응답을 받지 못했어요. 표시된 잔액을 확인해 주세요.' } : result));
     else state.socket.emit(ev, data || {}, res);
   });
+  function waitForRoomConnection(socket) {
+    if (socket?.connected || !socket?.active) return Promise.resolve(!!socket?.connected);
+    return new Promise(resolve => {
+      const finish = connected => {
+        clearTimeout(timer);
+        socket.off('connect', onConnect);
+        resolve(connected && state.socket === socket);
+      };
+      const onConnect = () => finish(true);
+      const timer = setTimeout(() => finish(false), 10000);
+      socket.once('connect', onConnect);
+    });
+  }
   const hatColor = (id) => (state.hats.find(h => h.id === id) || state.teams.find(t => t.id === id) || { color: '#ccc' }).color;
   const teamInfo = (id) => state.room?.teams?.find(t => t.id === id) || state.teams.find(t => t.id === id) || { name: '-', color: '#ccc' };
   const fmtTime = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
@@ -432,10 +445,31 @@
   });
   $('#room-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const payload = { ...form, name: $('#rf-name').value, ...(roomModalMode === 'create' ? { outfit } : {}) };
-    const r = await emit(roomModalMode === 'create' ? 'room:create' : 'room:settings', payload);
-    if (!r.ok) return $('#room-error').textContent = r.error;
-    closeModal('modal-room');
+    const button = $('#rf-submit'), status = $('#room-error'), modal = $('#modal-room');
+    if (button.disabled) return;
+    const creating = roomModalMode === 'create';
+    const payload = { ...form, name: $('#rf-name').value, ...(creating ? { outfit } : {}) };
+    const socket = state.socket;
+    button.disabled = true;
+    status.textContent = '';
+    try {
+      if (!socket?.connected) {
+        status.textContent = '서버에 연결하고 있어요…';
+        const connected = await waitForRoomConnection(socket);
+        if (modal.classList.contains('hidden')) return;
+        if (!connected) {
+          status.textContent = '서버에 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.';
+          return;
+        }
+      }
+      status.textContent = '';
+      // Send once. If the reply is lost, the server might still have created the room.
+      const r = await new Promise(resolve => socket.timeout(10000).emit(creating ? 'room:create' : 'room:settings', payload, (error, reply) => {
+        resolve(error ? { ok: false, error: '응답을 받지 못했어요. 다시 누르기 전에 방 상태를 확인해 주세요.' } : reply);
+      }));
+      if (!r.ok) { status.textContent = r.error; return; }
+      closeModal('modal-room');
+    } finally { button.disabled = false; }
   });
 
   // ---------------------------------------------------------- 방 상태 수신
