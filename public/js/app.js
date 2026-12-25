@@ -1305,15 +1305,19 @@
     if (shopOpener instanceof HTMLElement && shopOpener !== document.body) shopOpener.focus({ preventScroll: true });
     shopOpener = null;
   }
+  function stepShopTab(direction) {
+    const tabs = $$('#shop-tabs .tab:not([hidden]):not(:disabled)');
+    const tab = tabs[tabs.findIndex(tab => tab.dataset.stab === shopTab) + direction];
+    tab?.click(); tab?.focus({ preventScroll: true }); tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return tab;
+  }
   window.addEventListener('keydown', (e) => {
     const modal = $('#modal-shop');
     if (modal.classList.contains('hidden')) return;
     if (['KeyA', 'KeyD'].includes(e.code) && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing && !e.target.closest?.('input, textarea, select, [contenteditable]')) {
       e.preventDefault(); e.stopImmediatePropagation();
       if (e.repeat) return;
-      const tabs = $$('#shop-tabs .tab:not([hidden]):not(:disabled)');
-      const next = tabs[tabs.findIndex(tab => tab.dataset.stab === shopTab) + (e.code === 'KeyA' ? -1 : 1)];
-      next?.click(); next?.focus(); next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      stepShopTab(e.code === 'KeyA' ? -1 : 1);
       return;
     }
     if (e.key === 'Tab') {
@@ -2113,6 +2117,7 @@
     onEmpty: () => arenaNotice('ammo'),
     onBag: () => toggleBag(),
     onShop: openShop,
+    onShopTab: stepShopTab,
     onBattle, onFeed: feed,
     onBallSel: (id, silent) => { markBallSel(id); const r = WGame.ballRow(id); if (r && !silent) toast(`${r.name} 선택`); },
     onUltMode: (on) => $('#btn-ult').classList.toggle('armed', !!on),

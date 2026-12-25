@@ -406,12 +406,54 @@
   }
   function cancelPad() {
     cancelPadAim(); pad.move = null; pad.sprint = false;
+    clearPadFocus();
+  }
+  const padUi = { root: null, focus: null, navigating: false };
+  function clearPadFocus() { padUi.focus?.classList.remove('pad-focus'); padUi.focus = null; }
+  function focusByPad(el) {
+    if (!el) return;
+    clearPadFocus(); padUi.focus = el;
+    el.classList.add('pad-focus'); el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function menuByPad(root, hit) {
+    if (padUi.root !== root) { clearPadFocus(); padUi.root = root; padUi.navigating = false; }
+    const shop = root.id === 'modal-shop';
+    if (hit(1) || (root.id === 'game-menu' && (hit(8) || hit(9)))) {
+      const back = shop ? root.querySelector('[data-close]') : root.id === 'modal-confirm' ? root.querySelector('#confirm-no') :
+        root.querySelector('#game-menu-sound:not(.hidden) #btn-game-sound-back') || root.querySelector('#btn-game-resume, #btn-close-game-admin');
+      back?.click(); return;
+    }
+    const horizontal = hit(14) || (shop && hit(4)) ? -1 : hit(15) || (shop && hit(5)) ? 1 : 0;
+    const vertical = hit(12) ? -1 : hit(13) ? 1 : 0;
+    if (shop && horizontal) {
+      padUi.navigating = true;
+      focusByPad(G.hooks.onShopTab?.(horizontal) || root.querySelector('#shop-tabs .active:not([hidden])'));
+      return;
+    }
+    if (!horizontal && !vertical && !hit(0)) return;
+    if (shop && hit(0) && !padUi.navigating) { root.querySelector('[data-close]')?.click(); return; }
+    const controls = [...root.querySelectorAll('button:not(:disabled), summary, input[type="checkbox"]:not(:disabled), input[type="range"]:not(:disabled)')]
+      .filter(el => el.getClientRects().length && !el.closest('[inert]'));
+    const current = controls.indexOf(document.activeElement);
+    if (horizontal && !vertical && controls[current]?.matches('input[type="range"]')) {
+      const slider = controls[current];
+      if (horizontal < 0) slider.stepDown(); else slider.stepUp();
+      slider.dispatchEvent(new Event('input', { bubbles: true })); focusByPad(slider); return;
+    }
+    if (horizontal || vertical) {
+      padUi.navigating = true;
+      const next = current < 0 ? (vertical < 0 ? controls.at(-1) : controls[0]) : controls[(current + (vertical || horizontal) + controls.length) % controls.length];
+      focusByPad(next);
+    } else if (current >= 0 && !(root.id === 'modal-confirm' && !padUi.navigating)) {
+      controls[current].click();
+    } else { padUi.navigating = true; focusByPad(root.querySelector('#confirm-no') || controls[0]); }
   }
   function pollPad(st, phase) {
     const list = gamepads();
     const device = list[pad.index]?.mapping === 'standard' ? list[pad.index] : Array.prototype.find.call(list, p => p?.mapping === 'standard');
     if (!device) { if (pad.index != null) cancelPad(); pad.index = null; pad.buttons = 0; return; }
-    const down = i => !!device.buttons[i]?.pressed;
+    const down = i => !!device.buttons[i]?.pressed || ((i === 6 || i === 7) && device.buttons[i]?.value >= .5);
     const fresh = pad.index !== device.index;
     if (fresh) cancelPad();
     const previous = pad.buttons;
@@ -419,20 +461,24 @@
     pad.buttons = 0;
     for (let i = 0; i < 17; i++) if (down(i)) pad.buttons |= 1 << i;
     const hit = i => !fresh && down(i) && !(previous & (1 << i));
-    if (st.role !== 'player' || !G.socket?.connected || !G.me || document.hidden || !document.hasFocus()) { cancelPad(); return; }
-    if (hit(1) && !document.getElementById('modal-shop').classList.contains('hidden') && !document.querySelector('dialog[open], #modal-confirm:not(.hidden)')) {
-      document.querySelector('#modal-shop [data-close]')?.click(); cancelPad(); return;
-    }
+    if (document.hidden || !document.hasFocus()) { cancelPad(); return; }
+    const menu = document.querySelector('#modal-confirm:not(.hidden)') || document.querySelector('#game-menu[open], #game-admin[open]') || document.querySelector('#modal-shop:not(.hidden)');
+    if (menu) { cancelPadAim(); pad.move = null; pad.sprint = false; menuByPad(menu, hit); return; }
+    if (padUi.root) { clearPadFocus(); padUi.root = null; }
     if (document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') ||
         document.querySelector('dialog[open], .modal:not(.hidden)')) { cancelPad(); return; }
+    if (hit(8) || (hit(9) && phase !== 'prepare')) {
+      cancelPad(); document.getElementById('btn-game-menu').click(); return;
+    }
+    if (st.role !== 'player' || !G.socket?.connected || !G.me) { cancelPad(); return; }
     const [lx, ly, rx, ry] = device.axes;
     pad.move = ['gather', 'prepare', 'battle'].includes(phase) ? stick(lx, ly) : null;
-    pad.sprint = down(4) || down(10);
+    pad.sprint = down(6);
     if (hit(9) && phase === 'prepare') {
       const ready = document.getElementById('btn-prepare-ready');
       if (!ready.classList.contains('hidden') && !ready.disabled) ready.click();
     }
-    if (hit(0)) interact();
+    if (hit(0)) interact(true);
     if (hit(1)) tackle(pad.move);
     if (phase !== 'battle' || !mayAim() || meBlocked() || G.meDown) { cancelPadAim(); return; }
     const aim = stick(rx, ry);
@@ -441,11 +487,11 @@
       const found = (G.world.snowballs || []).filter(b => G.bm?.ammo?.[b.id] > 0);
       if (found.length) selectBall(found[(found.findIndex(b => b.id === G.ballSel) + 1) % found.length].id);
     }
-    if (hit(3) && !G.charge) { pad.using = true; throwAt(pad.aim || faceDir(), true); }
+    if (hit(7) && !G.charge) { pad.using = true; throwAt(pad.aim || faceDir(), true); }
     if (hit(5) && !G.charge && !G.aimTouch && !G.mouseDown) {
       pad.using = true;
-      if (G.ultMode || tutorialStep() === 'ultimate') throwAt(pad.aim || faceDir(), true);
-      else if (chargeStart()) pad.charging = G.charge;
+      if (G.ultMode) toggleUlt(false);
+      if (tutorialStep() !== 'ultimate' && chargeStart()) pad.charging = G.charge;
     }
     if (!down(5) && pad.charging) {
       if (G.charge === pad.charging) chargeRelease({ ...(pad.aim || faceDir()), pad: pad.index });
@@ -456,7 +502,9 @@
     if (pad.charging && G.charge === pad.charging) G.charge = null;
     pad.charging = pad.aim = null; pad.using = false;
   }
+  document.addEventListener('pointerdown', clearPadFocus);
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') clearPadFocus();
     if (document.querySelector('dialog[open], .modal:not(.hidden)')) return;
     if (!active() || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     if (KEYMAP[e.code]) { G.keys.add(e.code); e.preventDefault(); }
@@ -1192,7 +1240,7 @@
     drawDigFx(cx, cy, now);
     drawParts(cx, cy, fxDt, people);
     // 조준선 (전투 중 마우스를 올리거나 오른쪽 화면을 누르고 있을 때)
-    if (!cinema && phase === 'battle' && !isSpec && G.me && !meBlocked() && mayAim()) drawAim(cx, cy);
+    if (!cinema && phase === 'battle' && !isSpec && G.me && !meBlocked() && mayAim()) drawAim(cx, cy, now);
     if (!cinema && phase === 'battle' && !isSpec && G.charge) drawCharge(people.find(q => q.me), cx, cy, now);
     // 파기 진행 막대 + 상호작용 표시
     const meD = people.find(q => q.me);
@@ -1872,13 +1920,17 @@
     }
     vctx.globalAlpha = 1;
   }
-  function drawAim(cx, cy) {
+  function drawAim(cx, cy, now) {
+    if (!G.charge) return;
     const a = currentAim(); if (!a) return;
+    const ratio = chargeRatio(G.charge, now);
+    if (ratio <= 0) return;
+    const end = 9 + 64 * ratio;
     const x0 = G.me.x - cx, y0 = G.me.y - 9 - cy;
     vctx.save(); vctx.setLineDash([4, 4]);
-    vctx.beginPath(); vctx.moveTo(x0 + a.dx * 9, y0 + a.dy * 9); vctx.lineTo(x0 + a.dx * 73, y0 + a.dy * 73);
-    vctx.lineWidth = 4; vctx.strokeStyle = '#282334'; vctx.stroke();
-    vctx.lineWidth = 2; vctx.strokeStyle = '#ffe05c'; vctx.stroke();
+    vctx.beginPath(); vctx.moveTo(x0 + a.dx * 9, y0 + a.dy * 9); vctx.lineTo(x0 + a.dx * end, y0 + a.dy * end);
+    if (ratio === 1) { vctx.lineWidth = 4; vctx.strokeStyle = '#282334'; vctx.stroke(); }
+    vctx.lineWidth = 2; vctx.strokeStyle = ratio === 1 ? '#ffe05c' : '#14141a'; vctx.stroke();
     vctx.restore();
   }
   // ---------------------------------------------------------- 7단계 손맛: 흔들림 · 타격 정지 · 눈 자국 · 눈가루 · 연속 처치
