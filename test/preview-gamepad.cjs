@@ -54,6 +54,34 @@ const emit = (p, event, data = {}) => p.evaluate(([event, data]) => new Promise(
     await tap(0); await p.locator('#btn-game-sound-back').waitFor();
     await tap(1); await p.locator('#btn-game-sound').waitFor();
     await tap(1); await p.locator('#game-menu').waitFor({ state: 'hidden' });
+    await tap(8); await p.locator('#game-menu[open]').waitFor();
+    const guide = p.locator('.gamepad-guide summary');
+    const test = p.locator('#pad-rumble-test');
+    const status = p.locator('#pad-rumble-status');
+    const toggle = p.locator('#pad-rumble-toggle');
+    await guide.focus(); await tap(0); await test.waitFor();
+    assert.equal(await toggle.isChecked(), true);
+    await tap(13); await tap(0);
+    assert.equal(await toggle.isChecked(), false);
+    assert.equal(await p.evaluate(() => localStorage.getItem('waristmas_pad_rumble')), 'off');
+    await tap(13); await tap(0);
+    await status.getByText('브라우저에서 진동 신호를 보냈어요.', { exact: true }).waitFor();
+    assert.equal(await p.evaluate(() => pulses[0][1].strongMagnitude), 1);
+    assert.equal(await test.evaluate(el => document.activeElement === el), true);
+    await p.screenshot({ path: '/tmp/opencode/waristmas-rumble-menu.png' });
+    await p.setViewportSize({ width: 740, height: 390 });
+    await test.scrollIntoViewIfNeeded();
+    await p.screenshot({ path: '/tmp/opencode/waristmas-rumble-landscape.png' });
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.evaluate(() => { padFixture.on = false; });
+    await test.click(); await status.getByText(/게임패드를 연결하고/).waitFor();
+    await p.evaluate(() => { padFixture.on = true; padFixture.savedMotor = padFixture.vibrationActuator; delete padFixture.vibrationActuator; });
+    await test.click(); await status.getByText(/진동을 지원하지 않아요/).waitFor();
+    await p.evaluate(() => { padFixture.hapticActuators = [{ pulse: (force, ms) => { pulses.push(['legacy', { force, ms }]); return Promise.resolve(true); } }]; });
+    await test.click(); await status.getByText(/진동 신호를 보냈어요/).waitFor();
+    assert.deepEqual(await p.evaluate(() => pulses.at(-1)), ['legacy', { force: 1, ms: 430 }]);
+    await p.evaluate(() => { padFixture.vibrationActuator = padFixture.savedMotor; delete padFixture.hapticActuators; pulses.length = 0; });
+    await p.locator('#btn-game-resume').click();
     await axes([.1, .1, 0, 0]);
     await p.waitForFunction(() => WGame.G.input.x === 0 && WGame.G.input.y === 0);
     await axes([.8, 0, 0, 0]); await button(6, false, .8);
@@ -74,6 +102,18 @@ const emit = (p, event, data = {}) => p.evaluate(([event, data]) => new Promise(
     await p.keyboard.press('e'); await shop.waitFor(); await p.keyboard.press('e'); await shop.waitFor({ state: 'hidden' });
     assert.ok((await emit(p, 'admin:skipPhase')).ok); await phase('battle');
     await p.locator('#big-banner').waitFor({ state: 'hidden' });
+    const fighter = room.game.pos.get(account.user.id);
+    const testHit = n => {
+      room.game.fx.push({ k: 'hit', v: account.user.id, x: fighter.x, y: fighter.y, b: 'basic', n });
+      return p.waitForFunction(n => WGame.G.fx.some(f => f.k === 'hit' && f.n === n), n);
+    };
+    await testHit(1001);
+    assert.equal(await p.evaluate(() => pulses.length), 0, 'disabled setting suppresses hit rumble');
+    await p.locator('#btn-game-menu').click(); await toggle.check();
+    await p.locator('#btn-game-resume').click();
+    await testHit(1002);
+    assert.equal(await p.evaluate(() => pulses[0][1].duration), 220, 'idle controller vibrates on hit');
+    await p.evaluate(() => { pulses.length = 0; });
     await p.evaluate(() => {
       const socket = WGame.G.socket, send = socket.emit;
       window.shots = []; window.ults = [];
@@ -104,10 +144,10 @@ const emit = (p, event, data = {}) => p.evaluate(([event, data]) => new Promise(
     assert.equal((await p.evaluate(() => pulses[0]))[0], 'dual-rumble');
     const lineCount = await p.evaluate(() => aimLines.length);
     await frames(); assert.equal(await p.evaluate(() => aimLines.length), lineCount, 'guide stops on release');
-    const fighter = room.game.pos.get(account.user.id);
     fighter.ult = room.cfg.combat.ultChargeNeeded;
     await button(7, false, .8); await p.waitForFunction(() => ults.length === 1); await button(7, false);
     await p.waitForFunction(() => WGame.G.balls.some(ball => ball.type === 'ult') || WGame.G.fx.some(f => f.k === 'launch' && f.b === 'ult'));
+    await p.waitForFunction(() => pulses.some(([, effect]) => effect.duration === 310));
     assert.ok(fighter.ult < room.cfg.combat.ultChargeNeeded * .1, 'ultimate used the gauge before passive refill');
 
     await button(5, true); await p.waitForFunction(() => WGame.G.charge);
@@ -122,7 +162,7 @@ const emit = (p, event, data = {}) => p.evaluate(([event, data]) => new Promise(
     await button(5, true); await p.waitForFunction(() => WGame.G.charge);
     await button(5, false); await p.waitForFunction(old => WGame.G.bm.ammo.basic === old - 2, ammo);
     assert.equal(await p.evaluate(() => shots[1].dy), -1);
-    assert.equal(await p.evaluate(() => pulses.length), 1);
+    assert.equal(await p.evaluate(() => pulses.length), 2);
     await p.locator('#btn-game-menu').click();
     await button(5, true);
     await p.waitForFunction(() => !WGame.G.charge);
@@ -139,6 +179,6 @@ const emit = (p, event, data = {}) => p.evaluate(([event, data]) => new Promise(
     await p.mouse.move(x, y); await p.mouse.down(); await p.waitForFunction(() => WGame.G.charge);
     await p.mouse.up(); await p.waitForFunction(old => WGame.G.bm.ammo.basic === old - 3, ammo);
     assert.deepEqual(errors, []);
-    console.log('Gamepad: A shop controls, menu selection, shop tabs, LT sprint, RT ultimate, RB charge guide, mouse/keyboard and optional rumble passed');
+    console.log('Gamepad: controls, mouse/keyboard, rumble toggle, shot/ultimate/hit, diagnostics and legacy fallback passed');
   } finally { await browser.close(); }
 })().then(() => process.exit(0), e => { console.error(e); process.exit(1); });

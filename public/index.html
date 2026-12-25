@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- 한글 도트 폰트 (Galmuri, OFL 라이선스) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
-<link rel="stylesheet" href="/css/style.css?v=pad-menu-charge">
+<link rel="stylesheet" href="/css/style.css?v=pad-rumble">
 </head>
 <body>
   <canvas id="bg" aria-hidden="true"></canvas>
@@ -235,6 +235,11 @@
           <p>보기 / 만들기 버튼으로 메뉴 열기<br>방향패드로 이동 · A / × 선택 · B / ○ 뒤로</p>
           <p>상점은 좌우 또는 LB·RB / L1·R1로 탭 이동</p>
           <p>메뉴 / 옵션 버튼으로 준비완료</p>
+          <div class="gamepad-rumble">
+            <label><input type="checkbox" id="pad-rumble-toggle" name="pad-rumble" autocomplete="off"> 경기 중 패드 진동</label>
+            <button type="button" id="pad-rumble-test" class="btn btn-glass">진동 시험</button>
+            <p id="pad-rumble-status" role="status"></p>
+          </div>
         </details>
       </div>
       <div class="game-menu-actions hidden" id="game-menu-sound">
@@ -465,7 +470,7 @@
 <script src="/js/scene.js?v=waristmas16"></script>
 <script src="/js/audio.js?v=waristmas18"></script>
 <script src="/js/capture-art.js?v=capture-round-trees"></script>
-<script src="/js/game.js?v=pad-menu-charge"></script>
+<script src="/js/game.js?v=pad-rumble"></script>
 <script src="/js/hud-layout.js?v=animal-wardrobe"></script>
 <script src="/js/vault-art.js?v=glacier-vault"></script>
 <script src="/js/app.js?v=pad-menu-charge"></script>
