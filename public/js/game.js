@@ -81,6 +81,7 @@
 
   function onWorld(w) {
     unhookPanel.hidden = true;
+    cancelPad(); pad.index = null;
     G.world = w; G.colors = w.colors || {}; G.speed = w.speed || 80; G.me = null; G.snaps = [];
     G.follow = null; G.overview = false; G.capture = null; G.treeShakes = new Map(); G.ornamentGlows = new Map();
     G.tracks.clear(); G.meCorrection = null;
@@ -195,7 +196,10 @@
       if (['hit', 'splat', 'boom', 'respawn', 'heal', 'launch', 'freeze', 'shock'].includes(f.k)) G.fx.push(f);
       if (f.k === 'freeze' || f.k === 'smDamage' || (f.k === 'boom' && f.side && f.amt < 0)) G.hooks.onFeed?.(f);
       if (f.k === 'heal' && G.hooks.onFeed) G.hooks.onFeed(f);
-      if (f.k === 'hit' && f.v === meId && G.hooks.onHurt) G.hooks.onHurt(f);
+      if (f.k === 'hit' && f.v === meId) {
+        if (pad.using || pad.move) rumble(pad.index, 115, .48, .26);
+        G.hooks.onHurt?.(f);
+      }
       if ((f.k === 'kill' || f.k === 'elim') && G.hooks.onFeed) G.hooks.onFeed(f);
       if (f.k === 'respawn' && f.v === meId && G.me) { G.me.x = f.x; G.me.y = f.y; G.meCorrection = null; }
     });
@@ -242,7 +246,10 @@
     G.socket.emit('game:act', { name: 'throw', ball: selected, dx: +aim.dx.toFixed(3), dy: +aim.dy.toFixed(3), chargeId: aim.chargeId }, (r) => {
       if (!r) return;
       if (!r.ok) { if (r.empty) return emptyAmmo(); if (r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); }
-      if (r.ok) Sfx.play(specialBall(selected) ? 'specialThrow' : 'throw', { ball: selected });
+      if (r.ok) {
+        Sfx.play(specialBall(selected) ? 'specialThrow' : 'throw', { ball: selected });
+        if (aim.pad != null) rumble(aim.pad, 62, .18, .44);
+      }
       if (r.ok && G.bm?.ammo) G.bm.ammo[selected] = r.ammo;
     });
   }
@@ -270,11 +277,13 @@
   function toggleUlt(force) { G.ultMode = force != null ? force : !G.ultMode; if (G.hooks.onUltMode) G.hooks.onUltMode(G.ultMode); }
 
   // 마우스: 왼쪽 버튼을 누르면 차징하고 놓으면 던지기, 오른쪽 클릭은 궁극기
-  cv.addEventListener('mousemove', (e) => { G.mouse = { x: e.clientX, y: e.clientY }; });
+  cv.addEventListener('mousemove', (e) => { G.mouse = { x: e.clientX, y: e.clientY }; if (!pad.charging) pad.using = false; });
   cv.addEventListener('mouseleave', () => { G.mouse = null; if (G.mouseDown) G.charge = null; G.mouseDown = false; });
   cv.addEventListener('contextmenu', (e) => { if (active()) e.preventDefault(); });
   cv.addEventListener('mousedown', (e) => {
     if (!active() || !battleOn()) return;
+    if (pad.charging) return;
+    pad.using = false;
     G.mouse = { x: e.clientX, y: e.clientY };
     const w = worldOf(e.clientX, e.clientY), aim = aimFrom(w.x, w.y);
     if (e.button === 2) return throwAt(aim, true);
@@ -353,6 +362,7 @@
   }
   function currentAim() {
     if (G.aimTouch) return touchAim();
+    if (pad.using) return pad.aim || (pad.charging ? faceDir() : null);
     if (G.mouse) { const w = worldOf(G.mouse.x, G.mouse.y); return aimFrom(w.x, w.y); }
     return null;
   }
@@ -380,6 +390,72 @@
   // ---------------------------------------------------------- 입력
   const KEYMAP = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
   function active() { const st = G.getState && G.getState(); return st && st.screen === 'game' && G.world; }
+  // Browser-standard Xbox/PlayStation layout. Keep this on the same input/charge path as other controls.
+  const pad = { index: null, buttons: 0, aim: null, move: null, using: false, charging: null, sprint: false };
+  function gamepads() { try { return navigator.getGamepads?.() || []; } catch (_) { return []; } }
+  function rumble(index, duration, strongMagnitude, weakMagnitude) {
+    if (index == null || document.hidden || !document.hasFocus() || !active() || reduceMotion.matches) return;
+    const actuator = gamepads()[index]?.vibrationActuator;
+    try { actuator?.playEffect?.('dual-rumble', { duration, startDelay: 0, strongMagnitude, weakMagnitude })?.catch(() => {}); } catch (_) { /* optional device capability */ }
+  }
+  function stick(x = 0, y = 0) {
+    const length = Math.hypot(x, y), deadzone = .22;
+    if (length <= deadzone) return null;
+    const strength = (Math.min(1, length) - deadzone) / (1 - deadzone);
+    return { dx: x / length, dy: y / length, x: x / length * strength, y: y / length * strength };
+  }
+  function cancelPad() {
+    cancelPadAim(); pad.move = null; pad.sprint = false;
+  }
+  function pollPad(st, phase) {
+    const list = gamepads();
+    const device = list[pad.index]?.mapping === 'standard' ? list[pad.index] : Array.prototype.find.call(list, p => p?.mapping === 'standard');
+    if (!device) { if (pad.index != null) cancelPad(); pad.index = null; pad.buttons = 0; return; }
+    const down = i => !!device.buttons[i]?.pressed;
+    const fresh = pad.index !== device.index;
+    if (fresh) cancelPad();
+    const previous = pad.buttons;
+    pad.index = device.index;
+    pad.buttons = 0;
+    for (let i = 0; i < 17; i++) if (down(i)) pad.buttons |= 1 << i;
+    const hit = i => !fresh && down(i) && !(previous & (1 << i));
+    if (st.role !== 'player' || !G.socket?.connected || !G.me || document.hidden || !document.hasFocus()) { cancelPad(); return; }
+    if (hit(1) && !document.getElementById('modal-shop').classList.contains('hidden') && !document.querySelector('dialog[open], #modal-confirm:not(.hidden)')) {
+      document.querySelector('#modal-shop [data-close]')?.click(); cancelPad(); return;
+    }
+    if (document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') ||
+        document.querySelector('dialog[open], .modal:not(.hidden)')) { cancelPad(); return; }
+    const [lx, ly, rx, ry] = device.axes;
+    pad.move = ['gather', 'prepare', 'battle'].includes(phase) ? stick(lx, ly) : null;
+    pad.sprint = down(4) || down(10);
+    if (hit(9) && phase === 'prepare') {
+      const ready = document.getElementById('btn-prepare-ready');
+      if (!ready.classList.contains('hidden') && !ready.disabled) ready.click();
+    }
+    if (hit(0)) interact();
+    if (hit(1)) tackle(pad.move);
+    if (phase !== 'battle' || !mayAim() || meBlocked() || G.meDown) { cancelPadAim(); return; }
+    const aim = stick(rx, ry);
+    if (aim) { pad.aim = { dx: aim.dx, dy: aim.dy }; pad.using = true; }
+    if (hit(2)) {
+      const found = (G.world.snowballs || []).filter(b => G.bm?.ammo?.[b.id] > 0);
+      if (found.length) selectBall(found[(found.findIndex(b => b.id === G.ballSel) + 1) % found.length].id);
+    }
+    if (hit(3) && !G.charge) { pad.using = true; throwAt(pad.aim || faceDir(), true); }
+    if (hit(5) && !G.charge && !G.aimTouch && !G.mouseDown) {
+      pad.using = true;
+      if (G.ultMode || tutorialStep() === 'ultimate') throwAt(pad.aim || faceDir(), true);
+      else if (chargeStart()) pad.charging = G.charge;
+    }
+    if (!down(5) && pad.charging) {
+      if (G.charge === pad.charging) chargeRelease({ ...(pad.aim || faceDir()), pad: pad.index });
+      pad.charging = null;
+    }
+  }
+  function cancelPadAim() {
+    if (pad.charging && G.charge === pad.charging) G.charge = null;
+    pad.charging = pad.aim = null; pad.using = false;
+  }
   document.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open], .modal:not(.hidden)')) return;
     if (!active() || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
@@ -399,19 +475,20 @@
     if (e.code === 'Escape' && G.ultMode) toggleUlt(false);
   });
   document.addEventListener('keyup', (e) => G.keys.delete(e.code));
-  window.addEventListener('blur', () => { G.keys.clear(); G.shift = G.mouseDown = false; G.charge = G.aimTouch = null; aimShow(null); });
+  window.addEventListener('blur', () => { G.keys.clear(); G.shift = G.mouseDown = false; G.charge = G.aimTouch = null; cancelPad(); pad.index = null; aimShow(null); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Shift') G.shift = true; });
   document.addEventListener('keyup', (e) => { if (e.key === 'Shift') G.shift = false; });
 
   /** 태클 (채집 시간, 바라보는 쪽) */
-  function tackle() {
+  function tackle(move) {
     const st = G.getState(); if (!active() || st.role !== 'player') return;
     if (tutorialStep() && tutorialStep() !== 'tackle') return;
     const ph = st.room.game && st.room.game.phase;
     if (ph !== 'gather' && ph !== 'battle') { if (G.hooks.onMsg) G.hooks.onMsg('태클은 채집·전투 시간에만 할 수 있어요', true); return; }
     if ((ph === 'battle' && meBlocked()) || G.my?.cd > 0) return;
-    const len = Math.hypot(G.input.x, G.input.y);
-    const d = len > .06 ? { dx: G.input.x / len, dy: G.input.y / len } : faceDir();
+    const { x, y } = move || G.input;
+    const len = Math.hypot(x, y);
+    const d = len > .06 ? { dx: x / len, dy: y / len } : faceDir();
     G.socket.emit('game:act', { name: 'tackle', dx: +d.dx.toFixed(2), dy: +d.dy.toFixed(2) }, (r) => {
       if (r && !r.ok && !r.cd && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true);
       else if (r && r.ok) { G.dig = null; G.slideUntil = performance.now() + (G.world.stamina?.slideSec || .55) * 1000; G.slideDir = d; }
@@ -429,13 +506,14 @@
     let x = 0, y = 0;
     G.keys.forEach(k => { const m = KEYMAP[k]; if (m) { x += m[0]; y += m[1]; } });
     let run = G.shift && (G.keys.size > 0);
+    if (!x && !y && pad.move) { ({ x, y } = pad.move); run = pad.sprint; }
     if (G.joy && G.joy.active) { x = G.joy.x; y = G.joy.y; run = !!G.joy.run; }
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     G.input.x = x; G.input.y = y; G.run = run && !!(x || y);
     if ((x || y) && G.dig) G.dig = null;
     const now = performance.now();
     const changed = Math.abs(x - G.sentX) > 0.05 || Math.abs(y - G.sentY) > 0.05 || G.run !== G.sentRun;
-    if (G.socket && (changed || ((x || y) && now - G.lastSend > 250))) {
+    if (G.socket?.connected && (changed || ((x || y) && now - G.lastSend > 250))) {
       G.socket.emit('game:input', { x: +x.toFixed(2), y: +y.toFixed(2), run: G.run ? 1 : 0 });
       G.sentX = x; G.sentY = y; G.sentRun = G.run; G.lastSend = now;
     }
@@ -757,7 +835,7 @@
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (!active() || !view.width || !view.height || !cv.width) { if (alarmBanner.textContent) alarmBanner.textContent = ''; finalBanner.classList.add('hidden'); gameScreen.classList.remove('finisher-active', 'finisher-iris'); G.finisher = null; G.projection = null; Sfx.setSiren(false); return; }
+    if (!active() || !view.width || !view.height || !cv.width) { if (pad.index != null) { cancelPad(); pad.index = null; } if (alarmBanner.textContent) alarmBanner.textContent = ''; finalBanner.classList.add('hidden'); gameScreen.classList.remove('finisher-active', 'finisher-iris'); G.finisher = null; G.projection = null; Sfx.setSiren(false); return; }
     const st = G.getState(), meId = st.user && st.user.id, isSpec = st.role === 'spectator';
     const phase = st.room && st.room.game && st.room.game.phase;
     const sequence = G.finisher?.until > now ? G.finisher : null;
@@ -796,6 +874,7 @@
     }));
     Sfx.setSiren(gain > 0, Math.round(gain * (G.world.security?.sirenVolume ?? 100)));
     const canMove = !isSpec && (phase === 'gather' || phase === 'prepare' || phase === 'battle');
+    pollPad(st, phase);
     if (!isSpec) readInput();
 
     // 내 캐릭터 예측 이동
@@ -1796,8 +1875,10 @@
   function drawAim(cx, cy) {
     const a = currentAim(); if (!a) return;
     const x0 = G.me.x - cx, y0 = G.me.y - 9 - cy;
-    vctx.save(); vctx.fillStyle = '#14141a';
-    for (let d = 9; d < 40; d += 7) vctx.fillRect(Math.round(x0 + a.dx * d), Math.round(y0 + a.dy * d), 2, 2);
+    vctx.save(); vctx.setLineDash([4, 4]);
+    vctx.beginPath(); vctx.moveTo(x0 + a.dx * 9, y0 + a.dy * 9); vctx.lineTo(x0 + a.dx * 73, y0 + a.dy * 73);
+    vctx.lineWidth = 4; vctx.strokeStyle = '#282334'; vctx.stroke();
+    vctx.lineWidth = 2; vctx.strokeStyle = '#ffe05c'; vctx.stroke();
     vctx.restore();
   }
   // ---------------------------------------------------------- 7단계 손맛: 흔들림 · 타격 정지 · 눈 자국 · 눈가루 · 연속 처치
