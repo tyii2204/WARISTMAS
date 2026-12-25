@@ -1056,6 +1056,11 @@ body.layout-background .screen { display:none; }
 #screen-game #game-menu { position:fixed; inset:0; margin:auto; width:min(218px,calc(100% - 32px)); max-height:calc(100dvh - 20px); padding:4px 5px 7px; border:0; color:#fff7e8; background:transparent; box-shadow:none; overscroll-behavior:contain; }
 #game-menu::backdrop { background:transparent; }
 .game-menu-actions { display:grid; gap:8px; }
+.gamepad-guide { color:#fff4e7; background:#25252b; border:1px solid #9e968d; border-radius:7px; padding:0 10px; line-height:1.65; font-size:13px; word-break:keep-all; }
+.gamepad-guide summary { cursor:pointer; padding:10px 0; min-height:44px; touch-action:manipulation; }
+.gamepad-guide summary:hover { color:#ffda88; }
+.gamepad-guide summary:focus-visible { outline:2px solid #fff2c2; outline-offset:2px; }
+.gamepad-guide p { margin:0 0 8px; }
 #game-menu .game-menu-actions > button { min-height:44px; padding:8px 10px; border:1px solid #9e968d; border-radius:7px; color:#fff4e7; background:#25252b; box-shadow:0 3px #171414; font-size:14px; }
 #game-menu #btn-game-resume { color:#352312; border-color:#fff0b7; background:#ffda88; box-shadow:0 3px #a96a3d; }
 #game-menu #btn-game-leave { color:#ffd7c7; }
