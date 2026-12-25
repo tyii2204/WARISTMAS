@@ -197,7 +197,7 @@
       if (f.k === 'freeze' || f.k === 'smDamage' || (f.k === 'boom' && f.side && f.amt < 0)) G.hooks.onFeed?.(f);
       if (f.k === 'heal' && G.hooks.onFeed) G.hooks.onFeed(f);
       if (f.k === 'hit' && f.v === meId) {
-        if (pad.using || pad.move) rumble(pad.index, 115, .48, .26);
+        rumble(pad.index, 'hit');
         G.hooks.onHurt?.(f);
       }
       if ((f.k === 'kill' || f.k === 'elim') && G.hooks.onFeed) G.hooks.onFeed(f);
@@ -234,7 +234,10 @@
     if (ult || G.ultMode) {
       if (tutorialStep() && tutorialStep() !== 'ultimate') return;
       G.ultMode = false;
-      G.socket.emit('game:act', { name: 'ult', dx: aim.dx, dy: aim.dy }, (r) => { if (r && !r.ok && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); else if (r && r.ok && window.Sfx) Sfx.play('ult'); });
+      G.socket.emit('game:act', { name: 'ult', dx: aim.dx, dy: aim.dy }, r => {
+        if (r?.ok) { Sfx.play('ult'); rumble(aim.pad, 'ultimate'); }
+        else if (r?.error) G.hooks.onMsg?.(r.error, true);
+      });
       if (G.hooks.onUltMode) G.hooks.onUltMode(false);
       return;
     }
@@ -248,7 +251,7 @@
       if (!r.ok) { if (r.empty) return emptyAmmo(); if (r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true); }
       if (r.ok) {
         Sfx.play(specialBall(selected) ? 'specialThrow' : 'throw', { ball: selected });
-        if (aim.pad != null) rumble(aim.pad, 62, .18, .44);
+        rumble(aim.pad, specialBall(selected) ? 'special' : 'throw');
       }
       if (r.ok && G.bm?.ammo) G.bm.ammo[selected] = r.ammo;
     });
@@ -393,11 +396,70 @@
   // Browser-standard Xbox/PlayStation layout. Keep this on the same input/charge path as other controls.
   const pad = { index: null, buttons: 0, aim: null, move: null, using: false, charging: null, sprint: false };
   function gamepads() { try { return navigator.getGamepads?.() || []; } catch (_) { return []; } }
-  function rumble(index, duration, strongMagnitude, weakMagnitude) {
-    if (index == null || document.hidden || !document.hasFocus() || !active() || reduceMotion.matches) return;
-    const actuator = gamepads()[index]?.vibrationActuator;
-    try { actuator?.playEffect?.('dual-rumble', { duration, startDelay: 0, strongMagnitude, weakMagnitude })?.catch(() => {}); } catch (_) { /* optional device capability */ }
+  const rumbleProfiles = {
+    throw: [145, .66, .8, 1], special: [185, .75, .9, 1],
+    tackle: [185, .74, .8, 1], hit: [220, .9, .74, 2], ultimate: [310, 1, .92, 3], test: [430, 1, 1, 4]
+  };
+  const rumbleToggle = document.getElementById('pad-rumble-toggle');
+  const rumbleTest = document.getElementById('pad-rumble-test');
+  const rumbleStatus = document.getElementById('pad-rumble-status');
+  let rumblePreference, lastPulse;
+  try { rumblePreference = localStorage.getItem('waristmas_pad_rumble'); } catch (_) { /* use default */ }
+  rumbleToggle.checked = rumblePreference == null ? !matchMedia('(prefers-reduced-motion: reduce)').matches : rumblePreference === 'on';
+  rumbleToggle.addEventListener('change', () => {
+    try { localStorage.setItem('waristmas_pad_rumble', rumbleToggle.checked ? 'on' : 'off'); } catch (_) { /* current session only */ }
+  });
+  async function pulsePad(device, [duration, strongMagnitude, weakMagnitude]) {
+    const motor = device.vibrationActuator;
+    const effects = motor?.effects;
+    let failure = 'unsupported';
+    if (motor?.playEffect) {
+      const dual = !effects || Array.from(effects).includes('dual-rumble');
+      const triggers = effects && Array.from(effects).includes('trigger-rumble');
+      try {
+        if (dual || triggers) {
+          const result = await motor.playEffect(dual ? 'dual-rumble' : 'trigger-rumble', {
+            duration, startDelay: 0, strongMagnitude, weakMagnitude, leftTrigger: strongMagnitude, rightTrigger: weakMagnitude
+          });
+          if (result === 'complete' || result === 'preempted') return result;
+          failure = 'unavailable';
+        }
+      } catch (error) { if (error?.name !== 'NotSupportedError') failure = 'unavailable'; }
+    }
+    const legacy = motor?.pulse ? motor : Array.from(device.hapticActuators || []).find(a => a?.pulse);
+    if (!legacy) return failure;
+    try { return await legacy.pulse(Math.max(strongMagnitude, weakMagnitude), duration) ? 'complete' : 'unavailable'; }
+    catch (_) { return 'unavailable'; }
   }
+  function rumble(index, event) {
+    if (!rumbleToggle.checked || index == null || document.hidden || !document.hasFocus() || !active()) return;
+    const device = gamepads()[index]; if (!device || device.connected === false) return;
+    const profile = rumbleProfiles[event], now = performance.now();
+    if (lastPulse?.index === index && lastPulse.until > now && lastPulse.priority > profile[3]) return;
+    const pulse = lastPulse = { index, until: now + profile[0], priority: profile[3] };
+    void pulsePad(device, profile).then(result => {
+      if (lastPulse === pulse && result !== 'complete') lastPulse = null;
+    });
+  }
+  rumbleTest.addEventListener('click', async () => {
+    if (rumbleTest.getAttribute('aria-disabled') === 'true') return;
+    let list;
+    try { list = navigator.getGamepads?.(); }
+    catch (_) { rumbleStatus.textContent = '이 화면에서 게임패드 접근이 막혔어요. 게임을 브라우저 탭에서 직접 열어 주세요.'; return; }
+    const selected = list?.[pad.index];
+    const device = selected && selected.connected !== false ? selected : Array.prototype.find.call(list || [], p => p && p.connected !== false);
+    if (!device) { rumbleStatus.textContent = '게임패드를 연결하고 패드 버튼을 한 번 누른 뒤 다시 시험해 주세요.'; return; }
+    rumbleStatus.textContent = '진동을 시험하고 있어요…';
+    rumbleTest.setAttribute('aria-disabled', 'true');
+    const profile = rumbleProfiles.test;
+    lastPulse = { index: device.index, until: performance.now() + profile[0], priority: profile[3] };
+    try {
+      const result = await pulsePad(device, profile);
+      rumbleStatus.textContent = result === 'complete' ? '브라우저에서 진동 신호를 보냈어요.' : result === 'unsupported' ?
+        '이 브라우저나 연결 방식에서는 진동을 지원하지 않아요. USB로 연결하거나 다른 브라우저에서 시험해 보세요.' :
+        '진동을 완료하지 못했어요. 게임 화면을 선택하고 다시 시험해 주세요.';
+    } finally { rumbleTest.removeAttribute('aria-disabled'); }
+  });
   function stick(x = 0, y = 0) {
     const length = Math.hypot(x, y), deadzone = .22;
     if (length <= deadzone) return null;
@@ -479,7 +541,7 @@
       if (!ready.classList.contains('hidden') && !ready.disabled) ready.click();
     }
     if (hit(0)) interact(true);
-    if (hit(1)) tackle(pad.move);
+    if (hit(1)) tackle(pad.move, pad.index);
     if (phase !== 'battle' || !mayAim() || meBlocked() || G.meDown) { cancelPadAim(); return; }
     const aim = stick(rx, ry);
     if (aim) { pad.aim = { dx: aim.dx, dy: aim.dy }; pad.using = true; }
@@ -487,7 +549,7 @@
       const found = (G.world.snowballs || []).filter(b => G.bm?.ammo?.[b.id] > 0);
       if (found.length) selectBall(found[(found.findIndex(b => b.id === G.ballSel) + 1) % found.length].id);
     }
-    if (hit(7) && !G.charge) { pad.using = true; throwAt(pad.aim || faceDir(), true); }
+    if (hit(7) && !G.charge) { pad.using = true; throwAt({ ...(pad.aim || faceDir()), pad: pad.index }, true); }
     if (hit(5) && !G.charge && !G.aimTouch && !G.mouseDown) {
       pad.using = true;
       if (G.ultMode) toggleUlt(false);
@@ -528,7 +590,7 @@
   document.addEventListener('keyup', (e) => { if (e.key === 'Shift') G.shift = false; });
 
   /** 태클 (채집 시간, 바라보는 쪽) */
-  function tackle(move) {
+  function tackle(move, padIndex) {
     const st = G.getState(); if (!active() || st.role !== 'player') return;
     if (tutorialStep() && tutorialStep() !== 'tackle') return;
     const ph = st.room.game && st.room.game.phase;
@@ -539,7 +601,7 @@
     const d = len > .06 ? { dx: x / len, dy: y / len } : faceDir();
     G.socket.emit('game:act', { name: 'tackle', dx: +d.dx.toFixed(2), dy: +d.dy.toFixed(2) }, (r) => {
       if (r && !r.ok && !r.cd && r.error && G.hooks.onMsg) G.hooks.onMsg(r.error, true);
-      else if (r && r.ok) { G.dig = null; G.slideUntil = performance.now() + (G.world.stamina?.slideSec || .55) * 1000; G.slideDir = d; }
+      else if (r && r.ok) { G.dig = null; G.slideUntil = performance.now() + (G.world.stamina?.slideSec || .55) * 1000; G.slideDir = d; rumble(padIndex, 'tackle'); }
     });
   }
   function placeTrap(id) {
